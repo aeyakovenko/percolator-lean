@@ -21,16 +21,20 @@ theorem read_is (c : Chain) (p k : Pubkey) : read c p k = positionOf (positionAt
 structure Tidy (l : Rec.Leg) : Prop where
   side : l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT
   empty : l.side = SIDE_FLAT ↔ l.qty = 0
+  written : Settle.Written l.qty l.factor
 
 theorem tidy {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p) (k : Pubkey) :
     Tidy (positionAt c p k) := by
   unfold positionAt
   rcases one_record (k := k) sane is with e | ⟨l, e, mem, -⟩
   · rw [e]
-    exact ⟨.inl rfl, ⟨fun _ => rfl, fun _ => rfl⟩⟩
+    exact ⟨.inl rfl, ⟨fun _ => rfl, fun _ => rfl⟩, .inl rfl⟩
   · rw [e]
     have rules := (sane.2.1 p is).2.2.2 l mem
-    exact ⟨rules.2.2.2.1, rules.2.2.2.2.1⟩
+    refine ⟨rules.2.2.2.1, rules.2.2.2.2.1, ?_⟩
+    by_cases flat : l.side = SIDE_FLAT
+    · exact .inl (rules.2.2.2.2.1.mp flat)
+    · exact .inr (rules.2.2.2.2.2.1 flat).1
 
 theorem units_of {l : Rec.Leg} (t : Tidy l) : (positionOf l).long + (positionOf l).short = l.qty := by
   have d : SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG ∧ SIDE_LONG ≠ SIDE_SHORT := by
@@ -42,22 +46,17 @@ theorem units_of {l : Rec.Leg} (t : Tidy l) : (positionOf l).long + (positionOf 
   · simp only [s, d.2.2.2, ite_true, ite_false, UInt64.add_zero]
   · simp only [s, d.2.2.1, ite_true, ite_false, UInt64.zero_add]
 
-/-- The side of a position with units, as the calculation picks it. -/
+/-- The side of a position, as the calculation picks it. -/
 theorem side_of {l : Rec.Leg} (t : Tidy l) (some : l.side ≠ SIDE_FLAT) (m : Rec.Market) :
     (sideAt (bookOf m) (positionOf l)).contracts = sideContracts l m ∧
-      (sideAt (bookOf m) (positionOf l)).units = sideUnits l m := by
+      (sideAt (bookOf m) (positionOf l)).factor = sideFactor l m := by
   have d : SIDE_SHORT ≠ SIDE_LONG := by decide
-  have units : l.qty ≠ 0 := fun e => some (t.empty.mpr e)
-  unfold sideAt positionOf bookOf sideContracts sideUnits
+  have held : l.qty ≠ 0 := fun e => some (t.empty.mpr e)
+  unfold sideAt positionOf bookOf sideContracts sideFactor
   rcases t.side with s | s | s
   · exact absurd s some
-  · simp [s, units]
+  · simp [s, held]
   · simp [s, d]
-
-theorem contracts_is {l : Rec.Leg} (m : Rec.Market) : contracts l m =
-    TradeSides.worth (sideUnits l m).toNat (sideContracts l m).toNat l.qty.toNat := by
-  unfold contracts TradeSides.worth
-  simp only [UInt64.le_iff_toNat_le]
 
 theorem number_ok {n : Scalar UInt64} {v : UInt64} (h : n.eval = .ok v) : Hit.number n = v.toNat := by
   unfold Hit.number
@@ -75,11 +74,12 @@ structure Amounts (h : Hit) (b : Between) : Prop where
 
 /-- The words of `Hit` are the numbers that the calculation finds. -/
 theorem words_of {h : Hit} {held smallest need : UInt64}
-    (h1 : (Impl.TradeFill.worth h.side h.x.qty).eval = .ok held)
+    (written : Settle.Written h.x.qty h.x.factor)
+    (h1 : (Impl.Settle.contractsDown h.side.factor h.x.qty h.x.factor).eval = .ok held)
     (h2 : (Impl.Takeover.smallestPiece (termsOf h.m) h.m.liqFeeBps h.side).eval = .ok smallest)
     (h3 : (Impl.Takeover.needed (termsOf h.m) h.m.liqFeeBps h.side held (h.x.cachedMm - h.x.lockedMm) smallest).eval =
       .ok need) : h.held = held.toNat ∧ h.smallest = smallest.toNat ∧ h.needed = need.toNat := by
-  have held_ : h.held = held.toNat := (contracts_is h.m).trans (TradeFill.worth_ok h1).symm
+  have held_ : h.held = held.toNat := (Settle.contractsDown_ok written h1).symm
   have smallest_ : h.smallest = smallest.toNat := number_ok h2
   refine ⟨held_, smallest_, ?_⟩
   simp only [Impl.Takeover.needed, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h3
@@ -98,11 +98,11 @@ theorem amounts {h : Hit} {gains other : UInt64} {o : Output} {b : Between} (op 
     (t : Tidy h.x) (some : h.x.side ≠ SIDE_FLAT) : Amounts h b := by
   have e : read h.before h.loser h.market = positionOf h.x := read_is _ _ _
   have s := op.steps
-  obtain ⟨sc, su⟩ := side_of t some h.m
+  obtain ⟨sc, sf⟩ := side_of t some h.m
   have side : (inputOf h gains other).side = h.side := by
     unfold Input.side inputOf Hit.side
     dsimp only
-    rw [e, sc, su]
+    rw [e, sc, sf]
   have held := s.held.1
   have need := s.need
   have smallest := s.smallest
@@ -110,8 +110,8 @@ theorem amounts {h : Hit} {gains other : UInt64} {o : Output} {b : Between} (op 
   unfold inputOf at held need
   dsimp only at held need
   rw [e] at held need
-  rw [units_of t] at held
-  obtain ⟨a, b_, c⟩ := words_of held smallest need
+  rw [units_of t, show (positionOf h.x).factor = h.x.factor from rfl] at held
+  obtain ⟨a, b_, c⟩ := words_of t.written held smallest need
   exact ⟨a, b_, c, by
     unfold Hit.qty
     rw [c]
@@ -123,9 +123,10 @@ structure Now (l : Rec.Leg) (y : Position) : Prop where
   side : l.side = if y.long ≠ 0 then SIDE_LONG else if y.short ≠ 0 then SIDE_SHORT else SIDE_FLAT
   numbers : l.qty = y.long + y.short ∧ l.posPnl = y.unpaid ∧ l.cachedMm = y.mm ∧ l.cachedIm = y.im ∧
     l.lockedMm = y.lock
+  kept : y.long + y.short ≠ 0 → l.factor = y.factor ∧ l.entryK = y.entryK
 
 theorem now {c : Chain} {p k : Pubkey} {id : UInt64} {y : Position} (stored : Stored c p k id y)
-    (one : y.long = 0 ∨ y.short = 0) (none_ : y.long + y.short = 0 → y.mm = 0 ∧ y.im = 0 ∧ y.lock = 0) :
+    (one : y.long = 0 ∨ y.short = 0) (written : Settle.Written (y.long + y.short) y.factor) (none_ : y.long + y.short = 0 → y.mm = 0 ∧ y.im = 0 ∧ y.lock = 0) :
     Now (positionAt c p k) y := by
   have d : SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG ∧ SIDE_LONG ≠ SIDE_SHORT := by
     decide
@@ -137,7 +138,7 @@ theorem now {c : Chain} {p k : Pubkey} {id : UInt64} {y : Position} (stored : St
     have z : y.long + y.short = 0 := by rw [g1, g2]; rfl
     obtain ⟨m0, i0, l0⟩ := none_ z
     rw [stored]
-    refine ⟨⟨.inl rfl, ⟨fun _ => rfl, fun _ => rfl⟩⟩, ?_, ?_⟩
+    refine ⟨⟨.inl rfl, ⟨fun _ => rfl, fun _ => rfl⟩, .inl rfl⟩, ?_, ?_, fun some => absurd z some⟩
     · simp only [g1, g2, ne_eq, not_true_eq_false, ite_false]
       rfl
     · rw [z, g3, m0, i0, l0]
@@ -146,16 +147,17 @@ theorem now {c : Chain} {p k : Pubkey} {id : UInt64} {y : Position} (stored : St
     rw [e]
     dsimp only [List.headD_cons]
     have side := holds.side
-    obtain ⟨raw, -, pnl, cmm, cim, lock⟩ := holds.numbers
-    refine ⟨?_, side, raw, pnl, cmm, cim, lock⟩
+    obtain ⟨raw, factor, entry, pnl, cmm, cim, lock⟩ := holds.numbers
+    have w : Settle.Written l.qty l.factor := by rw [raw, factor]; exact written
+    refine ⟨?_, side, ⟨raw, pnl, cmm, cim, lock⟩, fun _ => ⟨factor, entry⟩⟩
     by_cases a : y.long = 0
     · by_cases b : y.short = 0
       · simp only [a, b, ne_eq, not_true_eq_false, ite_false] at side raw
-        exact ⟨.inl side, ⟨fun _ => raw, fun _ => side⟩⟩
+        exact ⟨.inl side, ⟨fun _ => raw, fun _ => side⟩, w⟩
       · simp only [a, b, ne_eq, not_true_eq_false, not_false_eq_true, ite_false, ite_true, UInt64.zero_add] at side raw
-        exact ⟨.inr (.inr side), ⟨fun h => absurd (h.symm.trans side) d.2.1, fun h => absurd (raw.symm.trans h) b⟩⟩
+        exact ⟨.inr (.inr side), ⟨fun h => absurd (h.symm.trans side) d.2.1, fun h => absurd (raw.symm.trans h) b⟩, w⟩
     · have b := one.resolve_left a
       simp only [a, b, ne_eq, not_false_eq_true, ite_true, UInt64.add_zero] at side raw
-      exact ⟨.inr (.inl side), ⟨fun h => absurd (h.symm.trans side) d.1, fun h => absurd (raw.symm.trans h) a⟩⟩
+      exact ⟨.inr (.inl side), ⟨fun h => absurd (h.symm.trans side) d.1, fun h => absurd (raw.symm.trans h) a⟩, w⟩
 
 end Percolator.Core.Proofs.TakeoverDone

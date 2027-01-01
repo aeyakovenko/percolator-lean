@@ -792,7 +792,11 @@ theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
   have d2 : SIDE_LONG ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG := by decide
   have rules := (sane.2.1 p is).2.2.2 l mem
   have units_ : l.qty ≠ 0 := fun e => notFlat (rules.2.2.2.2.1.mpr e)
-  have tidy : TakeoverDone.Tidy l := ⟨rules.2.2.2.1, rules.2.2.2.2.1⟩
+  have written : Settle.Written l.qty l.factor := by
+    by_cases flat : l.side = SIDE_FLAT
+    · exact .inl (rules.2.2.2.2.1.mp flat)
+    · exact .inr (rules.2.2.2.2.2.1 flat).1
+  have tidy : TakeoverDone.Tidy l := ⟨rules.2.2.2.1, rules.2.2.2.2.1, written⟩
   have sum : (TradeDone.positionOf l).long + (TradeDone.positionOf l).short = l.qty := TakeoverDone.units_of tidy
   have which : ((TradeDone.positionOf l).long = l.qty ∧ (TradeDone.positionOf l).short = 0 ∧ l.side = SIDE_LONG) ∨
       ((TradeDone.positionOf l).long = 0 ∧ (TradeDone.positionOf l).short = l.qty ∧ l.side = SIDE_SHORT) := by
