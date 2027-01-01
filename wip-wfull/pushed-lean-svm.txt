@@ -320,3 +320,4 @@ wscale-ovf3-instr
 wscale-ovf-arm
 wzero-push-de
 wscale-ovf-v9-instr
+wscale-ovf-land
