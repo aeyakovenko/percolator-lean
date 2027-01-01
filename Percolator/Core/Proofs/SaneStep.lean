@@ -103,28 +103,28 @@ theorem le_sum {α : Type} (f : α → Nat) {x : α} {xs : List α} (h : x ∈ x
 theorem priced {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) {l : Rec.Leg}
     (mine : l ∈ positions c p) : (marketAt c l.market).markPrice ≠ 0 := fun none_ => by
   obtain ⟨isM, -, some, sides, flat, -⟩ := (sane.2.1 p isP).2.2.2 l mine
-  obtain ⟨long, short, gains, -⟩ := sane.1 [p] (by simp) (by simpa using isP) l.market isM
-  obtain ⟨-, -, rawL, rawS, -, owed⟩ := (sane.2.2.1 l.market isM).1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 none_
+  obtain ⟨long, short, -, -, gains, -⟩ := sane.1 [p] (by simp) (by simpa using isP) l.market isM
+  obtain ⟨-, -, holdL, holdS, -, owed⟩ :=
+    (sane.2.2.1 l.market isM).1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 none_
   have least (f : Rec.Leg → Nat) : f l ≤ heldIn c [p] l.market f := by
     rw [heldIn_eq, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
     exact le_sum f (List.mem_filter.mpr ⟨mine, by simp⟩)
-  rw [rawL] at long
-  rw [rawS] at short
+  rw [holdL] at long
+  rw [holdS] at short
   rw [owed] at gains
-  have a := least (units SIDE_LONG)
-  have b := least (units SIDE_SHORT)
+  have a := least (holds SIDE_LONG)
+  have b := least (holds SIDE_SHORT)
   have g := least (·.posPnl.toNat)
   have zero : (0 : UInt64).toNat = 0 := rfl
-  have empty : l.qty = 0 := by
-    apply UInt64.toNat_inj.mp
+  have empty : l.side = SIDE_FLAT := by
     rcases sides with s | s | s
-    · rw [flat.mp s]
-    · rw [units, ite_eq_left s] at a
+    · exact s
+    · rw [holds, ite_eq_left s] at a
       omega
-    · rw [units, ite_eq_left s] at b
+    · rw [holds, ite_eq_left s] at b
       omega
   rcases some with open_ | gain
-  · exact open_ (flat.mpr empty)
+  · exact open_ empty
   · have := UInt64.lt_iff_toNat_lt.mp gain
     omega
 
@@ -133,37 +133,5 @@ theorem same_records {c c' : Chain} {pid dex q : Pubkey} (e : c'.acctOrEmpty q =
     c'.acctOrEmpty q = c.acctOrEmpty q ∧ positions c' q = positions c q ∧ marketAt c' q = marketAt c q ∧
     (MarketOf c' pid dex q ↔ MarketOf c pid dex q) ∧ (PortfolioOf c' pid dex q ↔ PortfolioOf c pid dex q) := by
   simp only [positions, marketAt, MarketOf, PortfolioOf, portfolioAt, e, and_self]
-
-/-- A side that loses a position's units and the contracts they stand for, rounded down, keeps at least as many units
-    as contracts. -/
-theorem side_after {units contracts mine : Nat} (h : contracts ≤ units) (hm : mine ≤ units) :
-    contracts - mine * contracts / units ≤ units - mine := by
-  rcases Nat.eq_zero_or_pos units with z | pos
-  · rw [show contracts = 0 by omega, Nat.zero_sub]
-    exact Nat.zero_le _
-  have : mine * contracts / units * units + units > mine * contracts := by
-    rw [Nat.mul_comm (_ / _)]
-    exact Nat.lt_mul_div_succ _ pos
-  apply Nat.le_of_not_lt
-  intro bad
-  have : (contracts - mine * contracts / units) ≥ units - mine + 1 := bad
-  generalize hq : mine * contracts / units = q at *
-  obtain ⟨a, rfl⟩ := Nat.exists_eq_add_of_le h
-  obtain ⟨b, hb⟩ := Nat.exists_eq_add_of_le hm
-  -- mine - q ≥ a + 1, so mine * contracts ≥ (q + 1) * units
-  have e : mine ≥ q + a + 1 := by omega
-  have x : (q + 1) * (contracts + a) ≤ mine * contracts := by
-    have m1 : (q + a + 1) * contracts ≤ mine * contracts := Nat.mul_le_mul_right _ e
-    have m2 : (q + 1) * a ≤ a * contracts := by
-      rw [Nat.mul_comm]
-      exact Nat.mul_le_mul_left _ (by omega)
-    have : (q + a + 1) * contracts = (q + 1) * contracts + a * contracts := by
-      rw [← Nat.add_mul]
-      congr 1
-      omega
-    rw [Nat.mul_add]
-    omega
-  rw [Nat.add_mul] at x
-  omega
 
 end Percolator.Core.Proofs.SaneStep
