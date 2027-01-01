@@ -80,7 +80,8 @@ position `held`. -/
 @[inline] def leftAfter (flags : UInt8) (held qty remaining : UInt64) : UInt64 :=
   if (flags &&& REDUCE_ONLY) != 0 && (flags &&& ALL_OR_NOTHING) != 0 && qty == held then 0 else remaining - qty
 
-/-- Fill `r` at `price` against a position of `held`. `t` is the order that `r` names; it counts only if `separate`, another one of the eight. -/
+/-- Fill `r` at `price` against a position of `held`. `t` is the order that `r` names; it
+counts only if `separate`, another one of the eight. -/
 def filledBy (now price : UInt64) (r : Order) (held asked : UInt64) (t : Order) (separate : Bool) : Filled :=
   let qty := if asked <= capOf r then asked else capOf r
   let left := leftAfter r.flags held qty r.remaining
