@@ -1,6 +1,5 @@
 import Percolator.Core.Audit.ClearPosition
 import Percolator.Core.Proofs.HistoryOps
-import Percolator.Core.Proofs.Share
 
 /-! # A side without contracts
 
