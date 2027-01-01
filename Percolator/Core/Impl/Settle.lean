@@ -8,8 +8,9 @@ import LeanSVM.Verify.DslArithU128Core
 can pay them, and sets the margins again. It does not know who asks for it: refresh, trade and liquidation all start
 with it. The handler checks the accounts, reads the numbers, and writes them back.
 
-A liquidation that finds nobody to take over the position cuts the other side of the market: its traders keep their
-`units`, but all units of that side together stand for fewer contracts than before.
+A position records its size in millionths of a contract, `qty`, and the `factor` that its side had when that was
+written. A liquidation that finds nobody to take over a position cuts the other side of the market: only the side's
+factor falls, no position is written. A position stands for `qty * side factor / (factor * PARTS)` contracts.
 -/
 namespace Percolator.Core.Impl.Settle
 
@@ -22,9 +23,9 @@ structure Terms where
   active : Bool
 
 /-- The side of the market on which the position is: its price and funding counter, the contracts that are open,
-    and the units that all its traders hold. Never cut: as many units as contracts. -/
+    and its factor. Never cut: `FACTOR_ONE`. 0: everybody there is out. -/
 structure Side where
-  (k contracts units : UInt64)
+  (k contracts factor : UInt64)
 
 /-- Money of the market that settling can move. -/
 structure Pool where
@@ -37,7 +38,7 @@ structure Pool where
 
 /-- One trader's numbers. `cash` is the free money plus the margin locked for this market. -/
 structure Trader where
-  (cash units entryK unpaid : UInt64)
+  (cash qty factor entryK unpaid : UInt64)
   /-- Initial and maintenance margin of this position. -/
   (im mm : UInt64)
 
@@ -63,11 +64,19 @@ structure Trader where
   let cash ← checkedAdd p.cash (money - repaid)
   return { p with cash, crossMarginBuffer, lent := p.lent - repaid }
 
+/-- The position at its side's factor, in millionths of a contract, rounded down. 0 for none. -/
+@[inline] def partsAt (sideFactor qty factor : UInt64) : Scalar UInt64 :=
+  Scalar.ite (qty = 0) (Scalar.pure 0)
+    (Scalar.ite (sideFactor = factor) (Scalar.pure qty) (mulDivFloor qty sideFactor factor))
+
 /-- Book the position's gain or loss up to counter `k`. A loss uses up unpaid gains, then cash. The third result is
     the part of the loss that the trader cannot pay. -/
 @[inline] def settle (k : UInt64) (p : Pool) (x : Trader) : Scalar (Pool × Trader × UInt64) := do
-  let won ← shareDown x.units (excess k x.entryK) (POS_SCALE * K_SCALE)
-  let lost ← shareUp x.units (excess x.entryK k) (POS_SCALE * K_SCALE)
+  -- the change of the index for each written contract, rounded against the trader
+  let up ← shareDown (excess k x.entryK) FACTOR_ONE x.factor
+  let down ← shareUp (excess x.entryK k) FACTOR_ONE x.factor
+  let won ← shareDown x.qty up (POS_SCALE * K_SCALE * PARTS)
+  let lost ← shareUp x.qty down (POS_SCALE * K_SCALE * PARTS)
   let won := least won (most - greatest p.owed x.unpaid)
   let gains := x.unpaid + won
   let fromGains := least lost gains
@@ -120,22 +129,27 @@ structure Trader where
   let value ← mulDivCeil contracts mark POS_SCALE
   bpsCeil value bps
 
-/-- Contracts that `units` of this side stand for, rounded up. -/
-@[inline] def contractsOf (s : Side) (units : UInt64) : Scalar UInt64 :=
-  Scalar.ite (s.units ≤ s.contracts) (Scalar.pure units) (mulDivCeil units s.contracts s.units)
+/-- Contracts of a position, rounded down. -/
+@[inline] def contractsDown (sideFactor qty factor : UInt64) : Scalar UInt64 := do
+  let parts ← partsAt sideFactor qty factor
+  return parts / PARTS
 
-/-- Margin at the rate `bps`: at least the market's minimum. On a cut side a little more, for rounding losses. -/
-@[inline] def marginFor (t : Terms) (s : Side) (units contracts bps : UInt64) : Scalar UInt64 := do
+/-- Contracts of a position, rounded up. -/
+@[inline] def contractsOf (s : Side) (qty factor : UInt64) : Scalar UInt64 :=
+  Scalar.ite (qty = 0) (Scalar.pure 0) do
+    let parts ← Scalar.ite (s.factor = factor) (Scalar.pure qty) (mulDivCeil qty s.factor factor)
+    mulDivCeil parts 1 PARTS
+
+/-- Margin at the rate `bps`: at least the market's minimum. -/
+@[inline] def marginFor (t : Terms) (qty contracts bps : UInt64) : Scalar UInt64 := do
   let share ← shareOfValue t.mark contracts bps
-  let extra := if s.units ≤ s.contracts || contracts = 0 then 0 else (contracts - 1) / 2_000_000 + 1
-  let margin ← checkedAdd share extra
-  return if units = 0 then 0 else greatest margin t.minMargin
+  return if qty = 0 then 0 else greatest share t.minMargin
 
 /-- Set both margins for the position as it is now. Of `cash`, `least mm cash` is locked for this position. -/
 @[inline] def setMargins (t : Terms) (s : Side) (x : Trader) : Scalar Trader := do
-  let contracts ← contractsOf s x.units
-  let mm ← marginFor t s x.units contracts t.mmBps
-  let im ← marginFor t s x.units contracts t.imBps
+  let contracts ← contractsOf s x.qty x.factor
+  let mm ← marginFor t x.qty contracts t.mmBps
+  let im ← marginFor t x.qty contracts t.imBps
   return { x with mm, im }
 
 /-- Bring one position up to date. The third result is the part of a loss that the trader cannot pay; whoever calls

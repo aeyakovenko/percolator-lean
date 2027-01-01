@@ -40,37 +40,40 @@ accounts Clear := mkt, pfl
 structure Seen where
   (base word0 : UInt64)
   (side : UInt8)
-  (entryK units locked mm im gain : UInt64)
+  (entryK qty factor locked mm im gain : UInt64)
   (windsDown : Bool)
-  (kLong kShort oiLong oiShort rawLong rawShort activeLegs : UInt64)
+  (kLong kShort oiLong oiShort holdersLong holdersShort factorLong factorShort activeLegs : UInt64)
   (capital totalLocked totalMm totalIm : UInt64)
 
 /-- What it computes: both sides of the market (one is unchanged) and the portfolio's sums. -/
 structure Closed where
-  (oiLong oiShort rawLong rawShort activeLegs : UInt64)
+  (oiLong oiShort holdersLong holdersShort factorLong factorShort activeLegs : UInt64)
   (capital totalLocked totalMm totalIm : UInt64)
 
 /-- A choice as a call: several choices on one condition do not certify inline. -/
 @[noinline] def pick (c : Bool) (a b : UInt64) : UInt64 := if c then a else b
 
-/-- The contracts of the position leave its side only if the market winds down. -/
+/-- The contracts of the position leave its side only if the market winds down. A side without positions gets factor
+one, and without positions on either side the market counts no contract. -/
 @[inline] def closeOne (s : Seen) : Scalar Closed := do
   let long := s.side == SIDE_LONG
   Scalar.require (s.entryK == pick long s.kLong s.kShort) PErr.stalePortfolioLeg
   let contracts := pick long s.oiLong s.oiShort
-  let units := pick long s.rawLong s.rawShort
-  let held ← Scalar.ite (units ≤ contracts) (Scalar.pure s.units) (mulDivFloor s.units contracts units)
+  let held ← Settle.contractsDown (pick long s.factorLong s.factorShort) s.qty s.factor
   Scalar.require (s.windsDown || held == 0) PErr.nonzeroOi
   let contracts' ← checkedSub contracts held
-  let units' ← checkedSub units s.units
+  let own ← checkedSub (pick long s.holdersLong s.holdersShort) 1
+  let holdersLong := pick long own s.holdersLong
+  let holdersShort := pick long s.holdersShort own
+  let none_ := (holdersLong ||| holdersShort) == 0
   let activeLegs ← checkedSub s.activeLegs 1
   let capital ← checkedAdd s.capital s.locked
   let totalLocked ← checkedSub s.totalLocked s.locked
   let totalMm ← checkedSub s.totalMm s.mm
   let totalIm ← checkedSub s.totalIm s.im
-  return ⟨pick long contracts' s.oiLong, pick long s.oiShort contracts', pick long units' s.rawLong,
-    pick long s.rawShort units', activeLegs,
-    capital, totalLocked, totalMm, totalIm⟩
+  return ⟨pick none_ 0 (pick long contracts' s.oiLong), pick none_ 0 (pick long s.oiShort contracts'),
+    holdersLong, holdersShort, pick (holdersLong == 0) FACTOR_ONE s.factorLong,
+    pick (holdersShort == 0) FACTOR_ONE s.factorShort, activeLegs, capital, totalLocked, totalMm, totalIm⟩
 
 /-- The position afterwards. Without an unpaid gain nothing is left of it. Otherwise it is flat (byte 1 of its first
     word is the side) and keeps the gain. -/
@@ -97,23 +100,25 @@ open Clear in
     let side ← Rec.Leg.qAt.side pfl base
     check (side != SIDE_FLAT) PErr.invalidSide
     return { base, side, word0 := ← Rec.Leg.qAt.raw0 pfl base
-             entryK := ← Rec.Leg.qAt.entryK pfl base, units := ← Rec.Leg.qAt.qty pfl base
+             entryK := ← Rec.Leg.qAt.entryK pfl base, qty := ← Rec.Leg.qAt.qty pfl base
+             factor := ← Rec.Leg.qAt.factor pfl base
              locked := ← Rec.Leg.qAt.lockedMm pfl base, mm := ← Rec.Leg.qAt.cachedMm pfl base
              im := ← Rec.Leg.qAt.cachedIm pfl base, gain := ← Rec.Leg.qAt.posPnl pfl base
              windsDown := status == STATUS_WINDDOWN
              kLong := ← Market.q.kLong mkt, kShort := ← Market.q.kShort mkt
              oiLong := ← Market.q.oiLong mkt, oiShort := ← Market.q.oiShort mkt
-             rawLong := ← Market.q.holdersLong mkt, rawShort := ← Market.q.holdersShort mkt
+             holdersLong := ← Market.q.holdersLong mkt, holdersShort := ← Market.q.holdersShort mkt
+             factorLong := ← Market.q.factorLong mkt, factorShort := ← Market.q.factorShort mkt
              activeLegs := ← Market.q.activeLegs mkt
              capital := ← Portfolio.q.capital pfl, totalLocked := ← Portfolio.q.totalLockedMm pfl
              totalMm := ← Portfolio.q.totalMm pfl, totalIm := ← Portfolio.q.totalIm pfl }
   compute := fun s _ => closeOne s
   fields := fun i s _ n =>
     if i = 0 then
-      Market.set [.oiLong n.oiLong, .oiShort n.oiShort, .holdersLong n.rawLong, .holdersShort n.rawShort,
-        .activeLegs n.activeLegs]
+      Market.set [.oiLong n.oiLong, .oiShort n.oiShort, .holdersLong n.holdersLong, .holdersShort n.holdersShort,
+        .factorLong n.factorLong, .factorShort n.factorShort, .activeLegs n.activeLegs]
     else Portfolio.set [.capital n.capital, .totalLockedMm n.totalLocked, .totalMm n.totalMm, .totalIm n.totalIm]
       (placeAfter s .nil)
-  event := fun s slot _ => ⟨13, slot, s.units, 0, 0⟩
+  event := fun s slot _ => ⟨13, slot, s.qty, 0, 0⟩
 
 end Percolator.Core.Impl.ClearPosition

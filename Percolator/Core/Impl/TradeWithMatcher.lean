@@ -134,7 +134,7 @@ in the instructions sysvar. -/
   let side := sideOf m q
   let had ← checkedAdd q.long q.short
   -- rounded down, as the fill counts them
-  let contracts ← TradeFill.worth side had
+  let contracts ← Settle.contractsDown side.factor had q.factor
   let old : UInt64 := if isActive m.word0 && Portfolio.young m.mark slot m.lastSlot m.maxStale then 0 else 1
   let makerSide := pick q.long SIDE_LONG.toUInt64 (pick q.short SIDE_SHORT.toUInt64 SIDE_FLAT.toUInt64)
   let band ← checkedSub m.imBps m.mmBps
@@ -187,8 +187,8 @@ what the taker has on the other side. -/
   Scalar.require (t.mark != 0 && ((w.word0 >>> 32) &&& 0xFF) ≤ 1) Err.invalidAccountData
   let other : Settle.Side :=
     ⟨pick buys m.short.k m.long.k, pick buys m.short.contracts m.long.contracts,
-      pick buys m.short.units m.long.units⟩
-  let had ← TradeFill.worth other (pick buys x.short x.long)
+      pick buys m.short.factor m.long.factor⟩
+  let had ← Settle.contractsDown other.factor (pick buys x.short x.long) x.factor
   accept buys onlyReduce most limit price size had
   let (m, (a, n), (b, k)) ← TradeFill.fillTaker (buys != 0) t ⟨size, price⟩ slot m x y
   let creditA ← Settle.credit t.toTerms m.pool a.unpaid

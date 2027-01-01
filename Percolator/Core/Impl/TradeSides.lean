@@ -9,17 +9,22 @@ A fill moves the long side and the short side, each with `move`: one trader take
 namespace Percolator.Core.Impl.TradeSides
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator
-open Percolator.Core.Impl.Settle (Side)
+open Percolator.Core.Impl.Settle (Side partsAt)
 
-/-- One trader has `had` units, worth `held` contracts, and takes `removes` of them off. The other adds `adds`. The
-    results are the new side, the units taken off and the units added. Both use the ratio from before the fill. Units
-    are rounded against the two traders, so nobody else loses. Whoever takes everything off keeps no unit. -/
-@[inline] def move (s : Side) (had held removes adds : UInt64) : Scalar (Side × UInt64 × UInt64) := do
-  let added ← Scalar.ite (adds = 0 ∨ s.units = s.contracts) (Scalar.pure adds) (mulDivFloor adds s.units s.contracts)
-  let taken ← Scalar.ite (removes = held) (Scalar.pure had) (mulDivCeil removes s.units s.contracts)
+/-- One trader takes `removes` contracts off the side, the other adds `adds`. `x` is the one who takes off: written as
+    `xQty` at `xFactor`, worth `held` contracts. `y` adds to what is written as `yQty` at `yFactor`. The results are the
+    new side and what is written for both at the side's factor. A position that takes all its whole contracts off is
+    gone, also its rest under one contract; one that takes off less, or adds, keeps its size to a millionth. Who neither
+    takes off nor adds on this side has nothing left on it. -/
+@[inline] def move (s : Side) (xQty xFactor held removes yQty yFactor adds : UInt64) :
+    Scalar (Side × UInt64 × UInt64) := do
+  let xParts ← partsAt s.factor xQty xFactor
+  let off ← checkedMul removes PARTS
+  let x ← Scalar.ite (removes = held) (Scalar.pure 0) (checkedSub xParts off)
+  let yParts ← partsAt s.factor yQty yFactor
+  let on ← checkedMul adds PARTS
+  let y ← checkedAdd yParts on
   let contracts ← checkedAdd (s.contracts - removes) adds
-  let units ← checkedAdd (s.units - taken) added
-  Scalar.require (units ≤ MAX_RAW) PErr.oiLimitExceeded
-  return ({ s with contracts, units }, taken, added)
+  return ({ s with contracts }, x, y)
 
 end Percolator.Core.Impl.TradeSides

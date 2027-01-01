@@ -28,10 +28,11 @@ open Percolator Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio
 
 /-- A position, as the portfolio records it. -/
 structure Place where
-  (side : UInt8) (units entryK unpaid lock : UInt64)
+  (side : UInt8) (qty factor entryK unpaid lock : UInt64)
 
 def place : View Rec.Leg.size.toNat Place := do
-  return ⟨← View.u8 Rec.Leg.sideOff, ← View.u64 Rec.Leg.qtyOff, ← View.u64 Rec.Leg.entryKOff,
+  return ⟨← View.u8 Rec.Leg.sideOff, ← View.u64 Rec.Leg.qtyOff, ← View.u64 Rec.Leg.factorOff,
+    ← View.u64 Rec.Leg.entryKOff,
     ← View.u64 Rec.Leg.posPnlOff, ← View.u64 Rec.Leg.lockedMmOff⟩
 
 /-- A position together with its market. -/
@@ -66,16 +67,18 @@ def seen (l : Place) : View Rec.Market.size.toNat Seen := do
         lendBps := (← View.u16 Rec.Market.maxFrontBpsOff).toUInt64, active := status == STATUS_ACTIVE }
       side := {
         k := if l.side == SIDE_FLAT then l.entryK else k
-        contracts := ← View.pair short Rec.Market.oiLongOff, units := ← View.pair short Rec.Market.holdersLongOff }
+        contracts := ← View.pair short Rec.Market.oiLongOff, factor := ← View.pair short Rec.Market.factorLongOff }
       pool := {
         cash := ← View.u64 Rec.Market.realizedPoolOff, crossMarginBuffer := ← View.u64 Rec.Market.crossMarginBufferOff
         owed := ← View.u64 Rec.Market.totalPosPnlOff, lent := ← View.u64 Rec.Market.crossMarginLentOff }
       rest := {
-        contracts := ← View.pair (!short) Rec.Market.oiLongOff, units := ← View.pair (!short) Rec.Market.holdersLongOff
+        contracts := ← View.pair (!short) Rec.Market.oiLongOff, factor := ← View.pair (!short) Rec.Market.factorLongOff
+        holders := ← View.pair (!short) Rec.Market.holdersLongOff
+        ownHolders := ← View.pair short Rec.Market.holdersLongOff
         bankruptcyBuffer := ← View.u64 Rec.Market.bankruptcyBufferOff,
             openPositions := ← View.u64 Rec.Market.activeLegsOff
         mayClose := false }
-      trader := { cash := l.lock, units := l.units, entryK := l.entryK, unpaid := l.unpaid, im := 0, mm := 0 }
+      trader := { cash := l.lock, qty := l.qty, factor := l.factor, entryK := l.entryK, unpaid := l.unpaid, im := 0, mm := 0 }
       debt := 0 } }
 
 /-! ### What is computed
@@ -93,7 +96,7 @@ structure Written where
   (free spare slot debt : UInt64)
   (cash crossMarginBuffer owed lent : UInt64)
   (word0 since bankruptcyBuffer openPositions : UInt64)
-  (ownContracts ownUnits otherContracts : UInt64)
+  (ownContracts ownHolders otherContracts ownFactor otherFactor : UInt64)
   side : UInt8
   (entryK unpaid mm im lock : UInt64)
   /-- Nothing is left of the position: its place is free again. -/
@@ -105,8 +108,8 @@ def paid (s : State) (m : Seen) (l : Place) (free spare : UInt64) (q : Position)
   let t := q.trader
   ⟨free, spare, s.d, s.b, p.cash, p.crossMarginBuffer, p.owed, p.lent, m.word0, m.since, q.rest.bankruptcyBuffer,
     q.rest.openPositions,
-    q.side.contracts, q.side.units, q.rest.contracts, l.side, t.entryK, t.unpaid, t.mm, t.im, t.cash,
-    l.side == SIDE_FLAT && l.units == 0 && t.unpaid == 0 && t.cash == 0⟩
+    q.side.contracts, q.rest.ownHolders, q.rest.contracts, q.side.factor, q.rest.factor, l.side, t.entryK, t.unpaid,
+    t.mm, t.im, t.cash, l.side == SIDE_FLAT && l.qty == 0 && t.unpaid == 0 && t.cash == 0⟩
 
 /-- Second pass of the refresh. -/
 def pay (s : State) (m : Seen) (l : Place) : Scalar Written := do
@@ -116,7 +119,7 @@ def pay (s : State) (m : Seen) (l : Place) : Scalar Written := do
 /-- A thin lock that no debt takes: the position is settled, holds no unpaid gain, and its market is active with a
 young price. -/
 def spent (now : UInt64) (m : Seen) (l : Place) (q : Position) : Scalar Bool := do
-  let contracts ← contractsOf q.side q.trader.units
+  let contracts ← contractsOf q.side q.trader.qty q.trader.factor
   let isThin ← thin q.terms.mark contracts m.rate q.trader.cash
   return isThin && m.status == STATUS_ACTIVE && young m.p.terms.mark now m.last m.maxAge &&
     l.side != SIDE_FLAT && q.trader.unpaid == 0 && q.debt == 0
@@ -139,8 +142,8 @@ def payOrClose (s : State) (m : Seen) (l : Place) : Scalar Written := do
     Scalar.ite (q.debt == 0 && !c.terms.active) (Scalar.pure (paid s m l free s.c q))
       (Scalar.pure ⟨free, s.c + 1, s.d, s.b, p.cash, p.crossMarginBuffer, p.owed, p.lent, setByte m.word0 4 status,
           since,
-        c.rest.bankruptcyBuffer, c.rest.openPositions, c.side.contracts, c.side.units, c.rest.contracts, l.side,
-        0, 0, 0, 0, 0, true⟩))
+        c.rest.bankruptcyBuffer, c.rest.openPositions, c.side.contracts, c.rest.ownHolders, c.rest.contracts,
+        c.side.factor, c.rest.factor, l.side, 0, 0, 0, 0, 0, true⟩))
 
 /-! ### What is written -/
 
@@ -153,7 +156,8 @@ def sideWords (w : Written) : Writes :=
   let other : UInt64 := if w.side == SIDE_LONG then 8 else 0
   .put 0 w.word0 <| .put Rec.Market.windDownSlotOff w.since <| .put Rec.Market.bankruptcyBufferOff w.bankruptcyBuffer <|
   .put Rec.Market.activeLegsOff w.openPositions <| .put (Rec.Market.oiLongOff + own) w.ownContracts <|
-  .put (Rec.Market.holdersLongOff + own) w.ownUnits <| .put (Rec.Market.oiLongOff + other) w.otherContracts .nil
+  .put (Rec.Market.holdersLongOff + own) w.ownHolders <| .put (Rec.Market.oiLongOff + other) w.otherContracts <|
+  .put (Rec.Market.factorLongOff + own) w.ownFactor <| .put (Rec.Market.factorLongOff + other) w.otherFactor .nil
 
 def placeWords (w : Written) : Writes :=
   .put Rec.Leg.entryKOff w.entryK <| .put Rec.Leg.posPnlOff w.unpaid <| .put Rec.Leg.cachedMmOff w.mm <|

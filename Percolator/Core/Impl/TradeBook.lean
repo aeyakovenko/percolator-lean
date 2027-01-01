@@ -15,7 +15,7 @@ open Percolator.Core.Impl.Settle
     which costs less and is the same as paying the one and then the other in full (`payBoth_eq`). -/
 @[inline] def payBoth (t : Terms) (p : Pool) (a b : Trader) : Scalar (Pool × Trader × Trader) := do
   let gains ← checkedAdd a.unpaid b.unpaid
-  let (p, x) ← payGains false t p ⟨0, 0, 0, gains, 0, 0⟩
+  let (p, x) ← payGains false t p ⟨0, 0, 0, 0, gains, 0, 0⟩
   let toA := least a.unpaid x.cash
   let toB := x.cash - toA
   let cashA ← checkedAdd a.cash toA

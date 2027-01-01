@@ -15,18 +15,18 @@ open LeanSVM.Verify.DslArith (mulDivCeil)
 open Percolator
 variable {ι : Type} {l : Nat}
 
-/-- The units that a position of `raw` still has, rounded up: its side may have been cut. -/
-@[inline, dsl_unroll] def unitsLeft (raw sideOi sideRaw : UInt64) : Scalar UInt64 :=
-  if sideRaw == 0 then pure 0 else if sideOi >= sideRaw then pure raw else mulDivCeil raw sideOi sideRaw
+/-- The contracts of a position, rounded up, as `Settle.contractsOf`. -/
+@[inline, dsl_unroll] def contractsUp (qty factor sideFactor : UInt64) : Scalar UInt64 := do
+  if qty == 0 then return 0
+  let parts ← Scalar.ite (sideFactor = factor) (pure qty) (mulDivCeil qty sideFactor factor)
+  mulDivCeil parts 1 PARTS
 
-/-- The margin of `units` at `price`, for `bps`, at least `least`. A side that was cut adds one part in two millions. -/
-@[inline, dsl_unroll] def marginOf (raw units sideOi sideRaw price bps least : UInt64) : Scalar UInt64 := do
-  if units == 0 then return if raw > 0 then least else 0
-  let value ← mulDivCeil units price POS_SCALE
+/-- The margin of a position of `contracts` at `price`, for `bps`, at least `least`; none without a position. -/
+@[inline, dsl_unroll] def marginOf (qty contracts price bps least : UInt64) : Scalar UInt64 := do
+  if qty == 0 then return 0
+  let value ← mulDivCeil contracts price POS_SCALE
   let part ← mulDivCeil value bps BPS_DEN
-  let extra := if sideRaw == 0 || sideOi >= sideRaw then 0 else (units - 1) / 2_000_000 + 1
-  let sum ← Scalar.add part extra
-  return if sum < least then least else sum
+  return if part < least then least else part
 
 /-- The position that starts at byte `at` of the portfolio is settled, its lock is full, and the price of its market is
     young. Role `none` is the market. -/
@@ -41,15 +41,15 @@ variable {ι : Type} {l : Nat}
   let limit ← Query.word none Rec.Market.maxStalenessOff
   let status ← Query.byte none Rec.Market.statusOff
   Query.check (status != STATUS_ACTIVE || Portfolio.young price now last limit) PErr.stalePortfolioLeg
-  let sideOi ← Query.word none (if long then Rec.Market.oiLongOff else Rec.Market.oiShortOff)
-  let sideRaw ← Query.word none (if long then Rec.Market.holdersLongOff else Rec.Market.holdersShortOff)
-  let raw ← Query.word (some pfl) (start + Rec.Leg.qtyOff)
+  let sideFactor ← Query.word none (if long then Rec.Market.factorLongOff else Rec.Market.factorShortOff)
+  let qty ← Query.word (some pfl) (start + Rec.Leg.qtyOff)
+  let factor ← Query.word (some pfl) (start + Rec.Leg.factorOff)
   let least ← Query.word none Rec.Market.minMmOff
   let mmBps ← Query.word none Rec.Market.mmBpsOff
   let imBps ← Query.word none Rec.Market.imBpsOff
-  let units ← (unitsLeft raw sideOi sideRaw).query
-  let mm ← (marginOf raw units sideOi sideRaw price mmBps least).query
-  let im ← (marginOf raw units sideOi sideRaw price imBps least).query
+  let contracts ← (contractsUp qty factor sideFactor).query
+  let mm ← (marginOf qty contracts price mmBps least).query
+  let im ← (marginOf qty contracts price imBps least).query
   let mmNow ← Query.word (some pfl) (start + Rec.Leg.cachedMmOff)
   let imNow ← Query.word (some pfl) (start + Rec.Leg.cachedImOff)
   let locked ← Query.word (some pfl) (start + Rec.Leg.lockedMmOff)
