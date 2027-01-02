@@ -86,9 +86,12 @@ theorem deposit {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d.ok
   · cases kind with
     | portfolio => exact .gone (not_market (.inr (.inr (.inl after.1.2.2.1))))
     | crossMarginBuffer =>
-      have gained : marketAt d.after d.goal.key = { marketAt d.c d.goal.key with
-          crossMarginBuffer := (marketAt d.c d.goal.key).crossMarginBuffer + d.amount } := got
-      exact .kept (by rw [gained]) (by rw [gained])
+      have gained : Rec.Market.readBytes d.goal.new.data =
+          Audit.PayIn.intoBuffer (rolled (Rec.Market.readBytes d.goal.old.data) (hourOf d.c)) d.amount := got
+      obtain ⟨_, _, _, _, only_⟩ :=
+        Audit.PayIn.into_only (Rec.Market.readBytes d.goal.old.data) (hourOf d.c) d.amount
+      have same : marketAt d.after d.goal.key = _ := gained.trans only_
+      exact .kept (by rw [same]; rfl) (by rw [same]; rfl)
     | bankruptcyBuffer =>
       have gained : marketAt d.after d.goal.key = { marketAt d.c d.goal.key with
           bankruptcyBuffer := (marketAt d.c d.goal.key).bankruptcyBuffer + d.amount } := got
@@ -123,7 +126,7 @@ theorem potPayout {pot : Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok) : ∀ k
     fun k m => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl
-  · have moved : marketAt d.after d.mkt.key = pot.take (marketAt d.c d.mkt.key) d.amount := now
+  · have moved : marketAt d.after d.mkt.key = pot.take d.market d.amount := now
     cases pot
     case reward =>
       intro dex _ done x _
@@ -132,7 +135,15 @@ theorem potPayout {pot : Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok) : ∀ k
       rw [none_] at held
       exact absurd (Nat.lt_of_lt_of_le (UInt64.lt_iff_toNat_lt.mp some) (UInt64.le_iff_toNat_le.mp held))
         (Nat.lt_irrefl 0)
-    all_goals exact .kept (by rw [moved]; rfl) (by rw [moved]; rfl)
+    case crossMarginBuffer =>
+      have keeps : (rolled d.mkt.before (hourOf d.c)).totalPosPnl = d.mkt.before.totalPosPnl ∧
+          (rolled d.mkt.before (hourOf d.c)).rewardAccrued = d.mkt.before.rewardAccrued := by
+        unfold rolled
+        split
+        · exact ⟨rfl, rfl⟩
+        split <;> exact ⟨rfl, rfl⟩
+      exact .kept (by rw [moved]; exact keeps.1) (by rw [moved]; exact keeps.2)
+    case bankruptcyBuffer => exact .kept (by rw [moved]; rfl) (by rw [moved]; rfl)
   · exact token moves.destination.2.1
   · exact token moves.source.2.1
 
