@@ -26,7 +26,23 @@ theorem amount_rule {h : Hit} {gains other : UInt64} {o : Output} {b : Between} 
   have sub := Settle.sub_toNat le
   obtain ⟨-, which⟩ := TakeoverPiece.taken_ok op.steps.qty
   have need := TakeoverPiece.needed_ok op.steps.need
-  rw [am.qty, am.held, am.smallest, am.needed]
+  rw [am.qty, am.held, am.needed]
+  rcases am.smallest with same | ⟨whole, whole'⟩
+  case inr =>
+    -- no piece smaller than the whole position: all of it is taken
+    have pos := UInt64.lt_iff_toNat_lt.mp op.steps.held.2
+    rw [show (0 : UInt64).toNat = 0 from rfl] at pos
+    have all : b.need.toNat = b.held.toNat := by
+      rcases need with f | ⟨_, -, -, a, c⟩
+      · rw [f]
+      · omega
+    have taken : b.qty.toNat = b.need.toNat := by
+      rcases which with e | ⟨-, c⟩
+      · rw [e]
+      · rw [sub] at c
+        omega
+    exact ⟨le, by omega, .inl taken, .inl (by omega)⟩
+  rw [same]
   refine ⟨le, s, ?_, ?_⟩
   · rcases which with e | ⟨a, c⟩
     · exact .inl (by rw [e])

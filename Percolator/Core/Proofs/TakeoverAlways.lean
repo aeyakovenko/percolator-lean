@@ -253,7 +253,7 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
   rw [ex] at n holds ⊢
   rw [ey]
   have side : (⟨0, (sideAt (bookOf h.m) (positionOf h.x)).contracts, (sideAt (bookOf h.m) (positionOf h.x)).factor⟩ :
-      Impl.Settle.Side) = h.side := by
+      Impl.Settle.Side) = sideOfHit h := by
     rw [sc, sf]
     rfl
   have heldWords : h.held = h.x.qty.toNat * (sideFactor h.x h.m).toNat / (h.x.factor.toNat * Percolator.PARTS.toNat) :=
@@ -279,10 +279,16 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
     have := (portfolioAt h.before h.loser).totalMm.toNat_lt
     omega
   · intro s held size smallest need h1 h1b h2 h3
-    have es : s = h.side := side
+    have es : s = sideOfHit h := side
+    have hm : 0 < h.m.markPrice.toNat := UInt64.lt_iff_toNat_lt.mp mark
+    have hm' : h.m.markPrice.toNat ≤ 10 ^ 12 := limits.mark
+    have bound : held.toNat ≤ 11 * 10 ^ 12 := by
+      refine Nat.le_trans (TakeoverPiece.held_le n.fit (held := held) ?_) (side_bound limits _)
+      rw [es, ← side] at h1
+      exact h1
     rw [es] at h1 h1b h2 h3 ⊢
     rw [units, fx] at h1 h1b ⊢
-    obtain ⟨w1, w2, w3⟩ := words_of tx.written h1 h2 h3
+    obtain ⟨w1, w2, w3⟩ := words_of tx.written hm hm' (UInt64.le_of_lt short) bound h1 h2 h3
     have sized : contractsUp h.x h.m = size.toNat := size_words tx.written h1b
     have up : held.toNat ≤ size.toNat := by
       rw [← w1, ← sized]
@@ -297,8 +303,14 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
       rw [w3]
     have amounts_ : min h.asks.toNat need.toNat = need.toNat ∨ (smallest.toNat ≤ min h.asks.toNat need.toNat ∧
         smallest.toNat ≤ (held.toNat - min h.asks.toNat need.toNat) / 2) := by
-      rw [← w1, ← w2, ← w3, ← show h.qty = min h.asks.toNat h.needed from rfl]
-      exact rule.imp id fun k => ⟨k.1, k.2.1⟩
+      rw [← w1, ← w3, ← show h.qty = min h.asks.toNat h.needed from rfl]
+      refine rule.imp id fun k => ?_
+      have one := TakeoverRuns.smallest_some h2
+      have pos : h.smallest ≠ 0 := fun none_ => by
+        have := w2.of_lt (.inl (by omega))
+        omega
+      rw [← w2.of_lt (.inl (by have := k.2.1; omega))]
+      exact ⟨k.1, k.2.1⟩
     obtain ⟨qty, taken_⟩ := taken_works (UInt64.le_iff_toNat_le.mpr needLe) amounts_
     refine ⟨qty, taken_, ?_⟩
     have q := (TakeoverPiece.taken_ok taken_).1
@@ -326,7 +338,7 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
       omega)
     have keptRest : kept = h.rest.qty := by
       have pos : 0 < h.x.factor.toNat := tx.written.resolve_left raw
-      have parts : TradeSides.partsNat h.side.factor h.x.qty h.x.factor =
+      have parts : TradeSides.partsNat (sideOfHit h).factor h.x.qty h.x.factor =
           h.x.qty.toNat * (sideFactor h.x h.m).toNat / h.x.factor.toNat := by
         unfold TradeSides.partsNat
         rw [Nat.max_eq_left (by omega)]
@@ -337,7 +349,7 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
     have mmRest : mm.toNat = marginNeeded h.rest h.m h.m.mmBps := by
       rw [mmIs, keptRest]
       exact rest_margin h h.m.mmBps
-    have after := after_words h2 w1 qtyIs qtyLe feeIs fits mmRest stillRun
+    have after := after_words hm hm' bound h2 w1 qtyIs qtyLe feeIs fits mmRest stillRun
     have sub := Settle.sub_toNat (a := need) (b := qty) (by omega)
     rw [UInt64.le_iff_toNat_le, sub, ← after, ← w3, ← qtyIs]
     exact less

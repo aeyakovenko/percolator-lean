@@ -301,6 +301,7 @@ import Percolator.Core.Proofs.PayInExample
 import Percolator.Core.Proofs.WithdrawExample
 import Percolator.Core.Proofs.WithdrawMargin
 import Percolator.Core.Proofs.CreateMarketExample
+import Percolator.Core.Proofs.CreateMarketFee
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.ResolveExamples
 import Percolator.Core.Proofs.EndSane

@@ -37,9 +37,9 @@ def asked : UInt64 := 100000000
 /-- A fact about the example, computed. The words of the page are unfolded down to the records, which the kernel then
 reads quickly. -/
 macro "takeover_facts" : tactic => `(tactic| kernel_facts [Call.CanBeTaken, Call.TakerIsReady, Call.loser, Call.taker,
-  Call.markets, Call.hit, Hit.m, Hit.x, Hit.y, Hit.held, Hit.qty, Hit.needed, Hit.smallest, Hit.enough, Hit.terms,
-  Hit.side, Attempt.account, Attempt.passed, AttemptAccount.before, positionAt, TradeText.legsIn, TradeText.position,
-  cash, Settled, UpToDate, Young, Priced, CountsFit, contracts, index, mm, im, payable, funds])
+  Call.markets, Call.hit, Hit.m, Hit.x, Hit.y, Hit.held, Hit.qty, Hit.needed, Hit.smallest, Hit.enough, Hit.toFill,
+  Hit.worth, Hit.rounding, lacks, Attempt.account, Attempt.passed, AttemptAccount.before, positionAt, TradeText.legsIn,
+  TradeText.position, cash, Settled, UpToDate, Young, Priced, CountsFit, contracts, index, mm, im, payable, funds])
 
 theorem isMarket : ∀ a ∈ accounts, MarketOf chain (key 1) (key 10) a.key → a.key ∈ passed := by
   kernel_facts

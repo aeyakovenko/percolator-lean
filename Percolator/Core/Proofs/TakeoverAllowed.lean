@@ -8,7 +8,7 @@ namespace Percolator.Core.Proofs.TakeoverDone
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
-open Percolator.Core.Audit.TakeoverText (Hit)
+open Percolator.Core.Audit.TakeoverText (Hit lacks)
 open Percolator.Core.Proofs.TradeDone (positionOf purseOf read)
 open Percolator.Core.Proofs.TakeoverSteps (Output Between)
 
@@ -153,25 +153,15 @@ theorem after_needed {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex
   have enough : b.fee ≤ h.x.lockedMm := by
     rw [lockIs] at fits
     exact UInt64.le_iff_toNat_le.mpr fits
-  have side_ : (inputOf h gains other).side = h.side :=
+  have side_ : (inputOf h gains other).side = sideOfHit h :=
     input_side gains other (tidy sane done.records.1 _) see.some
   have small := op.steps.smallest
   rw [side_] at small stillRun
-  have after := after_words small am.held am.qty qLe feeIs enough mmIs stillRun
+  obtain ⟨hm, hm', bound⟩ := held_bound op
+  have after := after_words hm hm' bound small am.held am.qty qLe feeIs enough mmIs stillRun
   have sub := Settle.sub_toNat (a := b.need) (b := b.qty) qtyNeed
   rw [UInt64.le_iff_toNat_le, sub, ← after, ← am.needed, ← am.qty] at smaller
   exact smaller
-
-theorem smallest_factor (t : Impl.TradeStep.Terms) (f : UInt64) {s s' : Impl.Settle.Side}
-    (e : s.factor = s'.factor) : Impl.Takeover.smallestPiece t f s = Impl.Takeover.smallestPiece t f s' := by
-  unfold Impl.Takeover.smallestPiece Impl.Takeover.enoughFor Impl.Takeover.rounding
-  rw [e]
-
-theorem enough_factor (t : Impl.TradeStep.Terms) (f short : UInt64) {s s' : Impl.Settle.Side}
-    (e : s.factor = s'.factor) :
-    Impl.Takeover.enoughFor t f s short = Impl.Takeover.enoughFor t f s' short := by
-  unfold Impl.Takeover.enoughFor Impl.Takeover.rounding
-  rw [e]
 
 /-- What is needed right after a piece is what the page computes before it. -/
 theorem next_needed {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) (more : h.qty < h.needed) :
@@ -197,8 +187,7 @@ theorem next_needed {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
     unfold Hit.fee
     exact fee.symm
   -- the lock after the piece lacks what the page subtracts
-  have short : h.x'.cachedMm - h.x'.lockedMm =
-      (marginNeeded h.rest h.m h.m.mmBps - (h.x.lockedMm.toNat - h.fee)).toUInt64 := by
+  have short : lacks h.x' = marginNeeded h.rest h.m h.m.mmBps - (h.x.lockedMm.toNat - h.fee) := by
     have le : o.x.lock.toNat ≤ b.x.mm.toNat := top.2.1
     have eq : b.x.mm.toNat - o.x.lock.toNat =
         marginNeeded h.rest h.m h.m.mmBps - (h.x.lockedMm.toNat - h.fee) := by
@@ -209,28 +198,45 @@ theorem next_needed {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
         omega
       · rw [none_, show (0 : UInt64).toNat = 0 from rfl] at cash
         omega
-    rw [stored, lock', ← eq, ← Settle.sub_toNat (UInt64.le_iff_toNat_le.mpr le)]
-    exact UInt64.ofNat_toNat.symm
+    unfold lacks
+    rw [stored, lock']
+    exact eq
   obtain ⟨long, short_, legs, now⟩ := market_counts done sane
-  have terms : ({ h with before := h.after } : Hit).terms = h.terms := by
-    unfold Hit.terms
-    rw [show ({ h with before := h.after } : Hit).m = h.m' from rfl, show h.m' = _ from now]
-  have rules : h.m'.liqFeeBps = h.m.liqFeeBps := by rw [show h.m' = _ from now]
-  have factor : ({ h with before := h.after } : Hit).side.factor = h.side.factor := sameFactor
+  have rules : h.m'.markPrice = h.m.markPrice ∧ h.m'.mmBps = h.m.mmBps ∧ h.m'.liqFeeBps = h.m.liqFeeBps ∧
+      h.m'.minMm = h.m.minMm := by
+    rw [show h.m' = _ from now]
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  obtain ⟨price, rate, paid, least_⟩ := rules
+  have worth : ∀ money bps, ({ h with before := h.after } : Hit).worth money bps = h.worth money bps := by
+    intro money bps
+    unfold Hit.worth
+    rw [show ({ h with before := h.after } : Hit).m = h.m' from rfl, price]
+  have toFill : ∀ lacking, ({ h with before := h.after } : Hit).toFill lacking = h.toFill lacking := by
+    intro lacking
+    unfold Hit.toFill Hit.rounding
+    rw [worth, show ({ h with before := h.after } : Hit).m = h.m' from rfl,
+      show ({ h with before := h.after } : Hit).x = h.x' from rfl, sameFactor, price, rate, paid]
   have held : ({ h with before := h.after } : Hit).held = h.held - h.qty := by
     have := see.left
     change contracts h.x' h.m' = _
     omega
+  -- a piece was left, so the margin rate is above the fee rate and the smallest piece does not depend on the position
+  have real : ¬ h.m.mmBps ≤ h.m.liqFeeBps := fun none_ => by
+    obtain ⟨-, one, rule, -⟩ := amount_rule op am
+    have whole : h.smallest = h.held := by
+      unfold Hit.smallest
+      rw [ite_eq_left none_]
+    rcases rule with e | ⟨-, k⟩
+    · omega
+    · omega
   have smallest : ({ h with before := h.after } : Hit).smallest = h.smallest := by
     unfold Hit.smallest
-    rw [terms, show ({ h with before := h.after } : Hit).m = h.m' from rfl, rules,
-      smallest_factor _ _ factor]
-  have enough : ({ h with before := h.after } : Hit).enough = Hit.number
-      (Impl.Takeover.enoughFor h.terms h.m.liqFeeBps h.side
-        (marginNeeded h.rest h.m h.m.mmBps - (h.x.lockedMm.toNat - h.fee)).toUInt64) := by
+    rw [worth, toFill, show ({ h with before := h.after } : Hit).m = h.m' from rfl, rate, paid, least_,
+      ite_eq_right real, ite_eq_right real]
+  have enough : ({ h with before := h.after } : Hit).enough =
+      h.toFill (marginNeeded h.rest h.m h.m.mmBps - (h.x.lockedMm.toNat - h.fee)) := by
     unfold Hit.enough
-    rw [terms, show ({ h with before := h.after } : Hit).m = h.m' from rfl, rules,
-      show ({ h with before := h.after } : Hit).x = h.x' from rfl, short, enough_factor _ _ _ factor]
+    rw [toFill, show ({ h with before := h.after } : Hit).x = h.x' from rfl, short]
   unfold Hit.needed Hit.neededAfter
   dsimp only
   rw [held, smallest, enough]

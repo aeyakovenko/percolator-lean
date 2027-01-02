@@ -1,5 +1,4 @@
 import Percolator.Core.Audit.TradeWords
-import Percolator.Core.Impl.Takeover
 
 /-! # The words of a takeover
 
@@ -8,7 +7,7 @@ written with these words. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.TakeoverText
-open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.TradeText (legsIn)
 
@@ -34,23 +33,24 @@ def y' : Rec.Leg := positionAt h.after h.taker h.market
 /-- Contracts of the position before. -/
 def held : Nat := contracts h.x h.m
 
-/-! ### How much is taken
+/-! ### How much is taken -/
 
-The two numbers `smallest` and `enough` come from the program's own calculation. -/
-
-def terms : TradeStep.Terms := {
-  mark := h.m.markPrice, imBps := h.m.imBps, mmBps := h.m.mmBps, minMargin := h.m.minMm, lendBps := 0, newMoney := 0
-  active := true
-  feeBps := 0, maxContracts := 0, premTop := 0, premSpeed := 0, lastSlot := 0, premium := false }
-def side : Settle.Side := ⟨0, sideContracts h.x h.m, sideFactor h.x h.m⟩
-def number (n : Query.Scalar UInt64) : Nat := match n.eval with
-  | .ok n => n.toNat
-  | .error _ => most
-/-- **The smallest piece.** The market's settings say what it is worth in dollars. -/
-def smallest : Nat := number (Takeover.smallestPiece h.terms h.m.liqFeeBps h.side)
-/-- The contracts that fill the lock and pay the fee: what the lock lacks and the rounding, divided by the
-    `mmBps - liqFeeBps` that each dollar taken brings. -/
-def enough : Nat := number (Takeover.enoughFor h.terms h.m.liqFeeBps h.side (h.x.cachedMm - h.x.lockedMm))
+/-- Money that covers the rounding of one piece: six millionths of a dollar, and on a side that was cut also the
+    price of two contracts. -/
+def rounding : Nat :=
+  if (sideFactor h.x h.m).toNat = FACTOR_ONE then 6 else 6 + 2 * (h.m.markPrice.toNat / 10 ^ 6)
+/-- The contracts worth `money` divided by `bps` ten-thousandths: the dollars rounded up, and then the contracts
+    that they buy at the last price, rounded up. -/
+def worth (money bps : Nat) : Nat := divUp (divUp (money * 10 ^ 4) bps * 10 ^ 6) h.m.markPrice.toNat
+/-- The contracts that fill a lock which lacks `short` and pay the fee: each dollar taken brings `mmBps - liqFeeBps`. -/
+def toFill (short : Nat) : Nat := h.worth (short + h.rounding) (h.m.mmBps.toNat - h.m.liqFeeBps.toNat)
+/-- **The smallest piece**: the contracts whose margin is the market's minimum, or those that the rounding alone needs.
+    A fee rate at or above the margin rate brings nothing, and then only the whole position will do. No created market
+    has such rates (`CreateMarket.fee_below_margin` in the proofs, and rates never change). -/
+def smallest : Nat := if h.m.mmBps ≤ h.m.liqFeeBps then h.held
+  else max 1 (max (h.worth h.m.minMm.toNat h.m.mmBps.toNat) (h.toFill 0))
+/-- The contracts that fill the lock of the position that is taken over. -/
+def enough : Nat := h.toFill (lacks h.x)
 /-- **What is needed**: enough, but not less than the smallest piece; the whole position if no more than that is
     left. -/
 def needed : Nat := let n := max h.smallest h.enough; if h.held - n ≤ h.smallest then h.held else n
@@ -69,7 +69,7 @@ def rest : Rec.Leg := { h.x with
 /-- What would be needed right after the piece: the margin of the rest, less the lock without the fee. -/
 def neededAfter : Nat :=
   let short := marginNeeded h.rest h.m h.m.mmBps - (h.x.lockedMm.toNat - h.fee)
-  let n := max h.smallest (number (Takeover.enoughFor h.terms h.m.liqFeeBps h.side short.toUInt64))
+  let n := max h.smallest (h.toFill short)
   if h.held - h.qty - n ≤ h.smallest then h.held - h.qty else n
 
 open Classical in
