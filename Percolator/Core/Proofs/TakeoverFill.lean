@@ -16,6 +16,51 @@ theorem add_zero_works (x e : UInt64) : (checkedAdd x 0 e).eval = .ok x := by
   have := add_works (a := x) (b := 0) (by have := x.toNat_lt; have : (0 : UInt64).toNat = 0 := rfl; omega) e
   rwa [UInt64.add_zero] at this
 
+/-- The size rounded up is found, and holds the size rounded down. -/
+theorem size_works {s : Side} {qty factor : UInt64} (written : Written qty factor)
+    (inside : qty.toNat * s.factor.toNat ≤ s.contracts.toNat * (factor.toNat * PARTS.toNat))
+    (few : s.contracts.toNat ≤ 10 ^ 13) : ∃ n, (Impl.Settle.contractsOf s qty factor).eval = .ok n := by
+  unfold Impl.Settle.contractsOf
+  rw [Scalar.eval_ite]
+  split
+  · exact ⟨0, rfl⟩
+  next h =>
+  rw [decide_eq_true_eq] at h
+  have pos : 0 < factor.toNat := written.resolve_left h
+  have million : PARTS.toNat = 10 ^ 6 := rfl
+  have whole : qty.toNat * s.factor.toNat ≤ s.contracts.toNat * PARTS.toNat * factor.toNat := by
+    rw [Nat.mul_assoc, Nat.mul_comm PARTS.toNat]
+    exact inside
+  have small : s.contracts.toNat * PARTS.toNat < 2 ^ 64 := by
+    rw [million]
+    omega
+  have up {a d b : Nat} (hd : 0 < d) (le : a ≤ b * d) : Proofs.Settle.ceilDiv a d ≤ b := by
+    rw [Proofs.Settle.ceilDiv_eq]
+    refine Nat.lt_succ_iff.mp ((Nat.div_lt_iff_lt_mul hd).mpr ?_)
+    rw [Nat.succ_mul]
+    omega
+  have works {a b d : UInt64} {n : Nat} (hd : 0 < d.toNat) (le : a.toNat * b.toNat ≤ n * d.toNat)
+      (lt : n < 2 ^ 64) : ∃ v, (mulDivCeil a b d).eval = .ok v ∧ v.toNat ≤ n := by
+    have c := up hd le
+    rw [Proofs.Settle.ceilDiv_eq] at c
+    have fits := Nat.lt_of_le_of_lt c lt
+    exact ⟨_, (mulDivCeil_eval_ok_iff ..).mpr ⟨hd, fits, rfl, UInt64.toNat_ofNat_of_lt' fits⟩,
+      (UInt64.toNat_ofNat_of_lt' fits).symm ▸ c⟩
+  have parts : ∃ v, (Scalar.ite (s.factor = factor) (Scalar.pure qty) (mulDivCeil qty s.factor factor)).eval =
+      .ok v ∧ v.toNat ≤ s.contracts.toNat * PARTS.toNat := by
+    rw [Scalar.eval_ite]
+    split
+    · next e =>
+      rw [decide_eq_true_eq] at e
+      rw [e] at whole
+      exact ⟨qty, rfl, Nat.le_of_mul_le_mul_right whole pos⟩
+    · exact works pos whole small
+  obtain ⟨v, h1, b1⟩ := parts
+  have one : (1 : UInt64).toNat = 1 := rfl
+  obtain ⟨n, h2, -⟩ := works (a := v) (b := 1) (d := PARTS) (n := s.contracts.toNat) (by decide)
+    (by rw [one, Nat.mul_one]; exact b1) s.contracts.toNat_lt
+  exact ⟨n, by simp only [Scalar.eval_ok_bind]; exact ⟨v, h1, h2⟩⟩
+
 /-- The fee never refuses. -/
 theorem feeFor_works {t : Terms} {feeBps held lock qty : UInt64} (rate : feeBps.toNat ≤ 10 ^ 4)
     (value : qty.toNat * t.mark.toNat ≤ 10 ^ 23) (pos : 0 < held.toNat) (le : qty.toNat ≤ held.toNat) :
@@ -267,5 +312,24 @@ theorem fill_free {t : Terms} {o : Order} {slot : UInt64} {m : Book} {a b : Posi
     (), by rw [decide_eq_true opens]; rfl, (), by rw [decide_eq_true opens]; rfl, _, h3, _, h4, _, h5, v, h6, (),
     by rw [decide_eq_true opens]; rfl, _, h7, _, h8, _, h9, _, h10, _, h11, _, h12,
     by dsimp only; rw [unpaid, unpaid, stays]; rfl⟩
+
+/-! ### The size that the fee's share divides by
+
+The price is 100 a contract, the fee rate is 100% so that the share of the lock is what caps the fee, 1000 are locked
+and 5 contracts are taken. -/
+
+private def exampleTerms : Terms :=
+  ⟨⟨100000000, 1000, 500, 0, 0, true⟩, 0, 0, 0, 0, 0, false⟩
+
+/-- A side that was never cut: the size is whole, 10, rounded down and up alike, and the fee is half the lock. -/
+example : (Impl.Settle.contractsDown FACTOR_ONE 10000000 FACTOR_ONE).eval.toOption = some 10 ∧
+    (Impl.Settle.contractsOf ⟨0, 100, FACTOR_ONE⟩ 10000000 FACTOR_ONE).eval.toOption = some 10 ∧
+    (Impl.Takeover.feeFor exampleTerms 10000 10 1000 5).eval.toOption = some 500 := by decide +kernel
+
+/-- A side that a bankruptcy cut to half: 21.8 written contracts are 10.9. Ten whole contracts can be taken, the share
+divides by 11, and the fee for 5 is 454 of the lock, not the half of it for 5 of 10.9. -/
+example : (Impl.Settle.contractsDown 500000000000000000 21800000 FACTOR_ONE).eval.toOption = some 10 ∧
+    (Impl.Settle.contractsOf ⟨0, 100, 500000000000000000⟩ 21800000 FACTOR_ONE).eval.toOption = some 11 ∧
+    (Impl.Takeover.feeFor exampleTerms 10000 11 1000 5).eval.toOption = some 454 := by decide +kernel
 
 end Percolator.Core.Proofs.TakeoverFill

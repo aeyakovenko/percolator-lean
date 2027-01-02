@@ -54,12 +54,11 @@ theorem untouched {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sane h.befo
         unfold Hit.pos TradeDone.read
         rw [none_]
         rfl
-      have all := f.facts
-      have held := all.held
+      have held := f.facts.held
       have pos := UInt64.lt_iff_toNat_lt.mp f.steps.held.2
       have z : (0 : UInt64).toNat = 0 := rfl
       have x : (inputOf h gains other).x = h.pos := by simp only [inputOf, Hit.pos]
-      rw [x, zero, z, TakeoverPiece.worth_zero] at held
+      rw [x, zero, z, Nat.zero_mul, Nat.zero_div] at held
       rw [held, z] at pos
       exact Nat.lt_irrefl 0 pos
     obtain ⟨l, inside⟩ := List.exists_mem_of_ne_nil _ some
@@ -81,56 +80,80 @@ theorem untouched_signed {h : Hit} {dex p : Pubkey} {metas sg data calls} (done 
 
 /-! ### 4c -/
 
-/-- Lock that stays is at least the share of the units that stay. -/
-theorem share_stays {lock had took fee new mm : Nat} (_le : took ≤ had) (fee_ : fee ≤ lock * took / had)
-    (stays : min (lock - fee) mm ≤ new) : min (lock * (had - took) / had) mm ≤ new := by
-  have part : lock * (had - took) / had ≤ lock - fee := by
-    have q : lock * took / had * had ≤ lock * took := Nat.div_mul_le_self _ _
-    have : lock * (had - took) / had ≤ lock - lock * took / had := by
-      refine Nat.div_le_of_le_mul ?_
-      rw [Nat.mul_sub_left_distrib, Nat.mul_sub_left_distrib, Nat.mul_comm had lock,
-        Nat.mul_comm had (lock * took / had)]
-      omega
-    omega
+/-- The fee takes no more of the lock than the share of the size that goes. The size is `q * S / (f * P)` contracts,
+    the fee's share divides it rounded up to `Z`, and `kept` is what is written afterwards. -/
+theorem size_share {L q S f Q Z fee kept P : Nat} (sized : q * S ≤ Z * (f * P)) (fee_ : fee * Z ≤ L * Q)
+    (rest : kept * f + Q * (P * f) ≤ q * S) : L * kept * f / (q * S) ≤ L - fee := by
+  refine Nat.div_le_of_le_mul ?_
+  have h1 : fee * (q * S) ≤ L * Q * (f * P) := by
+    refine Nat.le_trans (Nat.mul_le_mul_left _ sized) ?_
+    rw [← Nat.mul_assoc]
+    exact Nat.mul_le_mul_right _ fee_
+  have h2 := Nat.mul_le_mul_left L rest
+  rw [Nat.mul_add] at h2
+  have e1 : L * (Q * (P * f)) = L * Q * (f * P) := by
+    rw [Nat.mul_comm P f, Nat.mul_assoc]
+  rw [Nat.mul_sub_left_distrib, Nat.mul_comm (q * S) L, Nat.mul_comm (q * S) fee, Nat.mul_assoc L kept f]
   omega
 
-/-- What is left of the loser's position, and what the fee may be. -/
-theorem taken_share {i : Input} {o : Output} {b : Between} (fine : TakeoverMoney.Fine i)
-    (all : TakeoverMoney.Facts i o b) : ∃ took : UInt64,
-    took.toNat ≤ (i.x.long + i.x.short).toNat ∧
-    b.x.long.toNat + b.x.short.toNat = (i.x.long + i.x.short).toNat - took.toNat ∧
-    b.fee.toNat ≤ i.x.lock.toNat * took.toNat / (i.x.long + i.x.short).toNat := by
-  obtain ⟨s', took, added, hand, moved, -, -, fee⟩ := all.hand
-  have enough := moved.enough
-  have z : (0 : UInt64).toNat = 0 := rfl
-  refine ⟨took, enough, ?_, by omega⟩
-  have after := hand.sides
-  by_cases c : i.x.long = 0
-  · rw [ite_eq_right (show ¬ ({ i.x with lock := i.x.lock - b.fee } : Position).long ≠ 0 from fun ne => ne c)]
-      at after
-    obtain ⟨-, -, es, el, -⟩ := after
-    have le : took.toNat ≤ i.x.short.toNat := by
-      rw [c, UInt64.zero_add] at enough
-      exact enough
-    rw [el, es, z, Nat.zero_add, c, UInt64.zero_add]
-    exact sub_toNat le
-  · rw [ite_eq_left (show ({ i.x with lock := i.x.lock - b.fee } : Position).long ≠ 0 from c)] at after
-    obtain ⟨-, -, el, es, -⟩ := after
-    have sh := fine.loser.oneSide.resolve_left c
-    have le : took.toNat ≤ i.x.long.toNat := by
-      rw [sh, UInt64.add_zero] at enough
-      exact enough
-    rw [el, es, z, Nat.add_zero, sh, UInt64.add_zero]
-    exact sub_toNat le
+theorem ceil_covers (a : Nat) {d : Nat} (pos : 0 < d) : a ≤ Proofs.Settle.ceilDiv a d * d := by
+  rw [Proofs.Settle.ceilDiv_eq]
+  have := Nat.lt_div_mul_add (a := a + d - 1) pos
+  omega
 
-/-- After a takeover the loser keeps the share of their lock that stays with their units, and the taker's lock is
+/-- What is left of the loser's position keeps, of the size, no more than what the fee leaves of the lock. -/
+theorem taken_share {i : Input} {o : Output} {b : Between} (fine : TakeoverMoney.Fine i) (s : Steps i o b)
+    (all : TakeoverMoney.Facts i o b) (some : b.x.long + b.x.short ≠ 0) :
+    i.x.lock.toNat * (b.x.long + b.x.short).toNat * i.x.factor.toNat /
+      ((i.x.long + i.x.short).toNat * b.x.factor.toNat) ≤ i.x.lock.toNat - b.fee.toNat := by
+  have hx := fine.loser.now.quiet
+  obtain ⟨⟨held, s', yQty, yFactor, kept, got, -, le, worth_, moved, size, factor, -⟩, -, -⟩ :=
+    TakeoverPiece.handed_over (t := { i.t with feeBps := 0 }) (x := { i.x with lock := i.x.lock - b.fee }) all.one
+      ⟨hx.booked, hx.written, hx.owed, hx.waits⟩ fine.taker.now.quiet s.sameSide fine.loser.fit (fun n e => by
+        obtain rfl := Except.ok.inj (e.symm.trans s.held.1)
+        exact all.qty.2.1) s.fill
+  dsimp only at worth_ moved size factor
+  rw [size] at some ⊢
+  have written := fine.loser.fit.written
+  have isHeld := Proofs.Settle.contractsDown_ok written worth_
+  have few := TradeWorks.move_few fine.loser.fit worth_
+  have m := TradeSides.move_ok (Nat.le_trans (UInt64.le_iff_toNat_le.mp le) few) moved
+  have notAll : b.qty ≠ held := fun e => some (m.all e)
+  have rest := m.rest notAll
+  have f_ : b.x.factor = (TakeoverPiece.sideAt i.m i.x).factor := (factor some).trans m.factor
+  have sized : i.x.long + i.x.short ≠ 0 := fun e => by
+    have z : (0 : UInt64).toNat = 0 := rfl
+    rw [e, z, Nat.zero_mul] at isHeld
+    unfold TradeSides.partsNat at rest
+    rw [e, z, Nat.zero_mul, Nat.zero_div] at rest
+    exact some (UInt64.toNat_inj.mp (by rw [z]; omega))
+  have positive : 0 < i.x.factor.toNat := written.resolve_left sized
+  have parts : TradeSides.partsNat (TakeoverPiece.sideAt i.m i.x).factor (i.x.long + i.x.short) i.x.factor =
+      (i.x.long + i.x.short).toNat * (TakeoverPiece.sideAt i.m i.x).factor.toNat / i.x.factor.toNat := by
+    unfold TradeSides.partsNat
+    rw [Nat.max_eq_left (show 1 ≤ i.x.factor.toNat by omega)]
+  rw [parts] at rest
+  rw [f_]
+  have whole : b.size.toNat = Proofs.Settle.ceilDiv ((i.x.long + i.x.short).toNat * (TakeoverPiece.sideAt i.m i.x).factor.toNat)
+      (i.x.factor.toNat * Percolator.PARTS.toNat) := all.size
+  have million : 0 < Percolator.PARTS.toNat := by decide
+  obtain ⟨_, _, _, -, -, fee⟩ := all.hand
+  refine size_share (Q := b.qty.toNat) (Z := b.size.toNat) (P := Percolator.PARTS.toNat) ?_ ?_ ?_
+  · rw [whole]
+    exact ceil_covers _ (Nat.mul_pos positive million)
+  · rw [fee]
+    exact Nat.le_trans (Nat.mul_le_mul_right _ (Nat.min_le_right _ _)) (Nat.div_mul_le_self _ _)
+  · refine Nat.le_trans ?_ (Nat.div_mul_le_self _ i.x.factor.toNat)
+    rw [← rest, Nat.add_mul, Nat.mul_assoc]
+    exact Nat.le_refl _
+
+/-- After a takeover the loser keeps the share of their lock that stays with their size, and the taker's lock is
     full. -/
 theorem locks {i : Input} {o : Output} {b : Between} (fine : TakeoverMoney.Fine i) (s : Steps i o b)
     (all : TakeoverMoney.Facts i o b) :
-    min (i.x.lock.toNat * (o.x.long.toNat + o.x.short.toNat) / (i.x.long + i.x.short).toNat) o.x.mm.toNat ≤
-      o.x.lock.toNat ∧ o.y.lock = o.y.mm := by
-  obtain ⟨took, le, units, fee⟩ := taken_share fine all
-  obtain ⟨s', took', added, hand, -⟩ := all.hand
+    min (i.x.lock.toNat * (o.x.long + o.x.short).toNat * i.x.factor.toNat /
+        ((i.x.long + i.x.short).toNat * o.x.factor.toNat)) o.x.mm.toNat ≤ o.x.lock.toNat ∧ o.y.lock = o.y.mm := by
+  obtain ⟨_, _, _, hand, -⟩ := all.hand
   have lx := all.loser.same
   have l1 := all.loser.lock.1
   have calm := hand.loser.lock
@@ -140,8 +163,12 @@ theorem locks {i : Input} {o : Output} {b : Between} (fine : TakeoverMoney.Fine 
   · have e1 : o.x.long = b.x.long := by rw [lx]
     have e2 : o.x.short = b.x.short := by rw [lx]
     have e3 : o.x.mm = b.x.mm := by rw [lx]
-    rw [e1, e2, e3, units]
-    refine share_stays le fee ?_
+    have e4 : o.x.factor = b.x.factor := by rw [lx]
+    rw [e1, e2, e3, e4]
+    by_cases none_ : b.x.long + b.x.short = 0
+    · rw [none_, show (0 : UInt64).toNat = 0 from rfl, Nat.mul_zero, Nat.zero_mul, Nat.zero_div, Nat.zero_min]
+      exact Nat.zero_le _
+    have share := taken_share fine s all none_
     rw [paid] at calm
     omega
   · have y1 := all.taker.locked
@@ -164,12 +191,12 @@ theorem lockStaysWithSize {h : Hit} (done : Done h) {dex p : Pubkey} (sane : San
   have inAfter := (List.mem_filter.mp second).1
   -- a record that is as before keeps its lock
   have keep (held : l' ∈ positions h.before p) :
-      min ((l.lockedMm.toNat - (-(booked h.before l)).toNat) * l'.qty.toNat / l.qty.toNat)
-        l'.cachedMm.toNat ≤ l'.lockedMm.toNat := by
+      min ((l.lockedMm.toNat - (-(booked h.before l)).toNat) * l'.qty.toNat * l.factor.toNat /
+        (l.qty.toNat * l'.factor.toNat)) l'.cachedMm.toNat ≤ l'.lockedMm.toNat := by
     have eq := Lock.one_per_market sane is inBefore held market
     subst eq
     refine Nat.le_trans (Nat.min_le_left _ _) (Nat.div_le_of_le_mul ?_)
-    rw [Nat.mul_comm l'.qty.toNat]
+    rw [Nat.mul_assoc, Nat.mul_comm (l'.qty.toNat * l'.factor.toNat)]
     exact Nat.mul_le_mul_right _ (Nat.sub_le _ _)
   by_cases party_ : p = h.loser ∨ p = h.taker
   rotate_left
@@ -205,7 +232,7 @@ theorem lockStaysWithSize {h : Hit} (done : Done h) {dex p : Pubkey} (sane : San
   have after : l' ∈ legsIn h.after p h.market :=
     List.mem_filter.mpr ⟨inAfter, decide_eq_true (market.trans traded)⟩
   have record (y : Position) (stored : Stored h.after p h.market h.m.marketId y) :
-      l'.qty = y.long + y.short ∧ l'.cachedMm = y.mm ∧ l'.lockedMm = y.lock := by
+      l'.qty = y.long + y.short ∧ l'.factor = y.factor ∧ l'.cachedMm = y.mm ∧ l'.lockedMm = y.lock := by
     unfold Stored at stored
     split at stored
     · rw [stored] at after
@@ -213,43 +240,23 @@ theorem lockStaysWithSize {h : Hit} (done : Done h) {dex p : Pubkey} (sane : San
     obtain ⟨q, q_is, holds⟩ := stored
     rw [q_is, List.mem_singleton] at after
     subst after
-    obtain ⟨raw, -, -, cmm, -, locked⟩ := holds.numbers
-    exact ⟨raw, cmm, locked⟩
+    obtain ⟨raw, factor, -, -, cmm, -, locked⟩ := holds.numbers
+    exact ⟨raw, factor, cmm, locked⟩
   by_cases loser : p = h.loser
   rotate_left
   · have taker : p = h.taker := party_.resolve_left loser
     subst taker
-    obtain ⟨-, cmm, locked⟩ := record o.y f.taker.here
+    obtain ⟨-, -, cmm, locked⟩ := record o.y f.taker.here
     refine Nat.le_trans (Nat.min_le_right _ _) ?_
     rw [cmm, locked, both.2]
     exact Nat.le_refl _
   subst loser
-  obtain ⟨raw, cmm, locked⟩ := record o.x f.loser.here
+  obtain ⟨raw, factor, cmm, locked⟩ := record o.x f.loser.here
   have ix : (inputOf h gains other).x = positionOf l := by
     rw [← readIs]
     simp only [inputOf]
   have key := both.1
   rw [ix] at key
-  have oneSide : o.x.long = 0 ∨ o.x.short = 0 := by
-    obtain ⟨y, side, st, -⟩ := stored done sane f (.inl rfl)
-    have r1 := (record y st).1
-    have so := sound done sane b.fee
-    have both_ := Proofs.TradeEffects.one_side_after f.run so
-    have bx : b.x.long = 0 ∨ b.x.short = 0 := by
-      by_cases c : h.pos.long = 0
-      · simp only [c, ↓reduceIte] at both_
-        exact both_.1
-      · simp only [c, ↓reduceIte] at both_
-        exact both_.2
-    rw [all.loser.same]
-    exact bx
-  have units : l'.qty.toNat = o.x.long.toNat + o.x.short.toNat := by
-    rw [raw]
-    rcases oneSide with z | z <;> rw [z]
-    · rw [UInt64.zero_add]
-      exact (Nat.zero_add _).symm
-    · rw [UInt64.add_zero]
-      rfl
   have sideNow : l.side ≠ SIDE_FLAT := of_decide_eq_true (List.mem_filter.mp first).2
   have shape := (sane.2.1 _ was).2.2.2 l inBefore
   have old : ((positionOf l).long + (positionOf l).short) = l.qty := by
@@ -259,16 +266,15 @@ theorem lockStaysWithSize {h : Hit} (done : Done h) {dex p : Pubkey} (sane : San
     · simp only [positionOf, long, d.1, ite_true, ite_false, UInt64.add_zero]
     · simp only [positionOf, short, d.2, ite_true, ite_false, UInt64.zero_add]
   rw [old] at key
-  rw [cmm, locked, units]
-  have lock : (positionOf l).lock = l.lockedMm := rfl
-  rw [lock] at key
+  rw [cmm, locked, raw, factor]
   refine Nat.le_trans ?_ key
-  have le : (l.lockedMm.toNat - (-(booked h.before l)).toNat) * (o.x.long.toNat + o.x.short.toNat) /
-      l.qty.toNat ≤ l.lockedMm.toNat * (o.x.long.toNat + o.x.short.toNat) / l.qty.toNat :=
-    Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.sub_le _ _))
-  have sum : (o.x.long + o.x.short).toNat = o.x.long.toNat + o.x.short.toNat := by
-    rw [← raw]
-    exact units
+  have le : (l.lockedMm.toNat - (-(booked h.before l)).toNat) * (o.x.long + o.x.short).toNat * l.factor.toNat /
+      (l.qty.toNat * o.x.factor.toNat) ≤
+      l.lockedMm.toNat * (o.x.long + o.x.short).toNat * l.factor.toNat / (l.qty.toNat * o.x.factor.toNat) :=
+    Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (Nat.sub_le _ _)))
+  have e1 : (positionOf l).lock = l.lockedMm := rfl
+  have e2 : (positionOf l).factor = l.factor := rfl
+  rw [e1, e2]
   omega
 
 end Percolator.Core.Proofs.TakeoverDone

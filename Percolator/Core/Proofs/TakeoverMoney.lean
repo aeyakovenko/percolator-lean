@@ -111,12 +111,15 @@ structure Facts (i : Input) (o : Output) (b : Between) : Prop where
     (i.x.factor.toNat * Percolator.PARTS.toNat)
   qty : b.qty.toNat = min i.asks.toNat b.need.toNat ∧ b.qty ≤ b.held ∧ 0 < b.qty
   fee : b.fee.toNat ≤ i.x.lock.toNat
+  /-- The size rounded up, which the fee's share of the lock divides by. -/
+  size : b.size.toNat = Proofs.Settle.ceilDiv ((i.x.long + i.x.short).toNat * (sideAt i.m i.x).factor.toNat)
+    (i.x.factor.toNat * Percolator.PARTS.toNat)
   hand : ∃ s' took added, Handed { i.t with feeBps := 0 } i.m o.m { i.x with lock := i.x.lock - b.fee } i.y b.x b.y b.tx
       b.ty b.qty b.held s' took added ∧
     TradeSides.Moved (sideAt i.m i.x) s' (i.x.long + i.x.short) i.x.factor b.held b.qty (i.y.long + i.y.short)
       i.y.factor b.qty took added ∧
     b.fee.toNat = min (b.qty.toNat * i.t.mark.toNat / 10 ^ 6 * i.feeBps.toNat / 10 ^ 4)
-      (i.x.lock.toNat * b.qty.toNat / b.held.toNat)
+      (i.x.lock.toNat * b.qty.toNat / b.size.toNat)
   loser : Moved i.p o.p i.x b.x o.x b.fee.toNat 0 b.tx.needsInitial
   taker : Moved i.q o.q i.y b.y o.y 0 b.fee.toNat true
 
@@ -155,13 +158,18 @@ theorem facts {i : Input} {o : Output} {b : Between} (fine : Fine i) (s : Steps 
       omega
     · omega
   have le' := UInt64.le_iff_toNat_le.mpr le
+  have size : b.size.toNat = Proofs.Settle.ceilDiv ((i.x.long + i.x.short).toNat * (sideAt i.m i.x).factor.toNat)
+      (i.x.factor.toNat * Percolator.PARTS.toNat) := contractsOf_ok written s.size
+  have hSize : b.held.toNat ≤ b.size.toNat := by
+    rw [held, size]
+    exact Takeover.floor_le_ceil _ _
   obtain ⟨-, fee⟩ := Takeover.feeFor_ok s.fee
   -- the fee is a part of the lock
   have fits : b.fee.toNat ≤ i.x.lock.toNat := by
-    have : i.x.lock.toNat * b.qty.toNat / b.held.toNat ≤ i.x.lock.toNat :=
+    have : i.x.lock.toNat * b.qty.toNat / b.size.toNat ≤ i.x.lock.toNat :=
       Nat.div_le_of_le_mul (by
-        rw [Nat.mul_comm b.held.toNat]
-        exact Nat.mul_le_mul_left _ le)
+        rw [Nat.mul_comm b.size.toNat]
+        exact Nat.mul_le_mul_left _ (Nat.le_trans le hSize))
     omega
   have paid := sub_toNat fits
   have hx := fine.loser.now.quiet
@@ -189,7 +197,7 @@ theorem facts {i : Input} {o : Output} {b : Between} (fine : Fine i) (s : Steps 
   have b1 := hand.taker.lock
   have b2 := hand.taker.freed
   dsimp only at a1 a2
-  refine ⟨one, held, ⟨q1, le', some⟩, fits, ⟨s', took, added, hand, moved_, fee⟩, ?_, ?_⟩
+  refine ⟨one, held, ⟨q1, le', some⟩, fits, size, ⟨s', took, added, hand, moved_, fee⟩, ?_, ?_⟩
   · exact moved (extra := 0) fine.p hand.loser.debt (by rw [hand.loser.cost]; rfl) (by omega) (by omega) l1 l2 l3
   · have := moved (away := 0) (extra := b.fee.toNat) fine.q (n := { b.ty with gets := b.gets }) hand.taker.debt
       (by dsimp only; rw [gets, hand.taker.cost]) (by dsimp only; omega) (by omega) t1 t2 t3
