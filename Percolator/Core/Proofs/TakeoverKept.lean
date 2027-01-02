@@ -49,4 +49,25 @@ theorem othersKeepTheirs {h : Hit} (done : Done h) (sane : Sane h.before h.pid h
     rw [factors_stay done sane isM]
   rw [c]
 
+/-- **12.** Only the market and the two portfolios change, and of them only the data. `once` is for the caller: no
+    portfolio of the two holds a market number twice afterwards. -/
+theorem onlyTheseAccounts {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
+    (once : ∀ p ∈ [h.loser, h.taker], ((positions h.after p).map (·.marketId)).Nodup) :
+    (∀ k, k ∉ [h.market, h.loser, h.taker] → h.after.acctOrEmpty k = h.before.acctOrEmpty k) ∧
+    (∀ k ∈ [h.market, h.loser, h.taker], TradeDone.SameAccount h.before h.after k) ∧
+    OnlySums (portfolioAt h.before h.loser) (portfolioAt h.after h.loser) ∧
+    OnlySums (portfolioAt h.before h.taker) (portfolioAt h.after h.taker) ∧ Sane h.after h.pid h.dex := by
+  have only : ∀ k, k ∉ [h.market, h.loser, h.taker] → h.after.acctOrEmpty k = h.before.acctOrEmpty k :=
+    fun k out => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out
+      exact stranger done out.2.1 out.2.2 out.1
+  have loser := party done (.inl rfl)
+  have taker := party done (.inr rfl)
+  refine ⟨only, fun k mem => ?_, loser.2.1, taker.2.1, sane_after done sane once⟩
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl | rfl
+    · exact (market_after done sane).1
+    · exact loser.1
+    · exact taker.1
+
 end Percolator.Core.Proofs.TakeoverDone
