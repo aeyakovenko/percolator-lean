@@ -318,6 +318,7 @@ theorem sum_add {α : Type} (g h : α → Nat) (l : List α) :
 /-- **If both traders can do these trades by the words of the promises, the calculation succeeds** (17, 18).
     `youngA`, `youngB`, `otherA` and `otherB` are what the handler finds out about the other markets. -/
 theorem canTrade_works (g : Ground c pid dex a b fills) (can : CanTrade c a b fills)
+    (holders : ∀ f ∈ fills, (f.m c).holdersLong.toNat ≤ 2 ^ 62 ∧ (f.m c).holdersShort.toNat ≤ 2 ^ 62)
     {youngA youngB : Bool} {otherA otherB : UInt64}
     (yA : Priced c a → youngA = true) (yB : Priced c b → youngB = true)
     (cA : otherCredit c a fills ≤ otherA.toNat) (cB : otherCredit c b fills ≤ otherB.toNat)
@@ -368,7 +369,7 @@ theorem canTrade_works (g : Ground c pid dex a b fills) (can : CanTrade c a b fi
     · rw [x, y]
       exact r.allowed
     · rw [x, y]
-      refine r.sums (count f m) ?_
+      refine r.sums (count f m) (holders f m) ?_
       have := PortfolioMoney.le_sum (f := fun f : Fill => (f.m c).crossMarginBuffer.toNat + (f.m c).realizedPool.toNat +
         (f.m c).rewardAccrued.toNat + (f.priceDiff c).natAbs + (f.fee c f.buyer + f.fee c f.seller)) m
       omega
