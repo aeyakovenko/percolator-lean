@@ -270,8 +270,9 @@ structure Fine (l : List ChainAcct) (markets : List Pubkey) : Prop where
   isMarket : ∀ a ∈ l, MarketOf (chainOf l) (key 1) (key 10) a.key → a.key ∈ markets
   isPortfolio : ∀ a ∈ l, PortfolioOf (chainOf l) (key 1) (key 10) a.key → a.key ∈ portfolios
   sums : ∀ k ∈ markets, let m := marketAt (chainOf l) k
-    heldIn (chainOf l) portfolios k (Positions.units SIDE_LONG) ≤ m.holdersLong.toNat ∧
-    heldIn (chainOf l) portfolios k (Positions.units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
+    heldIn (chainOf l) portfolios k (holds SIDE_LONG) ≤ m.holdersLong.toNat ∧
+    heldIn (chainOf l) portfolios k (holds SIDE_SHORT) ≤ m.holdersShort.toNat ∧
+    0 ≤ withoutHolder (chainOf l) portfolios k SIDE_LONG ∧ 0 ≤ withoutHolder (chainOf l) portfolios k SIDE_SHORT ∧
     heldIn (chainOf l) portfolios k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
     heldIn (chainOf l) portfolios k (fun p => if p.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat
   totals : ∀ p ∈ portfolios, SumsExact ((chainOf l).acctOrEmpty p).data
@@ -282,6 +283,7 @@ structure Fine (l : List ChainAcct) (markets : List Pubkey) : Prop where
     MarketOf (chainOf l) (key 1) (key 10) q.market ∧ q.marketId = (marketAt (chainOf l) q.market).marketId ∧
     (q.side ≠ SIDE_FLAT ∨ 0 < q.posPnl) ∧ (q.side = SIDE_FLAT ∨ q.side = SIDE_LONG ∨ q.side = SIDE_SHORT) ∧
     (q.side = SIDE_FLAT ↔ q.qty = 0) ∧
+    (q.side ≠ SIDE_FLAT → 0 < q.factor ∧ sideFactor q (marketAt (chainOf l) q.market) ≤ q.factor) ∧
     (q.side ≠ SIDE_FLAT → (marketAt (chainOf l) q.market).status ≠ STATUS_RESOLVED) ∧
     q.cachedMm.toNat ≤ 2 ^ 57 ∧ q.cachedIm.toNat ≤ 2 ^ 57
   limits : ∀ k ∈ markets,
@@ -302,10 +304,18 @@ theorem Fine.portfolio_of {l markets} (f : Fine l markets) {k : Pubkey}
 theorem Fine.sane {l markets} (f : Fine l markets) : Sane (chainOf l) (key 1) (key 10) := by
   refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => ?_, fun k hk => ?_⟩
   · have are : ps ⊆ portfolios := fun p h => f.portfolio_of (all p h)
-    obtain ⟨a, b, d, e⟩ := f.sums k (f.market_of hk)
+    obtain ⟨a, b, long, short, d, e⟩ := f.sums k (f.market_of hk)
     have le : ∀ g : Rec.Leg → Nat, heldIn (chainOf l) ps k g ≤ heldIn (chainOf l) portfolios k g :=
       fun g => sum_le_of_subset _ ps portfolios once are
-    exact ⟨Nat.le_trans (le _) a, Nat.le_trans (le _) b, Nat.le_trans (le _) d, Nat.le_trans (le _) e⟩
+    have unheld (side : UInt8) (all : 0 ≤ withoutHolder (chainOf l) portfolios k side) :
+        0 ≤ withoutHolder (chainOf l) ps k side := by
+      rw [ExactSums.withoutHolder_eq] at all ⊢
+      have less : ExactSums.held (chainOf l) ps k (exactOn side (marketAt (chainOf l) k)) ≤
+          ExactSums.held (chainOf l) portfolios k (exactOn side (marketAt (chainOf l) k)) :=
+        TradeExamples.within (fun p => ExactSums.own_nonneg (chainOf l) p k side _) _ ps once fun p m => are m
+      grind
+    exact ⟨Nat.le_trans (le _) a, Nat.le_trans (le _) b, unheld _ long, unheld _ short, Nat.le_trans (le _) d,
+      Nat.le_trans (le _) e⟩
   · have mem := f.portfolio_of hp
     exact ⟨f.totals p mem, f.free p mem, f.once p mem, f.real p mem⟩
   · exact f.limits k (f.market_of hk)
@@ -317,19 +327,12 @@ theorem Fine.sane {l markets} (f : Fine l markets) : Sane (chainOf l) (key 1) (k
 
 /-! ### What the sentences say about a call, without reading what it wrote -/
 
-/-- A side that was not cut in the market stays not cut: the units only fall. -/
-theorem uncut {r : TakeoverText.Call} (happened : r.Happened)
-    (long : r.hit.m.holdersLong ≤ r.hit.m.oiLong) (short : r.hit.m.holdersShort ≤ r.hit.m.oiShort)
-    (l : Rec.Leg) : sideUnits l r.hit.m' ≤ sideContracts l r.hit.m' := by
-  obtain ⟨same, fewerL, fewerS, -⟩ := Percolator.Core.Proofs.TakeoverCalls.marketStays r happened
-  have oiL : r.hit.m'.oiLong = r.hit.m.oiLong := by rw [same]
-  have oiS : r.hit.m'.oiShort = r.hit.m.oiShort := by rw [same]
-  unfold sideUnits sideContracts
-  split
-  · rw [oiL]
-    exact UInt64.le_trans fewerL long
-  · rw [oiS]
-    exact UInt64.le_trans fewerS short
+/-- A takeover changes no side factor. -/
+theorem same_factor {r : TakeoverText.Call} (happened : r.Happened) (l : Rec.Leg) :
+    sideFactor l r.hit.m' = sideFactor l r.hit.m := by
+  have same := (Percolator.Core.Proofs.TakeoverCalls.marketStays r happened).1
+  unfold sideFactor
+  rw [same]
 
 theorem held_one {c : Chain} {p k : Pubkey} (some_ : (positionAt c p k).side ≠ SIDE_FLAT) :
     positionAt c p k ∈ positions c p ∧ (positionAt c p k).market = k := by

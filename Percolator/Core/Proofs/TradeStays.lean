@@ -71,8 +71,10 @@ theorem locks_filled {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     unfold Offer.run at ran
     simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure, fillTaker_eq] at ran
     obtain ⟨_, ⟨⟨m, u, v⟩, h, e1⟩, e2⟩ := ran
-    obtain ⟨-, -, -, -, -, l1, l2⟩ :=
-      (Proofs.TradeEffects.fill_settled h).choose_spec.choose_spec.choose_spec
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, -, -, -, -, -, -, pa, pb, -⟩ :=
+      (Proofs.TradeFill.fill_ok h).parts
+    have l1 : u.1.lock ≤ u.1.mm := UInt64.le_iff_toNat_le.mpr (by rw [pa.lock]; exact Nat.min_le_right ..)
+    have l2 : v.1.lock ≤ v.1.mm := UInt64.le_iff_toNat_le.mpr (by rw [pb.lock]; exact Nat.min_le_right ..)
     subst e1
     rw [← e2]
     dsimp only
@@ -100,7 +102,7 @@ theorem locks_filled {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     · obtain ⟨l', one, holds⟩ := stored
       rw [one, List.mem_singleton] at here
       subst here
-      obtain ⟨-, -, -, mm, -, lock⟩ := holds.numbers
+      obtain ⟨-, -, -, -, mm, -, lock⟩ := holds.numbers
       have full := filled_up (p := purse) all (w.2[i]'(by omega)) (by
         rw [top]
         exact List.getElem_mem _)
@@ -117,49 +119,42 @@ theorem locks_filled {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
       obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hx
       exact (short r hr).2) written.second
 
-/-- **A trade cuts nobody**: in a market that no liquidation has cut, a unit is still a contract afterwards. -/
+/-- **A trade changes no factor**, except that a side left without positions is at one again. -/
+theorem factors_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
+    {f : Fill} (mem : f ∈ d.fills) :
+    (f.m d.after).factorLong.toNat =
+      (if (f.m d.after).holdersLong = 0 then Audit.FACTOR_ONE else (f.m d.before).factorLong.toNat) ∧
+    (f.m d.after).factorShort.toNat =
+      (if (f.m d.after).holdersShort = 0 then Audit.FACTOR_ONE else (f.m d.before).factorShort.toNat) := by
+  obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
+  obtain ⟨_, _, -, -, ⟨long, short, _, _, _, _, movedL, movedS, -, -, ml, ms, -, -, -⟩, -, -⟩ :=
+    Proofs.TradeEffects.sides_moved fd.run (sound done sane mem)
+  have after : f.m d.after = marketWith (f.m d.before) m' := fd.market
+  rw [after]
+  have one (side : Impl.Settle.Side) (mine other : UInt64) :
+      (Proofs.TradeFill.closed side mine other).factor.toNat =
+        if mine = 0 then Audit.FACTOR_ONE else side.factor.toNat := by
+    unfold Proofs.TradeFill.closed
+    dsimp only
+    split
+    · rfl
+    · rfl
+  change m'.long.factor.toNat = (if m'.holdersLong = 0 then _ else _) ∧
+    m'.short.factor.toNat = (if m'.holdersShort = 0 then _ else _)
+  rw [ml, ms]
+  exact ⟨(one _ _ _).trans (by rw [movedL.factor]; rfl), (one _ _ _).trans (by rw [movedS.factor]; rfl)⟩
+
+/-- **A trade cuts nobody**: in a market that no liquidation has cut, no side is cut afterwards. -/
 theorem stays_uncut {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
     ∀ f ∈ d.fills, f.Uncut d.before → f.Uncut d.after := by
   intro f mem whole_
-  obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
-  obtain ⟨⟨r1, a1, t1, d1, long⟩, r2, a2, t2, d2, short⟩ :=
-    Proofs.TradeEffects.sides_moved fd.run (sound done sane mem)
-  have after : f.m d.after = marketWith (f.m d.before) m' := fd.market
-  unfold Fill.Uncut
-  rw [after]
-  exact ⟨(long.uncut whole_.1).1, (short.uncut whole_.2).1⟩
-
-/-- Who has no contracts and no unpaid gain in an uncut market has a free place there. -/
-theorem place_free {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (real : PortfolioOf c pid dex p)
-    (uncut : (marketAt c k).oiLong = (marketAt c k).holdersLong ∧
-      (marketAt c k).oiShort = (marketAt c k).holdersShort)
-    (none : position c p k = 0) (paid : unpaid c p k = 0) : legsIn c p k = [] := by
-  rcases Proofs.TradeDone.one_record (k := k) sane real with empty | ⟨l, one, mem, at_⟩
-  · exact empty
-  · exfalso
-    obtain ⟨-, -, some, side, flat, -⟩ := (sane.2.1 p real).2.2.2 l mem
-    unfold unpaid at paid
-    unfold position at none
-    rw [one] at paid none
-    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil] at paid none
-    have all : contracts l (marketAt c k) = l.qty.toNat := by
-      unfold contracts sideUnits sideContracts
-      rw [uncut.1, uncut.2]
-      exact ite_eq_left (UInt64.le_iff_toNat_le.mpr (Nat.le_refl _))
-    have zero : l.qty = 0 → False := fun h => by
-      rcases some with s | gain
-      · exact s (flat.mpr h)
-      · have := UInt64.lt_iff_toNat_lt.mp gain
-        rw [UInt64.toNat_zero] at this
-        omega
-    have more : l.qty.toNat ≠ 0 := fun h => zero (UInt64.toNat_inj.mp h)
-    rw [all] at none
-    have ne : SIDE_SHORT ≠ SIDE_LONG := by decide
-    rcases side with h | h | h
-    · exact zero (flat.mp h)
-    · rw [ite_eq_left h] at none
-      omega
-    · rw [h, ite_eq_right ne, ite_eq_left rfl] at none
-      omega
+  obtain ⟨long, short⟩ := factors_after done sane mem
+  refine ⟨long.trans ?_, short.trans ?_⟩
+  · split
+    · rfl
+    · exact whole_.1
+  · split
+    · rfl
+    · exact whole_.2
 
 end Percolator.Core.Proofs.TradeDone

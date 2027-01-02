@@ -1,6 +1,7 @@
 import LeanSVM.Verify.CalleeWrites
 import Percolator.Core.Proofs.TradeWithMatcherPage
 import Percolator.Core.Proofs.TradeReduces
+import Percolator.Core.Proofs.TradeAccepted
 
 /-!
 # A good answer passes the checks of Op 23
@@ -123,6 +124,29 @@ theorem quotes_ok {c : Chain} {maker ctx : Pubkey} {os : List OrderLine} {answer
   rw [row_, ← is] at qMax
   exact ⟨p0, pMax, q0, qMax, limits _ mem⟩
 
+/-- The contracts of a position within its side can be counted. -/
+theorem down_works {s : Impl.Settle.Side} {qty factor : UInt64} (within : TradeWorks.Within s qty factor)
+    (few : s.contracts.toNat ≤ 10 ^ 13) : ∃ had, (Impl.Settle.contractsDown s.factor qty factor).eval = .ok had := by
+  have g := Proofs.Settle.greatest_toNat factor 1
+  have o : (1 : UInt64).toNat = 1 := rfl
+  have eP : PARTS.toNat = 1000000 := rfl
+  have small : qty.toNat * s.factor.toNat / (Impl.Settle.greatest factor 1).toNat < 2 ^ 64 := by
+    rcases within with rfl | ⟨pos, fit⟩
+    · rw [show (0 : UInt64).toNat = 0 from rfl, Nat.zero_mul, Nat.zero_div]
+      decide
+    · rw [g, o, show max factor.toNat 1 = factor.toNat by omega]
+      have le : qty.toNat * s.factor.toNat / factor.toNat ≤ s.contracts.toNat * PARTS.toNat := by
+        refine Nat.div_le_of_le_mul ?_
+        rw [Nat.mul_left_comm]
+        exact fit
+      rw [eP] at le
+      omega
+  obtain ⟨parts, ok⟩ := TradeWorks.floor_works (a := qty) (b := s.factor) (d := Impl.Settle.greatest factor 1)
+    (by omega) small
+  refine ⟨parts / PARTS, ?_⟩
+  simp only [Impl.Settle.contractsDown, Impl.Settle.partsAt, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+  exact ⟨parts, ok, rfl⟩
+
 /-- **A quote that is allowed is a good fill**, if the calculation accepts it. -/
 theorem good_fill {c : Chain} {pid dex p q k : Pubkey} (sane : Sane c pid dex)
     (records : PortfolioOf c pid dex p ∧ PortfolioOf c pid dex q) (two : p ≠ q) (isM : MarketOf c pid dex k)
@@ -143,7 +167,9 @@ theorem good_fill {c : Chain} {pid dex p q k : Pubkey} (sane : Sane c pid dex)
     rw [TradeViews.book_eval, market]
   have one := sound.oneSide.1
   have inL := sound.within.1
-  have inS := sound.within.2
+  have inS := sound.within.2.1
+  have few : (bookOf (marketAt c k)).long.contracts.toNat ≤ 10 ^ 13 ∧
+      (bookOf (marketAt c k)).short.contracts.toNat ≤ 10 ^ 13 := (TradeAccepted.within_of sane isM).oi
   have m : (fill p q o a k).m c = Rec.Market.readBytes d := market.symm
   have price := header.market.1
   have status := header.market.2
@@ -154,9 +180,9 @@ theorem good_fill {c : Chain} {pid dex p q k : Pubkey} (sane : Sane c pid dex)
   · have byte := TradeViews.byte4_of d 0
     exact byte ▸ (low_status _).mpr status
   -- what the taker has on the other side
-  suffices h : ∃ had, (Impl.TradeFill.worth (if o.buys.toUInt64 = 0 then (bookOf (marketAt c k)).long else
-      (bookOf (marketAt c k)).short) (if o.buys.toUInt64 = 0 then (read c p k).long else (read c p k).short)).eval =
-        .ok had ∧ (o.onlyReduce.toUInt64 = 0 ∨ a.size ≤ had) by
+  suffices h : ∃ had, (Impl.Settle.contractsDown (if o.buys.toUInt64 = 0 then (bookOf (marketAt c k)).long else
+      (bookOf (marketAt c k)).short).factor (if o.buys.toUInt64 = 0 then (read c p k).long else (read c p k).short)
+        (read c p k).factor).eval = .ok had ∧ (o.onlyReduce.toUInt64 = 0 ∨ a.size ≤ had) by
     obtain ⟨had, worth, reduces⟩ := h
     refine ⟨had, ?_, some, real, ?_, reduces⟩
     · rw [← book] at worth
@@ -174,8 +200,7 @@ theorem good_fill {c : Chain} {pid dex p q k : Pubkey} (sane : Sane c pid dex)
         exact within
   by_cases buys : o.buys = 0
   · rw [ite_eq_left (wide.mpr buys), ite_eq_left (wide.mpr buys)]
-    obtain ⟨had, ok⟩ := TradeReduces.worth_works (s := (bookOf (marketAt c k)).long) (units := (read c p k).long)
-      (by omega)
+    obtain ⟨had, ok⟩ := down_works inL few.1
     refine ⟨had, ok, ?_⟩
     by_cases only : o.onlyReduce = 0
     · exact .inl (wide.mpr only)
@@ -184,14 +209,14 @@ theorem good_fill {c : Chain} {pid dex p q k : Pubkey} (sane : Sane c pid dex)
     have seller : (fill p q o a k).seller = p := ite_eq_right fun h => h buys
     rw [seller] at le
     change (a.size.toNat : Int) ≤ position c p k at le
-    have is : had.toNat = heldOf (bookOf (marketAt c k)).long (read c p k).long := TradeFill.worth_ok ok
+    have is : had.toNat = heldOf (bookOf (marketAt c k)).long (read c p k).long (read c p k).factor :=
+      TradeEffects.heldOf_ok inL.written ok
     rw [mine] at le
     rw [UInt64.le_iff_toNat_le]
     omega
   · have some_ : ¬ o.buys.toUInt64 = 0 := fun h => buys (wide.mp h)
     rw [ite_eq_right some_, ite_eq_right some_]
-    obtain ⟨had, ok⟩ := TradeReduces.worth_works (s := (bookOf (marketAt c k)).short) (units := (read c p k).short)
-      (by omega)
+    obtain ⟨had, ok⟩ := down_works inS few.2
     refine ⟨had, ok, ?_⟩
     by_cases only : o.onlyReduce = 0
     · exact .inl (wide.mpr only)
@@ -200,7 +225,8 @@ theorem good_fill {c : Chain} {pid dex p q k : Pubkey} (sane : Sane c pid dex)
     have buyer : (fill p q o a k).buyer = p := ite_eq_left buys
     rw [buyer] at le
     change position c p k ≤ -(a.size.toNat : Int) at le
-    have is : had.toNat = heldOf (bookOf (marketAt c k)).short (read c p k).short := TradeFill.worth_ok ok
+    have is : had.toNat = heldOf (bookOf (marketAt c k)).short (read c p k).short (read c p k).factor :=
+      TradeEffects.heldOf_ok inS.written ok
     rw [mine] at le
     rw [UInt64.le_iff_toNat_le]
     omega

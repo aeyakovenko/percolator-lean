@@ -75,10 +75,13 @@ theorem gained_other (d : Price) (ok : d.ok) (dex : Pubkey) {k : Pubkey} (ne : k
       exact (ite_eq_left later).trans (ite_eq_left before).symm
     have eq := same mine
     unfold unrounded PortfolioOf portfolioAt positions
-    rw [eq, market]
+    simp only [eq, market]
+    rfl
   unfold gained
   rw [funext values, Rat.sub_self]
 
+-- Otherwise Lean compares two records by reading their bytes.
+attribute [local irreducible] positions in
 theorem price_owes (d : Price) (ok : d.ok) (dex k : Pubkey) {w : Rat} (sane : Sane d.c d.pid dex)
     (ps : List Pubkey) (once : ps.Nodup)
     (covers : ∀ p, PortfolioOf d.c d.pid dex p → (∃ l ∈ positions d.c p, l.market = k) → p ∈ ps)

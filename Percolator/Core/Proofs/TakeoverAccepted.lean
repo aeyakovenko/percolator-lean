@@ -69,25 +69,14 @@ theorem table_of {d₀ T F : ByteArray} (good : TradeRows.Good d₀) {a : Fin 4}
   obtain ⟨rs, sums⟩ := each y
   have held_is : TradeRows.held d₀ id = had := held_.symm.trans read_
   generalize OfferCall.put T (136 + j * 104) (Impl.TradeRecords.positionWords y) = M at rs sums found cleared_
-  obtain ⟨k0, k0lt, factor, k0eq⟩ := rs.each _ (List.mem_singleton.mpr rfl : (⟨key, id, some y⟩ : TradeRows.Row) ∈ _)
+  obtain ⟨k0, k0lt, k0eq⟩ := rs.each _ (List.mem_singleton.mpr rfl : (⟨key, id, some y⟩ : TradeRows.Row) ∈ _)
   have there : call.find (Impl.TradeRecords.holdings a) M id key = .ok (some k0) :=
     TradeRows.find_there rs.toGood k0lt k0eq
   have some_ : r = some k0 := Except.ok.inj (found.symm.trans there)
   subst some_
   have is := cleared_ k0 rfl
   obtain ⟨lt, used, id_, -⟩ := find_some there
-  have rec_ : positionIn M k0 = TradeRows.recordOf key id y factor := by
-    obtain ⟨k, klt, other_, eq⟩ := rs.each _ (List.mem_singleton.mpr rfl : (⟨key, id, some y⟩ : TradeRows.Row) ∈ _)
-    have same := rs.once k0 lt k klt used (by
-      rw [eq]
-      exact TradeRows.recordOf_used _ _ _ _) (by
-      rw [id_, eq]
-      rfl)
-    have : factor = other_ := by
-      have both := k0eq.symm.trans (same ▸ eq)
-      exact congrArg Rec.Leg.factor both
-    rw [same, this]
-    exact eq
+  have rec_ : positionIn M k0 = TradeRows.recordOf key id y := k0eq
   have view := top_view (2 : Fin 4) M k0
   have kept : (positionIn M k0).lockedMm = y.lock ∧ (positionIn M k0).qty = y.long + y.short ∧
       (positionIn M k0).posPnl = y.unpaid := by
@@ -107,7 +96,7 @@ theorem table_of {d₀ T F : ByteArray} (good : TradeRows.Good d₀) {a : Fin 4}
         exact ⟨total, z, unpaid⟩
     · rintro ⟨l, s, unpaid⟩
       exact ⟨⟨(sound.flat l s).2.2, by rw [l, s]; rfl⟩, unpaid⟩
-  have upd : ∃ upd : Upd M F k0 (TradeRows.leftOf key id factor
+  have upd : ∃ upd : Upd M F k0 (TradeRows.leftOf key id
       (if y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0 then none else some y)), True := by
     refine ⟨?_, trivial⟩
     rw [is]
@@ -118,7 +107,7 @@ theorem table_of {d₀ T F : ByteArray} (good : TradeRows.Good d₀) {a : Fin 4}
     · rw [ite_eq_left (empty_iff.mpr empty), ite_eq_left empty]
       exact upd1.trans (erased (upd1.size.trans rs.size) lt)
     · rw [ite_eq_right (fun h => empty (empty_iff.mp h)), ite_eq_right empty]
-      have same : locked (positionIn M k0) y.lock = TradeRows.recordOf key id y factor := by
+      have same : locked (positionIn M k0) y.lock = TradeRows.recordOf key id y := by
         rw [rec_]
         rfl
       rw [same] at upd1
@@ -130,14 +119,14 @@ theorem table_of {d₀ T F : ByteArray} (good : TradeRows.Good d₀) {a : Fin 4}
   rw [held_is] at one
   have two := TradeRows.sum_upd upd lt f
   have new_ : f (positionIn M k0) = g y := by rw [rec_, r.new]
-  have left_ : f (TradeRows.leftOf key id factor (if y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0 then none else some y)) =
+  have left_ : f (TradeRows.leftOf key id (if y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0 then none else some y)) =
       g y := by
     by_cases empty : y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0
     · rw [ite_eq_left empty]
       change f noPosition = _
       rw [r.of noPosition, TradeRows.empty_position, r.zero, flat empty.1 empty.2.1]
     · rw [ite_eq_right empty]
-      exact r.new _ _ _ _
+      exact r.new _ _ _
   rw [new_, left_] at two
   omega
 
@@ -186,8 +175,7 @@ theorem table_legs {d₀ F : ByteArray} {key : Pubkey} {id : UInt64} {had y : Im
     (numbered : ∀ i < 8, (positionIn d₀ i).active ≠ 0 → (positionIn d₀ i).market = key →
       (positionIn d₀ i).marketId = id) :
     (∀ k, k ≠ key → legsOf F k = legsOf d₀ k) ∧
-      ∃ factor, legsOf F key =
-        if y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0 then [] else [TradeRows.recordOf key id y factor] := by
+      legsOf F key = if y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0 then [] else [TradeRows.recordOf key id y] := by
   have rows := t.rows
   have listed : ∀ now : Option Impl.TradeFill.Position, ([⟨key, id, now⟩] : List TradeRows.Row).map (·.id) = [id] :=
     fun _ => rfl
@@ -200,16 +188,13 @@ theorem table_legs {d₀ F : ByteArray} {key : Pubkey} {id : UInt64} {had y : Im
     fun j lt used ne => rows.kept j lt used (by rwa [listed, List.mem_singleton])
   have now_in := rows.each _ List.mem_cons_self
   unfold TradeRows.Row.In at now_in
-  obtain ⟨factor, held⟩ : ∃ factor, ¬ (y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0) →
-      ∃ j < 8, positionIn F j = TradeRows.recordOf key id y factor := by
-    by_cases empty : y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0
-    · exact ⟨0, fun no => absurd empty no⟩
-    · rw [ite_eq_right empty] at now_in
-      obtain ⟨j, lt, factor, eq⟩ := now_in
-      exact ⟨factor, fun _ => ⟨j, lt, eq⟩⟩
+  have held : ¬ (y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0) →
+      ∃ j < 8, positionIn F j = TradeRows.recordOf key id y := fun no => by
+    rw [ite_eq_right no] at now_in
+    exact now_in
   -- the records with this number are of this market
   have of_key : ∀ j < 8, (positionIn F j).active ≠ 0 → (positionIn F j).marketId = id →
-      ¬ (y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0) ∧ positionIn F j = TradeRows.recordOf key id y factor := by
+      ¬ (y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0) ∧ positionIn F j = TradeRows.recordOf key id y := by
     intro j lt used is
     by_cases empty : y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0
     · rw [ite_eq_left empty] at now_in
@@ -217,7 +202,7 @@ theorem table_legs {d₀ F : ByteArray} {key : Pubkey} {id : UInt64} {had y : Im
     obtain ⟨k, klt, eq⟩ := held empty
     have used' : (positionIn F k).active ≠ 0 := by
       rw [eq]
-      exact TradeRows.recordOf_used _ _ _ _
+      exact TradeRows.recordOf_used _ _ _
     have := t.good.once j lt k klt used used' (by
       rw [is, eq]
       rfl)
@@ -230,7 +215,7 @@ theorem table_legs {d₀ F : ByteArray} {key : Pubkey} {id : UInt64} {had y : Im
     have before := same j lt used number
     rw [← before] at used is ⊢
     exact numbered j lt used is
-  refine ⟨fun k ne => ?_, factor, ?_⟩
+  refine ⟨fun k ne => ?_, ?_⟩
   · refine filter_map_same _ _ _ _ fun j m q => ?_
     have lt := List.mem_range.mp m
     simp only [Bool.and_eq_true, decide_eq_true_eq] at q
@@ -253,7 +238,7 @@ theorem table_legs {d₀ F : ByteArray} {key : Pubkey} {id : UInt64} {had y : Im
       obtain ⟨j, lt, eq⟩ := held empty
       have used : (positionIn F j).active ≠ 0 := by
         rw [eq]
-        exact TradeRows.recordOf_used _ _ _ _
+        exact TradeRows.recordOf_used _ _ _
       rw [List.filter_map, filter_one (j := j) lt, List.map_cons, List.map_nil, eq]
       · change (decide ((positionIn F j).active ≠ 0) && decide ((positionIn F j).market = key)) = true
         rw [Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq]
@@ -324,7 +309,7 @@ theorem side_done (h : TakeoverText.Hit) {p : Pubkey} (sane : Positions.Sane h.b
     rw [of] at this
     exact this
   have table := table_legs t only numbered
-  obtain ⟨factor, both⟩ := table.2
+  have both := table.2
   have head := header_same (d := (h.before.acctOrEmpty p).data) (d' := F) t.head
   have size : F.size = 968 := t.good.size
   have head_is : Rec.Portfolio.readBytes (headed F w) = { portfolioAt h.before p with
@@ -353,7 +338,7 @@ theorem side_done (h : TakeoverText.Hit) {p : Pubkey} (sane : Positions.Sane h.b
     rw [legs, both]
     split
     · rfl
-    · refine ⟨_, rfl, ⟨TradeRows.recordOf_used _ _ _ _, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · refine ⟨_, rfl, ⟨TradeRows.recordOf_used _ _ _, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · rw [legs, table.1 k ne, legs_is]
   · intro j lt free
     rw [positions_] at free ⊢
@@ -394,10 +379,10 @@ theorem side_done (h : TakeoverText.Hit) {p : Pubkey} (sane : Positions.Sane h.b
       · rw [ite_eq_left empty] at now_in
         exact absurd number (now_in j lt used)
       rw [ite_eq_right empty] at now_in
-      obtain ⟨k, klt, factor', eq⟩ := now_in
+      obtain ⟨k, klt, eq⟩ := now_in
       have used' : (positionIn F k).active ≠ 0 := by
         rw [eq]
-        exact TradeRows.recordOf_used _ _ _ _
+        exact TradeRows.recordOf_used _ _ _
       have at_ := t.good.once j lt k klt used used' (by
         rw [number, eq]
         rfl)
@@ -429,8 +414,8 @@ theorem market_written {d : ByteArray} (size : d.size = Rec.Market.size.toNat) (
     Rec.Market.readBytes d' = TradeDone.marketWith (Rec.Market.readBytes d) b ∧ d'.size = Rec.Market.size.toNat ∧
       byteArrayReadU32 d' 0 = Rec.Market.marker := by
   intro d'
-  let ps : List Rec.Market.Put := [.oiLong b.long.contracts, .holdersLong b.long.units, .oiShort b.short.contracts,
-    .holdersShort b.short.units, .realizedPool b.pool.cash, .crossMarginBuffer b.pool.crossMarginBuffer,
+  let ps : List Rec.Market.Put := [.oiLong b.long.contracts, .holdersLong b.holdersLong, .oiShort b.short.contracts,
+    .holdersShort b.holdersShort, .factorLong b.long.factor, .factorShort b.short.factor, .realizedPool b.pool.cash, .crossMarginBuffer b.pool.crossMarginBuffer,
     .totalPosPnl b.pool.owed, .crossMarginLent b.pool.lent, .activeLegs b.openLegs, .rewardAccrued b.fees,
     .premiumEwma b.premium, .premiumSlot b.premiumSlot, .fundingOwed b.fundingOwed]
   have is : d' = Words.put d (Rec.Market.set ps).words := by
@@ -473,8 +458,8 @@ theorem exists_acct {k : Pubkey} (some_ : (c.acctOrEmpty k).data.size ≠ 0) :
   | some a => exact ⟨a, rfl, rfl⟩
 
 /-- A margin for no units is nothing. -/
-theorem margin_none {t : Impl.Settle.Terms} {s : Impl.Settle.Side} {bps : UInt64} :
-    Proofs.Settle.marginNat t s 0 bps = 0 := by
+theorem margin_none {t : Impl.Settle.Terms} {s : Impl.Settle.Side} {factor bps : UInt64} :
+    Proofs.Settle.marginNat t s 0 factor bps = 0 := by
   unfold Proofs.Settle.marginNat
   rw [ite_eq_left rfl]
 
@@ -482,9 +467,9 @@ theorem sound_of {t : Impl.TradeStep.Terms} {o : Impl.TradeFill.Book} {x y z : I
     {p r : Impl.TradeFill.Purse} {away extra : Nat} {needs : Bool}
     (oneSide : y.long = 0 ∨ y.short = 0)
     (margins : y.mm.toNat = Proofs.Settle.marginNat t.toTerms (Proofs.TradeFill.sideOf o y.long y.short)
-        (y.long + y.short) t.mmBps ∧
+        (y.long + y.short) y.factor t.mmBps ∧
       y.im.toNat = Proofs.Settle.marginNat t.toTerms (Proofs.TradeFill.sideOf o y.long y.short)
-        (y.long + y.short) t.imBps)
+        (y.long + y.short) y.factor t.imBps)
     (moved : TakeoverMoney.Moved p r x y z away extra needs) : Sound z := by
   have same := moved.same
   refine ⟨by rw [same]; exact oneSide, fun l s => ?_⟩
@@ -743,9 +728,9 @@ theorem accepted (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Read S
     split at sides
     · exact ⟨.inr sides.2.2.2.1, .inr sides.2.2.2.2.2⟩
     · exact ⟨.inl sides.2.2.2.1, .inl sides.2.2.2.2.2⟩
-  have soundX : Sound x' := sound_of oneSides.1 (hand.placed _ List.mem_cons_self).2 F.loser
+  have soundX : Sound x' := sound_of oneSides.1 (hand.placed _ List.mem_cons_self).2.2.2 F.loser
   have soundY : Sound y' := sound_of oneSides.2
-    (hand.placed _ (List.mem_cons_of_mem _ List.mem_cons_self)).2 F.taker
+    (hand.placed _ (List.mem_cons_of_mem _ List.mem_cons_self)).2.2.2 F.taker
   -- the two tables
   have id_ := id_is (c := c) acct
   have goodP := rows_ok sane B.taker

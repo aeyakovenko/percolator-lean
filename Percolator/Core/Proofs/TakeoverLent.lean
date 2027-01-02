@@ -48,11 +48,11 @@ private theorem settled {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
   have now := (settled_after done sane p (by simpa using party_) l three.1 (of_decide_eq_true three.2)).1
   rw [of_decide_eq_true two.2] at now
   unfold open_
-  rw [now, Int.sub_self, Int.mul_zero]
+  rw [now, Int.sub_self, Rat.intCast_zero, Rat.mul_zero, Rat.div_def, Rat.zero_mul]
 
 /-- **4b for a takeover.** -/
-theorem lentCrossMarginBufferComesBack {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {dex k : Pubkey}
-    (fits : LossesFit h.before h.pid dex k) (owes : Owes h.before h.pid dex k) : Owes h.after h.pid dex k := by
+theorem lentCrossMarginBufferComesBack {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {dex k : Pubkey} {w : Rat}
+    (fits : LossesFit h.before h.pid dex k) (owes : Owes h.before h.pid dex k w) : Owes h.after h.pid dex k w := by
   intro is active
   have was := was_market done sane is
   have apart : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
@@ -87,7 +87,8 @@ theorem lentCrossMarginBufferComesBack {h : Hit} (done : Done h) (sane : Sane h.
       (fun _ m => absurd m List.not_mem_nil) (fun _ m => absurd m List.not_mem_nil) ?_
       fun q _ => ⟨portfolio q, fun isQ => due_legs ?_ (fun s => by rw [market])⟩
     · rw [market]
-      exact Int.le_of_eq (Int.sub_zero _)
+      rw [show dues h.before [] k = 0 from rfl]
+      grind
     by_cases party_ : q = h.loser ∨ q = h.taker
     · exact (party done party_).2.2.1 k traded
     · unfold legsIn
@@ -117,11 +118,11 @@ theorem lentCrossMarginBufferComesBack {h : Hit} (done : Done h) (sane : Sane h.
     unfold legsIn
     rw [third q out.1 out.2 isQ]
   have sum : dues h.before [h.loser, h.taker] h.market =
-      due h.before h.loser h.market + due h.before h.taker h.market := by simp [dues]
+      due h.before h.loser h.market + due h.before h.taker h.market := by simp [dues, Rat.add_zero]
   have order : dues h.before [h.loser, h.taker] h.market =
       due h.before h.buyer h.market + due h.before h.seller h.market := by
     rcases (buyer_seller done).2 with ⟨e1, e2⟩ | ⟨e1, e2⟩ <;> rw [e1, e2, sum]
-    exact Int.add_comm _ _
+    exact Rat.add_comm _ _
   have isBuyer : PortfolioOf h.before h.pid h.dex h.buyer ∧ PortfolioOf h.before h.pid h.dex h.seller := by
     rcases (buyer_seller done).2 with ⟨e1, e2⟩ | ⟨e1, e2⟩ <;> rw [e1, e2]
     · exact ⟨done.records.1, done.records.2.1⟩
@@ -144,21 +145,18 @@ theorem lentCrossMarginBufferComesBack {h : Hit} (done : Done h) (sane : Sane h.
     rcases (buyer_seller done).2 with ⟨e1, e2⟩ | ⟨e1, e2⟩ <;> rw [e1, e2]
     · exact ⟨.inl rfl, .inr rfl⟩
     · exact ⟨.inr rfl, .inl rfl⟩
-  obtain ⟨p1, change_⟩ := fill_room f.run
+  obtain ⟨p1, change_⟩ := fill_room f.run (sound done sane b.fee)
   rw [start _ parties_.1, start _ parties_.2] at change_
   have first := read_due sane isBuyer.1 fits (bookOf h.m) rfl rfl (bookOf h.m).pool
   have second := read_due sane isBuyer.2 fits (bookOf h.m) rfl rfl p1
-  have after : room (marketAt h.after h.market) = ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) *
-      ((o.m.pool.cash.toNat : Int) - o.m.pool.lent.toNat - o.m.pool.owed.toNat) -
-      (((marketAt h.before h.market).remLong.toNat : Int) + (marketAt h.before h.market).remShort.toNat) := by
+  have after : Lent.room (marketAt h.after h.market) =
+      (((o.m.pool.cash.toNat : Int) - o.m.pool.lent.toNat - o.m.pool.owed.toNat : Int) : Rat) := by
     rw [market]
     rfl
-  have before : room (marketAt h.before h.market) = ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) *
-      (((bookOf h.m).pool.cash.toNat : Int) - (bookOf h.m).pool.lent.toNat - (bookOf h.m).pool.owed.toNat) -
-      (((marketAt h.before h.market).remLong.toNat : Int) + (marketAt h.before h.market).remShort.toNat) := rfl
-  have spread : ∀ S x y z : Int, S * (x - y - z) = S * x - S * y - S * z := fun S x y z => by
-    rw [Int.mul_sub, Int.mul_sub]
-  rw [after, before, order, change_, spread _ _ (Proofs.Settle.booked _ _ _)]
-  omega
+  have before : Lent.room (marketAt h.before h.market) =
+      ((((bookOf h.m).pool.cash.toNat : Int) - (bookOf h.m).pool.lent.toNat - (bookOf h.m).pool.owed.toNat : Int) :
+        Rat) := rfl
+  rw [after, before, order, change_, Rat.intCast_sub, Rat.intCast_sub (_ - _)]
+  grind
 
 end Percolator.Core.Proofs.TakeoverDone

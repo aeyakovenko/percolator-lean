@@ -138,6 +138,9 @@ structure Move (c c' : Chain) (pid dex p : Pubkey) : Prop where
   /-- The fee of a takeover and the largest price step of a market stay. -/
   rates : ∀ k, MarketOf c pid dex k →
     (marketAt c' k).liqFeeBps = (marketAt c k).liqFeeBps ∧ (marketAt c' k).maxMoveBps = (marketAt c k).maxMoveBps
+  /-- No position of anybody else grows. -/
+  sizes : ∀ q, q ≠ p → PortfolioOf c pid dex q → ∀ l ∈ positions c q,
+    contractsUp l (marketAt c' l.market) ≤ contractsUp l (marketAt c l.market)
 
 theorem Calm.refl (m : Rec.Market) : Calm m m := ⟨rfl, rfl, rfl, rfl, .inl rfl, fun _ => rfl⟩
 
@@ -151,17 +154,75 @@ theorem Calm.trans {a b c : Rec.Market} (x : Calm a b) (y : Calm b c) : Calm a c
     · exact .inr (same.trans first)
   · exact .inr down
 
+-- Otherwise Lean compares two records by reading their bytes.
+attribute [local irreducible] marketAt positions in
+/-- Others' positions do not grow if no factor of a side that still has a holder does. -/
+theorem sizes_of {c c' : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (sane' : Sane c' pid dex)
+    (others : ∀ q, q ≠ p → PortfolioOf c pid dex q → c'.acctOrEmpty q = c.acctOrEmpty q)
+    (portfolio : ∀ k, PortfolioOf c' pid dex k ↔ PortfolioOf c pid dex k)
+    (cut : ∀ k, MarketOf c pid dex k → ∀ x, x = SIDE_LONG ∨ x = SIDE_SHORT →
+      (Proofs.PortfolioSane.holdersOf (marketAt c' k) x).toNat ≠ 0 →
+      (Proofs.PortfolioSane.factorOf (marketAt c' k) x).toNat ≤
+        (Proofs.PortfolioSane.factorOf (marketAt c k) x).toNat) :
+    ∀ q, q ≠ p → PortfolioOf c pid dex q → ∀ l ∈ positions c q,
+      contractsUp l (marketAt c' l.market) ≤ contractsUp l (marketAt c l.market) := by
+  intro q ne is l mem
+  have mono : ∀ a b d : Nat, a ≤ b → divUp a d ≤ divUp b d := fun a b d le => by
+    unfold divUp
+    split
+    · exact Nat.zero_le _
+    split
+    · omega
+    exact Nat.div_le_div_right (by omega)
+  have leg := (sane.2.1 q is).2.2.2 l mem
+  have sides := leg.2.2.2.1
+  have flat := leg.2.2.2.2.1
+  unfold contractsUp
+  refine mono _ _ _ ?_
+  by_cases f : l.side = SIDE_FLAT
+  · rw [flat.mp f]
+    simp
+  have two := sides.resolve_left f
+  have same : positions c' q = positions c q := by unfold positions; rw [others q ne is]
+  have mem' : l ∈ positions c' q := same ▸ mem
+  have isM := ((sane'.2.1 q ((portfolio q).mpr is)).2.2.2 l mem').1
+  have sum := sane'.1 [q] (List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩)
+    (fun x listed => (List.mem_singleton.mp listed) ▸ (portfolio q).mpr is) l.market isM
+  have one : 1 ≤ heldIn c' [q] l.market (holds l.side) := by
+    simp only [heldIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    refine Nat.le_trans ?_ (Proofs.PortfolioMoney.le_sum (f := holds l.side) (List.mem_filter.mpr ⟨mem', by simp⟩))
+    simp [holds]
+  have held : (Proofs.PortfolioSane.holdersOf (marketAt c' l.market) l.side).toNat ≠ 0 := by
+    unfold Proofs.PortfolioSane.holdersOf
+    rcases two with s | s
+    · rw [s] at one ⊢
+      rw [if_pos rfl]
+      exact Nat.ne_of_gt (Nat.le_trans one sum.1)
+    · rw [s] at one ⊢
+      rw [if_neg (by decide)]
+      exact Nat.ne_of_gt (Nat.le_trans one sum.2.1)
+  have falls := cut l.market leg.1 l.side two held
+  refine Nat.mul_le_mul_left _ ?_
+  rcases two with s | s <;>
+    simpa [sideFactor, Proofs.PortfolioSane.factorOf, s, show SIDE_SHORT ≠ SIDE_LONG by decide,
+      show (SIDE_SHORT == SIDE_LONG) = false by decide] using falls
+
 theorem Move.refl (c : Chain) (pid dex p : Pubkey) : Move c c pid dex p :=
   ⟨rfl, fun _ is => ⟨is, Calm.refl _⟩, fun _ is => is, fun _ => Iff.rfl, fun _ _ _ => rfl, rfl,
-    fun _ _ _ => ⟨rfl, rfl⟩, fun _ _ => ⟨rfl, rfl⟩⟩
+    fun _ _ _ => ⟨rfl, rfl⟩, fun _ _ => ⟨rfl, rfl⟩, fun _ _ _ _ _ => Nat.le_refl _⟩
 
+attribute [local irreducible] marketAt positions contractsUp in
 theorem Move.trans {a b c : Chain} {pid dex p : Pubkey} (x : Move a b pid dex p) (y : Move b c pid dex p) :
     Move a c pid dex p := by
   refine ⟨y.slot.trans x.slot, fun k is => ?_, fun k is => x.back k (y.back k is),
     fun k => (y.portfolio k).trans (x.portfolio k), fun q ne is => ?_,
     y.dexSame.trans x.dexSame, fun k is over => ?_, fun k is =>
     ⟨(y.rates k (x.market k is).1).1.trans (x.rates k is).1,
-      (y.rates k (x.market k is).1).2.trans (x.rates k is).2⟩⟩
+      (y.rates k (x.market k is).1).2.trans (x.rates k is).2⟩, fun q ne is l mem => ?_⟩
+  rotate_right
+  · have same : positions b q = positions a q := by unfold positions; rw [x.others q ne is]
+    have mem_ : l ∈ positions b q := by rw [same]; exact mem
+    exact Nat.le_trans (y.sizes q ne ((x.portfolio q).mpr is) l mem_) (x.sizes q ne is l mem)
   rotate_left 2
   · have first := x.settled k is over
     have then_ := y.settled k (x.market k is).1 (first.1 ▸ over)
@@ -293,9 +354,31 @@ theorem moved_state {op : UInt8} (keeps : KeepsCounts) {c : Chain} {pid dex vaul
       unfold marketAt
       rw [out k notP mine]
       exact ⟨rfl, rfl⟩
+  have others : ∀ q, q ≠ r.portfolio.key → PortfolioOf r.c r.pid r.dex.key q →
+      r.after.acctOrEmpty q = r.c.acctOrEmpty q := fun q ne is => by
+    refine out q ne fun m => ?_
+    exact absurd ((keyMarket q m).2.1.symm.trans is.2.1) (by decide)
+  have sizes := sizes_of (p := r.portfolio.key) h.ready.sane sane others portfolio (fun k is x two held => by
+    by_cases mine : k ∈ r.markets.map (·.key)
+    · obtain ⟨l, inside, rfl⟩ := h.mem_keys (atKeys ▸ mine)
+      by_cases goes : r.Goes l
+      · exact (Proofs.PortfolioSane.sides_after which happ inside goes x two).falls held
+      · have money := ((Proofs.PortfolioThen.positionsStay r which happ).1 l inside
+          (fun b => goes (.inl
+            ⟨which.resolve_left fun refresh => Proofs.PortfolioMoney.brokeIsRefused r refresh happ l inside b, b⟩))
+          (fun s => goes (.inr s))).1
+        unfold OnlyMoneyMoved at money
+        refine Nat.le_of_eq (congrArg UInt64.toNat ?_)
+        exact congrArg (fun m => Proofs.PortfolioSane.factorOf m x) money |>.trans (by
+          unfold Proofs.PortfolioSane.factorOf
+          rfl)
+    · have notP : k ≠ r.portfolio.key := fun e => absurd (is.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)
+      unfold marketAt
+      rw [out k notP mine]
+      exact Nat.le_refl _)
   have move : Move r.c r.after r.pid r.dex.key r.portfolio.key := by
     refine ⟨slot_after r ok, fun k is => ⟨(market k).mpr is, ?_⟩, fun k => (market k).mp,
-      portfolio, fun q ne is => ?_, ?_, fun k is over => ?_, rates⟩
+      portfolio, fun q ne is => ?_, ?_, fun k is over => ?_, rates, sizes⟩
     rotate_left 3
     · by_cases mine : k ∈ r.markets.map (·.key)
       · obtain ⟨l, inside, rfl⟩ := h.mem_keys (atKeys ▸ mine)

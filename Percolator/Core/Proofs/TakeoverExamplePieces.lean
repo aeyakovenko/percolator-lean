@@ -23,33 +23,21 @@ theorem sizes : first.hit.qty = 1000000 ∧ first.hit.qty < first.hit.needed ∧
   decide +kernel
 
 theorem terms : first.hit.m.markPrice = 100000000 ∧ first.hit.m.liqFeeBps = 100 ∧
-    first.hit.x.lockedMm = 40000000 ∧ first.hit.x.qty = 10000000 ∧
-    first.hit.m.holdersLong ≤ first.hit.m.oiLong ∧ first.hit.m.holdersShort ≤ first.hit.m.oiShort := by
+    first.hit.x.lockedMm = 40000000 := by
   decide +kernel
 
 /-- The sentences give that a first piece of 1 contract pays a fee, from what is read before the call. -/
 theorem pays (r : TakeoverText.Call) (happened : r.Happened) (one : r.hit.qty = 1000000)
     (some_ : r.hit.qty ≠ r.hit.held) (ten : r.hit.held = 10000000) (mark : r.hit.m.markPrice = 100000000)
-    (fee : r.hit.m.liqFeeBps = 100) (lock : r.hit.x.lockedMm = 40000000) (raw : r.hit.x.qty = 10000000)
-    (rawL : r.hit.m.holdersLong ≤ r.hit.m.oiLong) (rawS : r.hit.m.holdersShort ≤ r.hit.m.oiShort) :
+    (fee : r.hit.m.liqFeeBps = 100) (lock : r.hit.x.lockedMm = 40000000) :
     r.hit.x'.side ≠ SIDE_FLAT ∧ cash r.taker.before < cash r.taker.after ∧
       cash r.loser.after < cash r.loser.before := by
   have left : r.hit.x'.side ≠ SIDE_FLAT := fun flat =>
-    some_ ((Percolator.Core.Proofs.TakeoverCalls.takesWhatIsNeeded r happened).2.2.2.mp flat)
-  have count : contracts r.hit.x' r.hit.m' = r.hit.x'.qty.toNat := by
-    unfold contracts
-    exact ite_eq_left (uncut happened rawL rawS r.hit.x')
-  have gone : 999999 ≤ r.hit.gone := by
-    have most := (Percolator.Core.Proofs.TakeoverCalls.takesWhatIsNeeded r happened).2.2.1
-    rw [count, one, ten] at most
-    unfold Hit.gone
-    rw [raw]
-    simp only [UInt64.reduceToNat]
-    omega
+    some_ ((Percolator.Core.Proofs.TakeoverCalls.takesWhatIsNeeded r happened).2.2.1.mp flat)
   have paid := Percolator.Core.Proofs.TakeoverCalls.theFee r happened
   have positive : 0 < min (r.hit.qty * r.hit.m.markPrice.toNat / 10 ^ 6 * r.hit.m.liqFeeBps.toNat / 10 ^ 4)
-      (r.hit.x.lockedMm.toNat * r.hit.gone / r.hit.x.qty.toNat) := by
-    rw [one, mark, fee, lock, raw]
+      (r.hit.x.lockedMm.toNat * r.hit.qty / r.hit.held) := by
+    rw [one, mark, fee, lock, ten]
     simp only [UInt64.reduceToNat]
     omega
   refine ⟨left, ?_, ?_⟩
@@ -131,8 +119,8 @@ theorem examples :
   obtain ⟨s, happened, happened2, next, pid, ms, ix⟩ :=
     general chain sane asked passed fits o p is held bounds is2 held2
   obtain ⟨one, less, some_, ten⟩ := sizes
-  obtain ⟨mark, fee, lock, raw, rawL, rawS⟩ := terms
-  obtain ⟨left, more, paid⟩ := pays first happened one some_ ten mark fee lock raw rawL rawS
+  obtain ⟨mark, fee, lock⟩ := terms
+  obtain ⟨left, more, paid⟩ := pays first happened one some_ ten mark fee lock
   obtain ⟨dex, loser, market⟩ := names s first ms ix
   exact ⟨⟨first, happened, less, left, more⟩, first, s, happened, happened2, next, pid, dex, market, loser,
     cheaper first s happened2 next loser paid⟩

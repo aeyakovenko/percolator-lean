@@ -42,9 +42,9 @@ theorem bothGainsOrNone : BothGainsOrNone d := fun _ mem =>
   have both := gains_both_or_none done sane mem
   ⟨both.1, paid_if_possible done mem, both.2⟩
 
-theorem openInterest : OpenInterest d := fun f mem =>
-  have moved := (contracts_moved done sane mem).interest
-  ⟨moved.1, moved.2, stays_uncut done sane f mem⟩
+theorem openInterest : OpenInterest d := fun _ mem =>
+  have factors := factors_after done sane mem
+  ⟨(contracts_moved done sane mem).interest, factors.1, factors.2⟩
 
 theorem premiumMoves : PremiumMoves d := TradeDone.premiumMoves done sane
 
@@ -139,7 +139,7 @@ theorem sum_flat {α β : Type} (f : β → Nat) (g : α → List β) : ∀ l : 
 /-- 19 needs no call: it holds in every DEX in which what is always true holds. -/
 theorem creditIsThere : CreditIsThere := by
   intro c pid dex k sane mk ps once all
-  have owed := (sane.1 ps once all k mk).2.2.1
+  have owed := (sane.1 ps once all k mk).2.2.2.2.1
   unfold heldIn at owed
   rw [sum_flat] at owed ⊢
   have := share_sum (marketAt c k) _ owed

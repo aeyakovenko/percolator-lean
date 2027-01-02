@@ -214,9 +214,27 @@ theorem clear_worthless {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c
     · unfold marketAt
       rw [gone k first fun e => absurd (x.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)]
       exact ⟨rfl, rfl⟩
+  have sizes := sizes_of (p := p) h.ready.sane sane
+    (fun q ne x => gone q (fun e => absurd (x.2.1.symm.trans (e ▸ is.2.1)) (by decide)) ne) portfolioIff
+    (fun k x side two held => by
+      by_cases first : k = mkt
+      · have eq : marketAt r.after k = r.m' := by
+          rw [first]
+          rfl
+        have before : r.m = marketAt c k := by
+          rw [first]
+          rfl
+        rw [eq] at held ⊢
+        rw [← before]
+        exact clear_cuts_nothing others side two held
+      · have eq : marketAt r.after k = marketAt c k := by
+          unfold marketAt
+          rw [gone k first fun e => absurd (x.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)]
+        rw [eq]
+        exact Nat.le_refl _)
   have move : Move c r.after pid dex p := by
     refine ⟨slot_after r ok, fun k x => ⟨(marketIff k).mpr x, ?_⟩, fun k => (marketIff k).mp, portfolioIff,
-      fun q ne x => ?_, ?_, fun k x _ => ?_, rates⟩
+      fun q ne x => ?_, ?_, fun k x _ => ?_, rates, sizes⟩
     rotate_left 3
     · by_cases first : k = mkt
       · have eq : marketAt r.after k = r.m' := by

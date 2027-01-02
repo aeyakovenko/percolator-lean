@@ -287,11 +287,11 @@ theorem sides_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Re
   rcases sides with s | s | s
   · exact absurd s open_
   all_goals rcases two with rfl | rfl
-  all_goals simp only [s, differ, differ', ↓reduceIte, Nat.sub_zero] at rawL rawS facL facS act wind
+  all_goals simp only [s, differ, ↓reduceIte, Nat.sub_zero] at rawL rawS facL facS act wind
   all_goals
     refine ⟨?_, ?_, ?_, ?_, ?_, equal, ?_, ?_⟩
   all_goals simp only [holdersOf, factorOf, oiOf, s, differ, differ', ↓reduceIte, Nat.sub_zero, ne_eq,
-    not_true_eq_false, not_false_eq_true, false_and, true_and, false_or, or_false, reduceCtorEq]
+    not_true_eq_false, not_false_eq_true, false_and, true_and, false_or, or_false]
   -- what stands on each side, for both sides of the position and both sides of the market
   case inr.inl.inl.refine_1 =>
     omega
@@ -865,7 +865,7 @@ theorem sums_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (ps : Li
       · simp only [s, ↓reduceIte] at long short ⊢
         simp only [differ.symm, ↓reduceIte] at short ⊢
         omega
-      · simp only [s, differ, differ.symm, ↓reduceIte] at long short ⊢
+      · simp only [s, differ, ↓reduceIte] at long short ⊢
         omega
     · have moved := onlyMoneyMoves which h m goes
       have a : (marketAt r.after l.market).holdersLong = (marketAt r.c l.market).holdersLong := by

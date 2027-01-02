@@ -55,7 +55,7 @@ theorem due_one {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is :
       exact List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨inside, decide_eq_true flat⟩, decide_eq_true there⟩
     have one : held c p k = [l] := only_one once all mine
     unfold due
-    rw [one, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Int.add_zero]
+    rw [one, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Rat.add_zero]
 
 /-- The money of one market, from `MarketMoney`. -/
 private theorem room_grows (pool lent owed pool' lent' owed' paidIn paid posPnl gain loss missing fromBankruptcyBuffer :

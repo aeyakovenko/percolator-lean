@@ -114,13 +114,13 @@ theorem place_works {d₀ d : ByteArray} {rows : List Row} (rs : Rows d₀ d row
   · obtain ⟨lt, used, is, of⟩ := find_some found
     have wrote := put_position rs.size lt y
     rw [filled_same is of] at wrote
-    have := used_upd wrote lt (recordOf_used key id y _)
+    have := used_upd wrote lt (recordOf_used key id y)
     rw [ite_eq_right used] at this
     rw [takes, ite_eq_left ((Rows.holds_iff rs new).mp ⟨j, lt, used, is⟩)]
     omega
   · have two := put_position (upd.size.trans rs.size) lt y
     rw [upd.now, rs.free j lt free] at two
-    have := used_upd (upd.trans two) lt (recordOf_used key id y _)
+    have := used_upd (upd.trans two) lt (recordOf_used key id y)
     rw [ite_eq_left free] at this
     have no : ¬ Holds d₀ id := fun held => by
       obtain ⟨j, lt, used, is⟩ := (Rows.holds_iff rs new).mpr held
@@ -262,7 +262,7 @@ theorem steps_work (is : IsTrade h a b Good) (runs : ∀ slot, Runs (Good slot) 
 theorem top_works {maker : Bool} {d₀ d : ByteArray} {rows : List Row} (rs : Rows d₀ d rows) {key : Pubkey}
     {id : UInt64} {x : Position} (mem : (⟨key, id, some x⟩ : Row) ∈ rows) (s : St) :
     ∃ r, h.topOne Impl.TradeRecords.topUp maker (holdings a) d s id key = .ok r := by
-  obtain ⟨j, lt, factor_, is⟩ := rs.each _ mem
+  obtain ⟨j, lt, is⟩ := rs.each _ mem
   unfold OfferCall.topOne
   rw [find_there rs.toGood lt is]
   exact ⟨_, rfl⟩

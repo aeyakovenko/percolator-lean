@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.HistoryOps
 import Percolator.Core.Proofs.PortfolioMoney
 import Percolator.Core.Proofs.TradeDone
 import Percolator.Core.Proofs.TakeoverDone
@@ -18,6 +19,42 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 /-- A finished market that is still a market owes no gain and has no reward waiting. -/
 def Quiet (c c' : Chain) (pid k : Pubkey) : Prop := ∀ dex, MarketOf c pid dex k → Finished (marketAt c k) →
   ∀ x, MarketOf c' pid x k → (marketAt c' k).totalPosPnl = 0 ∧ (marketAt c' k).rewardAccrued = 0
+
+/-- What a row of the table owes this sentence. -/
+def FinishedOpStep (op : UInt8) : Prop :=
+  ∀ (dep : Deployment) (c c' : Chain) (metas : List TxAccMeta) (sg : List Pubkey) (data : ByteArray)
+    (calls : List CpiCall), Reached Percolator.Core.program dep c → Never.Numbered c dep.progId →
+    (∀ dex, Sane c dep.progId dex) → byteArrayRead data 0 = op → EntryStep dep c (.ours metas sg data calls) c' →
+    ∀ k, Quiet c c' dep.progId k
+
+/-- About the handler's own attempts, and about the end of the transaction. -/
+theorem of_attempts {op : UInt8} {run : Ptr → SolanaM Unit}
+    (routed : Attempt.Routes Percolator.Core.program op run)
+    (each : ∀ d : Attempt run op 0, d.ok → (∀ dex, Sane d.c d.pid dex) → (∀ dex, Sane d.committed d.pid dex) →
+      ∀ k, Quiet d.c d.committed d.pid k) : FinishedOpStep op :=
+  fun dep c c' metas sg data calls reached numbered sane byte step => by
+    have after := (Never.saneOpStep_all op dep c c' metas sg data calls reached numbered sane byte step).2
+    exact Never.of_handler routed (Q := fun a b => a = c → (∀ dex, Sane b dep.progId dex) →
+        ∀ k, Quiet a b dep.progId k) reached byte step (fun d ok pid _ same saneAfter => by
+          rw [← pid] at saneAfter ⊢
+          exact each d ok (fun x => by rw [pid, same]; exact sane x) saneAfter) rfl after
+
+/-- About the chain right after the instruction: a market that is still one at the end has its lamports, so the end
+    of the transaction keeps it. -/
+theorem of_each {op : UInt8} {run : Ptr → SolanaM Unit}
+    (routed : Attempt.Routes Percolator.Core.program op run)
+    (each : ∀ d : Attempt run op 0, d.ok → (∀ dex, Sane d.c d.pid dex) → ∀ k, Quiet d.c d.after d.pid k) :
+    FinishedOpStep op :=
+  of_attempts routed fun d ok sane saneAfter k dex is done x now => by
+    have lives : (d.committed.acctOrEmpty k).lamports ≠ 0 := (saneAfter x).2.2.2 k (.inr (.inl now))
+    have eq : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := d.after_acct ok (.inl lives)
+    have there : MarketOf d.after d.pid x k := by
+      unfold MarketOf Audit.marketAt at now ⊢
+      rw [eq]
+      exact now
+    have quiet := each d ok sane k dex is done x there
+    unfold Audit.marketAt at quiet ⊢
+    rwa [eq] at quiet
 
 /-- **No position is in a finished market.** -/
 theorem unheld {c : Chain} {pid x p k : Pubkey} (sane : ∀ d, Sane c pid d)

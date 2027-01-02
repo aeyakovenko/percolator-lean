@@ -95,8 +95,8 @@ theorem offers_are (x : Query.Inputs (Fin 7)) (good : Good (x.acct 3).data) (slo
 theorem maker_holds {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (sane : Sane t.c t.pid t.dex.key)
     (keys : x.key 1 = t.taker.key ∧ x.key 3 = t.maker.key) {e : TrailEntry} (he : e ∈ x.rest) :
     (∃ l ∈ positions t.c t.maker.key, legsIn t.c t.maker.key e.key = [l] ∧
-        held (x.acct 3).data (idAt e) = positionOf l ∧ TradeLook.Kind (marketAt t.c e.key) l) ∨
-      (legsIn t.c t.maker.key e.key = [] ∧ held (x.acct 3).data (idAt e) = ⟨0, 0, 0, 0, 0, 0, 0⟩) := by
+        held (x.acct 3).data (idAt e) = positionOf l ∧ TradeLook.Kind l) ∨
+      (legsIn t.c t.maker.key e.key = [] ∧ held (x.acct 3).data (idAt e) = ⟨0, 0, 0, 0, 0, 0, 0, 0⟩) := by
   have at3 : x.acct 3 = t.c.acctOrEmpty t.maker.key := by rw [s.from_.acct 3, keys.2]
   have good : Good (x.acct 3).data := at3 ▸ TradeBridge.good_of sane s.records.2
   have each := (sane.2.1 _ s.records.2).2.2.2
@@ -110,7 +110,6 @@ theorem maker_holds {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (
     have id : (positionIn (x.acct 3).data j).marketId = idAt e := by
       rw [leg, (each l mem).2.1, market, s.idIs e he]
     have kind := TradeSignedDone.kind_of sane s.records.2 mem
-    rw [market] at kind
     refine ⟨l, mem, one, ?_, kind⟩
     rw [held_some good lt (by rw [leg]; exact used) id, leg]
   · right
@@ -172,14 +171,14 @@ theorem row_is {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (sane 
         (Impl.TradeFill.pick (held (x.acct 3).data (idAt e)).short SIDE_SHORT.toUInt64 SIDE_FLAT.toUInt64) =
           side.toUInt64 ∧
       contracts = UInt64.ofNat (position t.c t.maker.key e.key).natAbs := by
-    have none (zero : held (x.acct 3).data (idAt e) = ⟨0, 0, 0, 0, 0, 0, 0⟩) : contracts = 0 := by
+    have none (zero : held (x.acct 3).data (idAt e) = ⟨0, 0, 0, 0, 0, 0, 0, 0⟩) : contracts = 0 := by
       rw [zero] at sum worth_
       have z : had = 0 := by
         have := (checkedAdd_exact sum).2.1
         rw [this]
         rfl
       rw [z] at worth_
-      exact Except.ok.inj (worth_.symm.trans (TakeoverRuns.worth_nothing _))
+      exact Except.ok.inj (worth_.symm.trans (TakeoverRuns.down_nothing _ _))
     rcases maker_holds s sane keys he with ⟨l, -, legs, holds, kind⟩ | ⟨legs, zero⟩
     · have row_side : (TradeOp23.row t.c t.maker.key (lineOf x (e, i))).makerSide = l.side := by
         unfold TradeOp23.row lineOf
@@ -225,23 +224,18 @@ theorem row_is {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (sane 
           have had0 : had = 0 := by
             rw [(checkedAdd_exact sum).2.1, holds, units, zero]
           rw [had0] at worth_
-          exact Except.ok.inj (worth_.symm.trans (TakeoverRuns.worth_nothing _))
+          exact Except.ok.inj (worth_.symm.trans (TakeoverRuns.down_nothing _ _))
         · rw [ite_eq_right flat]
           have hadIs : had = l.qty := by rw [(checkedAdd_exact sum).2.1, holds, units]
-          have side := TradeLook.side_of e.acct.data (market ▸ kind) flat
+          have side := TradeLook.side_of e.acct.data kind flat
           dsimp only at side
           rw [holds, side, hadIs] at worth_
-          have := Proofs.TradeFill.worth_ok worth_
+          have is := Proofs.Settle.contractsDown_ok (qty := l.qty) (factor := l.factor) (.inr (kind.written flat)) worth_
           rw [market]
+          have value : contracts.toNat = Positions.contracts l (Rec.Market.readBytes e.acct.data) := is
           refine UInt64.toNat_inj.mp ?_
-          have value : TradeSides.worth (sideUnits l (Rec.Market.readBytes e.acct.data)).toNat
-              (sideContracts l (Rec.Market.readBytes e.acct.data)).toNat l.qty.toNat =
-              Positions.contracts l (Rec.Market.readBytes e.acct.data) := by
-            unfold TradeSides.worth Positions.contracts
-            simp only [UInt64.le_iff_toNat_le]
-          rw [this, value, UInt64.toNat_ofNat', Nat.mod_eq_of_lt]
-          rw [← value, ← this]
-          exact contracts.toNat_lt
+          rw [UInt64.toNat_ofNat_of_lt' (value ▸ contracts.toNat_lt)]
+          exact value
     · have pos : position t.c t.maker.key e.key = 0 := by
         unfold position
         rw [legs]

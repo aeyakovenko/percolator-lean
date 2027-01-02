@@ -94,41 +94,38 @@ theorem fine_record {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (
   have rules := (sane.2.1 p isP).2.2.2 l mine
   have sides := rules.2.2.2.1
   have flat := rules.2.2.2.2.1
-  have inside := MarginBound.inside mine sides flat
-    (sane.1 [p] (by simp) (fun q hq => (List.mem_singleton.mp hq) ▸ isP) l.market rules.1).1
-    (sane.1 [p] (by simp) (fun q hq => (List.mem_singleton.mp hq) ▸ isP) l.market rules.1).2.1
+  have written := fun h => (rules.2.2.2.2.2.1 h).1
+  have sums := sane.1 [p] (by simp) (fun q hq => (List.mem_singleton.mp hq) ▸ isP) l.market rules.1
+  have inside := MarginBound.inside mine sides flat written sums.2.2.1 sums.2.2.2.1
   by_cases none : l.side = SIDE_FLAT
   · have zero : (positionOf l).long = 0 ∧ (positionOf l).short = 0 := by
       unfold positionOf
       simp only [none, d.1, d.2.1, ite_false, and_self]
     have margins := MarginBound.flat_none (sane.2.1 p isP).1 mine none
-    have nothing (s : Impl.Settle.Side) (t : Impl.Settle.Terms) (bps : UInt64) : Settle.marginNat t s 0 bps = 0 := by
+    have nothing (s : Impl.Settle.Side) (t : Impl.Settle.Terms) (factor bps : UInt64) :
+        Settle.marginNat t s 0 factor bps = 0 := by
       unfold Settle.marginNat
       rw [ite_eq_left rfl]
-    have units : (positionOf l).long + (positionOf l).short = 0 := by rw [zero.1, zero.2]; rfl
-    refine ⟨?_, ?_, .inl zero.1, ?_, .inl units, fresh.lock⟩
-    · rw [units, nothing]
+    have qty : (positionOf l).long + (positionOf l).short = 0 := by rw [zero.1, zero.2]; rfl
+    refine ⟨?_, ?_, .inl zero.1, .inl qty, .inl qty, fresh.lock⟩
+    · rw [qty, nothing]
       exact congrArg UInt64.toNat margins.1
-    · rw [units, nothing]
+    · rw [qty, nothing]
       exact congrArg UInt64.toNat margins.2
-    · rw [units]
-      exact UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)
   · obtain ⟨entry, mmIs, imIs⟩ := fresh.settled none
-    have held : l.qty.toNat = 0 ∨ (sideUnits l (marketAt c l.market)).toNat ≠ 0 := by omega
-    have margin (bps : UInt64) (units : (positionOf l).long + (positionOf l).short = l.qty)
+    have margin (bps : UInt64) (qty : (positionOf l).long + (positionOf l).short = l.qty)
         (shape : sideAt (bookOf (marketAt c l.market)) (positionOf l) =
           (PortfolioLegs.positionOf l (marketAt c l.market) 0).side) :
         Settle.marginNat (termsOf (marketAt c l.market)).toTerms
-          (sideAt (bookOf (marketAt c l.market)) (positionOf l)) ((positionOf l).long + (positionOf l).short) bps =
-          marginNeeded l (marketAt c l.market) bps := by
-      rw [← PortfolioLegs.margin_same (slot := 0) held, units, shape]
+          (sideAt (bookOf (marketAt c l.market)) (positionOf l)) ((positionOf l).long + (positionOf l).short)
+          (positionOf l).factor bps = marginNeeded l (marketAt c l.market) bps := by
+      rw [← PortfolioLegs.margin_same (slot := 0), qty, shape]
       rfl
     have zero : (0 : UInt64).toNat = 0 := rfl
     have facts : (positionOf l).long + (positionOf l).short = l.qty ∧
         ((positionOf l).long = 0 ∨ (positionOf l).short = 0) ∧
         sideAt (bookOf (marketAt c l.market)) (positionOf l) =
           (PortfolioLegs.positionOf l (marketAt c l.market) 0).side ∧
-        (sideAt (bookOf (marketAt c l.market)) (positionOf l)).units = sideUnits l (marketAt c l.market) ∧
         (sideAt (bookOf (marketAt c l.market)) (positionOf l)).k = index (marketAt c l.market) l.side := by
       have raw : l.qty ≠ 0 := fun e => none (flat.mpr e)
       rcases sides with e | e | e
@@ -136,25 +133,25 @@ theorem fine_record {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (
       · have y : (positionOf l).long = l.qty ∧ (positionOf l).short = 0 := by
           unfold positionOf
           simp [e, d.2.2.symm]
-        refine ⟨by rw [y.1, y.2, UInt64.add_zero], .inr y.2, ?_, ?_, ?_⟩
+        refine ⟨by rw [y.1, y.2, UInt64.add_zero], .inr y.2, ?_, ?_⟩
         all_goals
           unfold sideAt
           rw [y.1]
-          simp [raw, e, d.1.symm, PortfolioLegs.positionOf, sideUnits, sideContracts, index, bookOf]
+          simp [raw, e, d.1.symm, PortfolioLegs.positionOf, sideContracts, sideFactor, index, bookOf]
       · have y : (positionOf l).long = 0 ∧ (positionOf l).short = l.qty := by
           unfold positionOf
           simp [e, d.2.2]
-        refine ⟨by rw [y.1, y.2, UInt64.zero_add], .inl y.1, ?_, ?_, ?_⟩
+        refine ⟨by rw [y.1, y.2, UInt64.zero_add], .inl y.1, ?_, ?_⟩
         all_goals
           unfold sideAt
           rw [y.1]
-          simp [e, d.2.2, d.2.1.symm, PortfolioLegs.positionOf, sideUnits, sideContracts, index, bookOf]
-    obtain ⟨units, oneSide, shape, unitsAre, kIs⟩ := facts
-    refine ⟨?_, ?_, oneSide, ?_, .inr ?_, fresh.lock⟩
-    · exact mmIs.trans (margin _ units shape).symm
-    · exact imIs.trans (margin _ units shape).symm
-    · rw [units, unitsAre]
-      exact UInt64.le_iff_toNat_le.mpr inside
+          simp [e, d.2.2, d.2.1.symm, PortfolioLegs.positionOf, sideContracts, sideFactor, index, bookOf]
+    obtain ⟨qty, oneSide, shape, kIs⟩ := facts
+    refine ⟨?_, ?_, oneSide, .inr ⟨UInt64.lt_iff_toNat_lt.mp (written none), ?_⟩, .inr ?_, fresh.lock⟩
+    · exact mmIs.trans (margin _ qty shape).symm
+    · exact imIs.trans (margin _ qty shape).symm
+    · rw [qty, shape]
+      exact inside
     · rw [kIs]
       exact entry
 
@@ -182,7 +179,7 @@ theorem fresh_held {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP
       have f := fresh _ mine at_
       refine ⟨fine_record sane isP mine at_ f, fun some => ?_⟩
       exact f.full.resolve_left (free ▸ some)
-    · refine ⟨⟨?_, ?_, .inl rfl, UInt64.le_iff_toNat_le.mpr (Nat.zero_le _), .inl rfl, UInt64.le_refl _⟩,
+    · refine ⟨⟨?_, ?_, .inl rfl, .inl rfl, .inl rfl, UInt64.le_refl _⟩,
         fun _ => rfl⟩
       all_goals
         unfold Settle.marginNat
@@ -236,7 +233,7 @@ theorem credit_le {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP 
       rw [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at is_
       have mine := mem_positions (List.mem_range.mp (List.mem_of_find?_eq_some first)) is_.1
       have at_ := key j (List.mem_range.mp (List.mem_of_find?_eq_some first)) is_.1 is_.2
-      have total := (sane.1 [p] (by simp) (fun q hq => (List.mem_singleton.mp hq) ▸ isP) e.key isM).2.2.1
+      have total := (sane.1 [p] (by simp) (fun q hq => (List.mem_singleton.mp hq) ▸ isP) e.key isM).2.2.2.2.1
       refine Nat.le_trans ?_ total
       unfold heldIn
       simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
