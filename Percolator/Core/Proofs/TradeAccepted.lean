@@ -4,6 +4,7 @@ import Percolator.Core.Proofs.TradeSide
 import Percolator.Core.Proofs.TradeCame
 import Percolator.Core.Proofs.TradeFine
 import Percolator.Core.Proofs.MarginBound
+import Percolator.Core.Proofs.TradeReadFill
 
 /-!
 # An accepted trade is `Done`, for Op 11 and Op 23
@@ -111,7 +112,7 @@ theorem purse_ok {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : 
 
 theorem within_of {c : Chain} {pid dex k : Pubkey} (sane : Sane c pid dex) (isM : MarketOf c pid dex k) :
     TradeFine.Within (TradeDone.termsOf (marketAt c k)) (TradeDone.bookOf (marketAt c k)) := by
-  obtain ⟨-, oiL, oiS, -, -, -, -, notional, mmim, imb, -, -, minm, -⟩ := sane.limits k isM
+  obtain ⟨-, oiL, oiS, -, -, -, -, -, -, -, notional, mmim, imb, -, -, minm, -⟩ := sane.limits k isM
   have maxOi : MAX_OI.toNat = 10 ^ 13 := by decide
   have most : MAX_MKT_NOTIONAL.toNat = 10 ^ 17 := by decide
   have pos : POS_SCALE.toNat = 1000000 := by decide
@@ -179,6 +180,43 @@ theorem offer_is (means : Means Good offer d.a d.b fill) {must must' : Nat → B
   unfold offerOf
   rw [means.market]
 
+/-- The two traders of a fill are together not more than their side. -/
+theorem pairs_of {c : Chain} {pid dex : Pubkey} {g : Fill} (two : TradeRead.Two c pid dex g) :
+    TradeFine.Pairs (TradeDone.bookOf (g.m c)) (read c g.buyer g.market) (read c g.seller g.market) := by
+  have is (p k : Pubkey) : read c p k = TradeRead.holding (TradeRead.legAt c p k) := by
+    unfold Proofs.TradeDone.read TradeRead.legAt
+    cases legsIn c p k <;> rfl
+  rw [is, is]
+  exact two.sides.2
+
+section
+attribute [local irreducible] marketAt Percolator.Core.Proofs.TradeDone.read
+
+/-- The same, for the two positions as the calculation takes them: the buyer's first. -/
+theorem offer_pairs {d : Deal} {g : Fill} (sane : Sane d.before d.pid d.dex)
+    (records : PortfolioOf d.before d.pid d.dex d.a ∧ PortfolioOf d.before d.pid d.dex d.b) (two : d.a ≠ d.b)
+    (sides : g.buyer = d.a ∧ g.seller = d.b ∨ g.buyer = d.b ∧ g.seller = d.a)
+    (isM : MarketOf d.before d.pid d.dex g.market) :
+    TradeFine.Pairs (offerOf d g).book (if (offerOf d g).buys = true then (offerOf d g).x else (offerOf d g).y)
+      (if (offerOf d g).buys = true then (offerOf d g).y else (offerOf d g).x) := by
+  change TradeFine.Pairs (TradeDone.bookOf (g.m d.before))
+    (if decide (g.buyer = d.a) = true then read d.before d.a g.market else read d.before d.b g.market)
+    (if decide (g.buyer = d.a) = true then read d.before d.b g.market else read d.before d.a g.market)
+  rcases sides with ⟨h1, h2⟩ | ⟨h1, h2⟩
+  · have p := pairs_of (g := g) ⟨sane, h1 ▸ records.1, h2 ▸ records.2, by rw [h1, h2]; exact two, isM⟩
+    rw [h1, h2] at p
+    have yes : decide (g.buyer = d.a) = true := decide_eq_true h1
+    rw [ite_eq_left yes, ite_eq_left yes]
+    exact p
+  · have p := pairs_of (g := g) ⟨sane, h1 ▸ records.2, h2 ▸ records.1, by rw [h1, h2]; exact two.symm, isM⟩
+    rw [h1, h2] at p
+    have no : ¬ decide (g.buyer = d.a) = true := by
+      rw [decide_eq_true_eq, h1]
+      exact two.symm
+    rw [ite_eq_right no, ite_eq_right no]
+    exact p
+end
+
 /-- What `after_ok` asks of a passed market. -/
 theorem fine_ok (sane : Sane d.before d.pid d.dex) (means : Means Good offer d.a d.b fill)
     (records : PortfolioOf d.before d.pid d.dex d.a ∧ PortfolioOf d.before d.pid d.dex d.b) (two : d.a ≠ d.b)
@@ -197,12 +235,15 @@ theorem fine_ok (sane : Sane d.before d.pid d.dex) (means : Means Good offer d.a
     · exact TradeDone.sound_of sane records.1 records.2 two isM
     · exact TradeDone.sound_of sane records.2 records.1 two.symm isM
   have within := within_of sane isM
+  have pair (l : L) (q : A) := offer_pairs (g := fill l q e.key) sane records two (means.sides l q e.key)
+    (show MarketOf d.before d.pid d.dex (fill l q e.key).market from (means.market l q e.key).symm ▸ isM)
   refine ⟨fun l q => ?_, fun l q r run => ?_⟩
   · rw [offer_is means sa sb he]
     exact sound l q
   · rw [offer_is means sa sb he] at run
     have so := sound l q
-    generalize hf : offerOf d (fill l q e.key) = f at run so
+    have pair := pair l q
+    generalize hf : offerOf d (fill l q e.key) = f at run so pair
     have book : f.terms = TradeDone.termsOf (marketAt d.before e.key) ∧
         f.book = TradeDone.bookOf (marketAt d.before e.key) := by
       rw [← hf, ← m l q]
@@ -212,10 +253,10 @@ theorem fine_ok (sane : Sane d.before d.pid d.dex) (means : Means Good offer d.a
     obtain ⟨_, ⟨⟨m', a', b'⟩, filled, rfl⟩, rfl⟩ := run
     unfold SoundFor at so
     cases buys : f.buys
-    · simp only [buys, Bool.false_eq_true, ite_false] at filled so ⊢
-      exact (TradeFine.small filled so within).symm
-    · simp only [buys, ite_true] at filled so ⊢
-      exact TradeFine.small filled so within
+    · simp only [buys, Bool.false_eq_true, ite_false] at filled so pair ⊢
+      exact (TradeFine.small filled so pair within).symm
+    · simp only [buys, ite_true] at filled so pair ⊢
+      exact TradeFine.small filled so pair within
 /-! ### The positions after the trade -/
 
 theorem numbers_once {f : Nat → Rec.Leg} : ∀ {l : List Nat}, l.Nodup →
