@@ -2,6 +2,7 @@ import Percolator.Core.Proofs.TradeOp11Example
 import Percolator.Core.Proofs.TradeOp23Chain
 import Percolator.Core.Proofs.TradeWithMatcherRun
 import Percolator.Core.Proofs.SaneStep
+import Percolator.Core.Proofs.TradeExamples
 
 /-!
 # Op 23: the sentences are about something
@@ -61,8 +62,9 @@ theorem fewer {f : Pubkey → Nat} : ∀ {all ps : List Pubkey}, ps.Nodup → (�
     omega
 
 theorem sums : ∀ k ∈ marketKeys,
-    heldIn chain [key 50, key 51] k (Positions.units SIDE_LONG) ≤ (marketAt chain k).holdersLong.toNat ∧
-    heldIn chain [key 50, key 51] k (Positions.units SIDE_SHORT) ≤ (marketAt chain k).holdersShort.toNat ∧
+    heldIn chain [key 50, key 51] k (Positions.holds SIDE_LONG) ≤ (marketAt chain k).holdersLong.toNat ∧
+    heldIn chain [key 50, key 51] k (Positions.holds SIDE_SHORT) ≤ (marketAt chain k).holdersShort.toNat ∧
+    0 ≤ withoutHolder chain [key 50, key 51] k SIDE_LONG ∧ 0 ≤ withoutHolder chain [key 50, key 51] k SIDE_SHORT ∧
     heldIn chain [key 50, key 51] k (·.posPnl.toNat) ≤ (marketAt chain k).totalPosPnl.toNat ∧
     heldIn chain [key 50, key 51] k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤
       (marketAt chain k).activeLegs.toNat := by
@@ -80,6 +82,7 @@ theorem real : ∀ p ∈ [key 50, key 51], ∀ l ∈ positions chain p,
     MarketOf chain (key 1) (key 10) l.market ∧ l.marketId = (marketAt chain l.market).marketId ∧
     (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧ (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧
     (l.side = SIDE_FLAT ↔ l.qty = 0) ∧
+    (l.side ≠ SIDE_FLAT → 0 < l.factor ∧ sideFactor l (marketAt chain l.market) ≤ l.factor) ∧
     (l.side ≠ SIDE_FLAT → (marketAt chain l.market).status ≠ STATUS_RESOLVED) ∧
     l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by kernel_facts
 
@@ -90,9 +93,16 @@ theorem limits : ∀ k ∈ marketKeys,
 theorem sane : Sane chain (key 1) (key 10) := by
   refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => limits k (isMarket hk), fun k hk => ?_⟩
   · have are := fun p h => isPortfolio (all p h)
-    obtain ⟨a, b, c, d⟩ := sums k (isMarket hk)
-    exact ⟨Nat.le_trans (fewer once are) a, Nat.le_trans (fewer once are) b, Nat.le_trans (fewer once are) c,
-      Nat.le_trans (fewer once are) d⟩
+    obtain ⟨a, b, long, short, c, d⟩ := sums k (isMarket hk)
+    have unheld (side : UInt8) (all : 0 ≤ withoutHolder chain [key 50, key 51] k side) :
+        0 ≤ withoutHolder chain ps k side := by
+      rw [ExactSums.withoutHolder_eq] at all ⊢
+      have less : ExactSums.held chain ps k (exactOn side (marketAt chain k)) ≤
+          ExactSums.held chain [key 50, key 51] k (exactOn side (marketAt chain k)) :=
+        TradeExamples.within (fun p => ExactSums.own_nonneg chain p k side _) _ ps once are
+      grind
+    exact ⟨Nat.le_trans (fewer once are) a, Nat.le_trans (fewer once are) b, unheld _ long, unheld _ short,
+      Nat.le_trans (fewer once are) c, Nat.le_trans (fewer once are) d⟩
   · have mem := isPortfolio hp
     exact ⟨totals p mem, free p mem, once p mem, real p mem⟩
   · have held : ∀ k ∈ key 10 :: (marketKeys ++ [key 50, key 51]), (chain.acctOrEmpty k).lamports ≠ 0 := by
