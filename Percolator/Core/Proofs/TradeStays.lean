@@ -119,25 +119,42 @@ theorem locks_filled {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
       obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hx
       exact (short r hr).2) written.second
 
-/-- **A trade cuts nobody**: in a market that no liquidation has cut, a unit is still a contract afterwards. -/
-theorem stays_uncut {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
-    ∀ f ∈ d.fills, f.Uncut d.before → f.Uncut d.after := by
-  intro f mem whole_
+/-- **A trade changes no factor**, except that a side left without positions is at one again. -/
+theorem factors_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
+    {f : Fill} (mem : f ∈ d.fills) :
+    (f.m d.after).factorLong.toNat =
+      (if (f.m d.after).holdersLong = 0 then Audit.FACTOR_ONE else (f.m d.before).factorLong.toNat) ∧
+    (f.m d.after).factorShort.toNat =
+      (if (f.m d.after).holdersShort = 0 then Audit.FACTOR_ONE else (f.m d.before).factorShort.toNat) := by
   obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
   obtain ⟨_, _, -, -, ⟨long, short, _, _, _, _, movedL, movedS, -, -, ml, ms, -, -, -⟩, -, -⟩ :=
     Proofs.TradeEffects.sides_moved fd.run (sound done sane mem)
   have after : f.m d.after = marketWith (f.m d.before) m' := fd.market
-  unfold Fill.Uncut
   rw [after]
-  have one (side : Impl.Settle.Side) (mine other : UInt64) (is : side.factor.toNat = Audit.FACTOR_ONE) :
-      (Proofs.TradeFill.closed side mine other).factor.toNat = Audit.FACTOR_ONE := by
+  have one (side : Impl.Settle.Side) (mine other : UInt64) :
+      (Proofs.TradeFill.closed side mine other).factor.toNat =
+        if mine = 0 then Audit.FACTOR_ONE else side.factor.toNat := by
     unfold Proofs.TradeFill.closed
     dsimp only
     split
     · rfl
-    · exact is
-  change m'.long.factor.toNat = _ ∧ m'.short.factor.toNat = _
+    · rfl
+  change m'.long.factor.toNat = (if m'.holdersLong = 0 then _ else _) ∧
+    m'.short.factor.toNat = (if m'.holdersShort = 0 then _ else _)
   rw [ml, ms]
-  exact ⟨one _ _ _ (by rw [movedL.factor]; exact whole_.1), one _ _ _ (by rw [movedS.factor]; exact whole_.2)⟩
+  exact ⟨(one _ _ _).trans (by rw [movedL.factor]; rfl), (one _ _ _).trans (by rw [movedS.factor]; rfl)⟩
+
+/-- **A trade cuts nobody**: in a market that no liquidation has cut, no side is cut afterwards. -/
+theorem stays_uncut {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
+    ∀ f ∈ d.fills, f.Uncut d.before → f.Uncut d.after := by
+  intro f mem whole_
+  obtain ⟨long, short⟩ := factors_after done sane mem
+  refine ⟨long.trans ?_, short.trans ?_⟩
+  · split
+    · rfl
+    · exact whole_.1
+  · split
+    · rfl
+    · exact whole_.2
 
 end Percolator.Core.Proofs.TradeDone
