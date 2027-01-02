@@ -815,32 +815,21 @@ theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
       rfl
     · simp only [a, b, units_, ↓reduceIte]
       rfl
-  have room : (TradeDone.positionOf l).long.toNat ≤ (marketAt c l.market).holdersLong.toNat ∧
-      (TradeDone.positionOf l).short.toNat ≤ (marketAt c l.market).holdersShort.toNat := by
-    have sums := sane.1 [p] (by simp) (fun q hq => List.mem_singleton.mp hq ▸ is) l.market rules.1
-    have mine : (Positions.positions c p).filter (·.market = l.market) = [l] := (read_one sane is mem).1
-    simp only [Positions.heldIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, mine] at sums
-    obtain ⟨sL, sS, -⟩ := sums
-    rcases which with ⟨a, b, side⟩ | ⟨a, b, side⟩
-    · simp only [Positions.units, side, ite_true] at sL
-      rw [a, b]
-      exact ⟨sL, Nat.zero_le _⟩
-    · simp only [Positions.units, side, ite_true] at sS
-      rw [a, b]
-      exact ⟨Nat.zero_le _, sS⟩
   have units_is := (DslArith.checkedAdd_exact hu).2.1
   have entryIs : l.entryK =
       (Impl.TradeRecords.sideOf (Impl.TradeRecords.marketAsk.eval d) (TradeDone.positionOf l)).k := by
     have held : units ≠ 0 := by rwa [units_is, sum]
     rw [Bool.or_eq_true, beq_iff_eq, beq_iff_eq] at entry
     exact entry.resolve_left held
-  have contracts_ := Proofs.Settle.contractsOf_ok hn
+  have contracts_ := Proofs.Settle.contractsOf_ok (by
+    rw [units_is, sum]
+    exact written) hn
   have margin := Proofs.Settle.marginFor_ok contracts_ hmm
   have initial := Proofs.Settle.marginFor_ok contracts_ him
   rw [sides, units_is] at margin initial
   rw [sides] at entryIs
   have holds : TradeDone.Holds l l.market l.marketId (TradeDone.positionOf l) := by
-    refine ⟨⟨of_decide_eq_true (List.mem_filter.mp mem).2, rfl, rfl⟩, ?_, sum.symm, rfl, rfl, rfl, rfl, rfl⟩
+    refine ⟨⟨of_decide_eq_true (List.mem_filter.mp mem).2, rfl, rfl⟩, ?_, sum.symm, rfl, rfl, rfl, rfl, rfl, rfl⟩
     rcases which with ⟨a, b, side⟩ | ⟨a, b, side⟩
     · rw [a, ite_eq_left units_, side]
     · rw [a, b, ite_eq_right (by simp), ite_eq_left units_, side]
@@ -849,7 +838,7 @@ theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
     (m' := TradeDone.bookOf (marketAt c l.market)) holds notFlat
     (by rcases which with ⟨-, b, -⟩ | ⟨a, -, -⟩
         · exact .inr b
-        · exact .inl a) rfl rfl room rfl entryIs
+        · exact .inl a) rfl rfl rfl entryIs
           (by change l.cachedMm.toNat = _; rw [mmEq]; exact margin)
           (by change l.cachedIm.toNat = _; rw [imEq]; exact initial)
 
@@ -1005,7 +994,10 @@ theorem priced_iff {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
     intro l mem
     have rules := (sane.2.1 p is).2.2.2 l mem
     have sum : (TradeDone.positionOf l).long + (TradeDone.positionOf l).short = l.qty :=
-      TakeoverDone.units_of ⟨rules.2.2.2.1, rules.2.2.2.2.1⟩
+      TakeoverDone.units_of ⟨rules.2.2.2.1, rules.2.2.2.2.1, by
+        by_cases flat : l.side = SIDE_FLAT
+        · exact .inl (rules.2.2.2.2.1.mp flat)
+        · exact .inr (rules.2.2.2.2.2.1 flat).1⟩
     constructor
     · intro notFlat zero
       have z := or_zero zero

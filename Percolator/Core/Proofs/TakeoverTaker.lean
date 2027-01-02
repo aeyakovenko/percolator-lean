@@ -102,10 +102,10 @@ theorem settled_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.de
         · exact sides.1
         · rw [List.mem_singleton.mp mem]
           exact sides.2
-      obtain ⟨entry, factor, -, hmm, him⟩ := placed y mem
+      obtain ⟨entry, -, -, hmm, him⟩ := placed y mem
       rw [same] at holds
       rw [here, op.market.2]
-      exact settled_record holds notFlat oneSide kl ks rfl entry factor hmm him
+      exact settled_record holds notFlat oneSide kl ks rfl entry hmm him
     · obtain ⟨old, market⟩ := other_market done sane op.only is side.others l hl here
       rw [market]
       exact up.1 l old notFlat

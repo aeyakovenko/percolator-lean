@@ -1459,7 +1459,6 @@ theorem settled_record {l : Rec.Leg} {k : Pubkey} {id : UInt64} {y : Position} {
     (kl : m'.long.k = old.kLong) (ks : m'.short.k = old.kShort)
     (terms : t = termsOf old)
     (entry : y.entryK = (Proofs.TradeFill.sideOf m' y.long y.short).k)
-    (_factor : y.factor = (Proofs.TradeFill.sideOf m' y.long y.short).factor)
     (hmm : y.mm.toNat = Proofs.Settle.marginNat t.toTerms (Proofs.TradeFill.sideOf m' y.long y.short)
       (y.long + y.short) y.factor t.mmBps)
     (him : y.im.toNat = Proofs.Settle.marginNat t.toTerms (Proofs.TradeFill.sideOf m' y.long y.short)
@@ -1564,7 +1563,7 @@ theorem settled_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
       subst inLegs
       obtain ⟨entry, factor, -, hmm, him⟩ := placed y mem'
       rw [market]
-      exact settled_record holds side oneSide kl ks rfl entry factor hmm him
+      exact settled_record holds side oneSide kl ks rfl entry hmm him
   · have legs := trader.others l.market traded
     rw [legs] at inLegs
     have old : l ∈ positions d.before p := (List.mem_filter.mp inLegs).1
