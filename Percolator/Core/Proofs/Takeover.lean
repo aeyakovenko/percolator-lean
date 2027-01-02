@@ -122,6 +122,13 @@ theorem bookBoth_quiet {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : T
 
 /-! ### The fee -/
 
+theorem floor_le_ceil (a d : Nat) : a / d ≤ Proofs.Settle.ceilDiv a d := by
+  rw [Proofs.Settle.ceilDiv_eq]
+  rcases Nat.eq_zero_or_pos d with rfl | pos
+  · rw [Nat.div_zero]
+    exact Nat.zero_le _
+  exact Nat.div_le_div_right (by omega)
+
 /-- The fee for `qty` of the position's `held` contracts. -/
 theorem feeFor_ok {t : Impl.TradeStep.Terms} {feeBps held lock qty fee : UInt64}
     (h : (Impl.Takeover.feeFor t feeBps held lock qty).eval = .ok fee) : 0 < held.toNat ∧

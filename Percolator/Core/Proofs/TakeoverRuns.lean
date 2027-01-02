@@ -422,11 +422,12 @@ theorem nobody_is_blocked {t : Terms} {feeBps asks gains other k : UInt64} {m : 
     (contract : 0 < (x.long + x.short).toNat * (sideAt m x).factor.toNat / (x.factor.toNat * PARTS.toNat))
     (can : (Impl.Takeover.allowed p x gains).eval = .ok true)
     (fair : let s : Side := ⟨0, (sideAt m x).contracts, (sideAt m x).factor⟩
-      ∀ held smallest need, (contractsDown s.factor (x.long + x.short) x.factor).eval = .ok held →
+      ∀ held size smallest need, (contractsDown s.factor (x.long + x.short) x.factor).eval = .ok held →
+        (Impl.Settle.contractsOf s (x.long + x.short) x.factor).eval = .ok size →
         (smallestPiece t feeBps s).eval = .ok smallest →
         (needed t feeBps s held (x.mm - x.lock) smallest).eval = .ok need →
         ∃ qty, (taken held asks need smallest).eval = .ok qty ∧ (qty = need ∨
-          ∀ fee kept mm still : UInt64, (feeFor t feeBps held x.lock qty).eval = .ok fee →
+          ∀ fee kept mm still : UInt64, (feeFor t feeBps size x.lock qty).eval = .ok fee →
             kept.toNat + qty.toNat * PARTS.toNat = partsNat s.factor (x.long + x.short) x.factor →
             mm.toNat = marginNat t.toTerms s kept s.factor t.mmBps →
             (needed t feeBps s (held - qty) (excess mm (x.lock - fee)) smallest).eval = .ok still →
@@ -497,7 +498,17 @@ theorem nobody_is_blocked {t : Terms} {feeBps asks gains other k : UInt64} {m : 
     (s := ⟨0, (sideAt m x).contracts, (sideAt m x).factor⟩) limits.mark
   obtain ⟨need, h4⟩ := needed_works (t := t) (feeBps := feeBps) (held := held) (short := x.mm - x.lock)
     (smallest := smallest) (s := ⟨0, (sideAt m x).contracts, (sideAt m x).factor⟩) limits.mark (by omega)
-  obtain ⟨qty, h5, still_⟩ := fair held smallest need h2 h3 h4
+  have inside : (x.long + x.short).toNat * (sideAt m x).factor.toNat ≤
+      (sideAt m x).contracts.toNat * (x.factor.toNat * PARTS.toNat) := by
+    rcases fit with u | ⟨-, le⟩
+    · rw [u, z, Nat.zero_mul]
+      exact Nat.zero_le _
+    · exact le
+  obtain ⟨size, hz⟩ := size_works (s := ⟨0, (sideAt m x).contracts, (sideAt m x).factor⟩) written inside oi.1
+  have hSize : held.toNat ≤ size.toNat := by
+    rw [w, Settle.contractsOf_ok written hz]
+    exact Takeover.floor_le_ceil _ _
+  obtain ⟨qty, h5, still_⟩ := fair held size smallest need h2 hz h3 h4
   have heldPos : 0 < held := UInt64.lt_iff_toNat_lt.mpr (by rw [z, w]; exact contract)
   have needLe : need ≤ held := by
     rw [UInt64.le_iff_toNat_le]
@@ -519,8 +530,9 @@ theorem nobody_is_blocked {t : Terms} {feeBps asks gains other k : UInt64} {m : 
       omega
   -- the fee
   have le' := UInt64.le_iff_toNat_le.mp le
-  obtain ⟨fee, h6⟩ := feeFor_works (t := t) (feeBps := feeBps) (lock := x.lock) (held := held) (qty := qty) rate
-    (Nat.le_trans (Nat.mul_le_mul_right _ (Nat.le_trans le' few)) oi.2) (UInt64.lt_iff_toNat_lt.mp heldPos) le'
+  obtain ⟨fee, h6⟩ := feeFor_works (t := t) (feeBps := feeBps) (lock := x.lock) (held := size) (qty := qty) rate
+    (Nat.le_trans (Nat.mul_le_mul_right _ (Nat.le_trans le' few)) oi.2)
+    (Nat.lt_of_lt_of_le (UInt64.lt_iff_toNat_lt.mp heldPos) hSize) (Nat.le_trans le' hSize)
   have both : partsNat (sideAt m x).factor (x.long + x.short) x.factor + partsNat (sideAt m x).factor 0 0 ≤
       (sideAt m x).contracts.toNat * PARTS.toNat := by
     have : partsNat (sideAt m x).factor 0 0 = 0 := by unfold partsNat; rw [z, Nat.zero_mul, Nat.zero_div]
@@ -528,7 +540,7 @@ theorem nobody_is_blocked {t : Terms} {feeBps asks gains other k : UInt64} {m : 
     omega
   obtain ⟨s', kept, got, h7⟩ := hand_works (yQty := 0) (yFactor := 0) oi.1 fit both h2 le
   obtain ⟨-, fits, -⟩ := piece_ok (s := sideAt m x) written h2 few (Nat.le_trans few oi.1)
-    ⟨UInt64.lt_iff_toNat_lt.mp mark, limits.mark⟩ limits.bps.1 hx.mm short h3 h4 h5 h6 h7
+    ⟨UInt64.lt_iff_toNat_lt.mp mark, limits.mark⟩ limits.bps.1 hx.mm short h3 h4 h5 hSize h6 h7
   have paid := sub_toNat fits
   -- the hand-over
   obtain ⟨pl, pm, pi⟩ := px.parts
@@ -583,6 +595,6 @@ theorem nobody_is_blocked {t : Terms} {feeBps asks gains other k : UInt64} {m : 
   simp only [takeOver, side, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure]
   exact ⟨_, (), trivial, true, can, (), rfl, (), by simp, held, h2', (), decide_eq_true heldPos, smallest, h3, need,
     h4, qty,
-    h5, fee, h6, _, h8, still, h12, (), less, fee, h10 _, p1, a1, p2, a2, q1, b1, q2, b2, credit, h11, (), h9, rfl⟩
+    h5, size, hz, fee, h6, _, h8, still, h12, (), less, fee, h10 _, p1, a1, p2, a2, q1, b1, q2, b2, credit, h11, (), h9, rfl⟩
 
 end Percolator.Core.Proofs.TakeoverRuns

@@ -278,11 +278,15 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
     unfold TakeoverText.cash at k
     have := (portfolioAt h.before h.loser).totalMm.toNat_lt
     omega
-  · intro s held smallest need h1 h2 h3
+  · intro s held size smallest need h1 h1b h2 h3
     have es : s = h.side := side
-    rw [es] at h1 h2 h3 ⊢
-    rw [units, fx] at h1 ⊢
+    rw [es] at h1 h1b h2 h3 ⊢
+    rw [units, fx] at h1 h1b ⊢
     obtain ⟨w1, w2, w3⟩ := words_of tx.written h1 h2 h3
+    have sized : contractsUp h.x h.m = size.toNat := size_words tx.written h1b
+    have up : held.toNat ≤ size.toNat := by
+      rw [← w1, ← sized]
+      exact contracts_le_up _ _
     have needLe : need.toNat ≤ held.toNat := by
       rcases TakeoverPiece.needed_ok h3 with e | ⟨_, -, -, -, k⟩
       · rw [e]
@@ -311,12 +315,12 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
     have lockIs : (positionOf h.x).lock = h.x.lockedMm := rfl
     have feeIs : h.fee = fee.toNat := by
       unfold Hit.fee
-      rw [feeNat, qtyIs, w1, lockIs]
+      rw [feeNat, qtyIs, sized, lockIs]
       rfl
     have fits : fee ≤ h.x.lockedMm := UInt64.le_iff_toNat_le.mpr (by
-      have : h.x.lockedMm.toNat * qty.toNat / held.toNat ≤ h.x.lockedMm.toNat :=
+      have : h.x.lockedMm.toNat * qty.toNat / size.toNat ≤ h.x.lockedMm.toNat :=
         Nat.div_le_of_le_mul (by
-          rw [Nat.mul_comm held.toNat]
+          rw [Nat.mul_comm size.toNat]
           exact Nat.mul_le_mul_left _ (by omega))
       rw [lockIs] at feeNat
       omega)

@@ -128,12 +128,14 @@ def NoTinyPieces : Prop := ∀ r : Call, r.Happened → let h := r.hit
   h.x'.side ≠ SIDE_FLAT → h.smallest ≤ h.qty ∧ h.smallest ≤ contracts h.x' h.m'
 
 /-- 6. The fee is the market's share of the value taken, but no larger part of the lock than the part of the position
-that
-    goes. Both are rounded down. You pay it out of the lock, the taker gets it as free money, and nobody else is paid.
+    that goes, where the position counts with its size rounded up to a whole contract (`contractsUp`). Both are rounded
+    down. You pay it out of the lock, the taker gets it as free money, and nobody else is paid. What is left of the
+    lock stays yours: a takeover of all whole contracts of a position of 10.9 that takes 10 takes at most 10 elevenths
+    of the lock as fee.
     WARNING: an empty or nearly empty lock pays no fee. Then nobody has a reason to come. -/
 def TheFee : Prop := ∀ r : Call, r.Happened → let h := r.hit
   let fee := min (h.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
-    (h.x.lockedMm.toNat * h.qty / h.held)
+    (h.x.lockedMm.toNat * h.qty / contractsUp h.x h.m)
   cash r.loser.after + fee = cash r.loser.before ∧
   cash r.taker.after = cash r.taker.before + fee
 

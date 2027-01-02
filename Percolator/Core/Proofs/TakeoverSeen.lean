@@ -138,12 +138,12 @@ theorem seen {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {gains
     {b : Between} (op : Opened h gains other o b) :
     Now h.x' o.x ∧ Now h.y' o.y ∧ Amounts h b ∧ ∃ s s' took added, Seen h s s' b.held b.qty took added b.fee ∧
       b.fee.toNat = min (h.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
-        (h.x.lockedMm.toNat * h.qty / h.held) := by
+        (h.x.lockedMm.toNat * h.qty / contractsUp h.x h.m) := by
   have tx : Tidy h.x := tidy sane done.records.1 _
   have ty : Tidy h.y := tidy sane done.records.2.1 _
   have ex : read h.before h.loser h.market = positionOf h.x := read_is _ _ _
   have ey : read h.before h.taker h.market = positionOf h.y := read_is _ _ _
-  obtain ⟨one, -, ⟨-, qle, qpos⟩, -, ⟨s', took, added, hand, moved, fee⟩, loser, taker⟩ := op.facts
+  obtain ⟨one, -, ⟨-, qle, qpos⟩, -, -, ⟨s', took, added, hand, moved, fee⟩, loser, taker⟩ := op.facts
   have same := op.steps.sameSide
   have ux := units_of tx
   have uy := units_of ty
@@ -205,8 +205,8 @@ theorem seen {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {gains
     rw [← isQty]
     exact UInt64.lt_iff_toNat_lt.mp qpos
   have feeIs : b.fee.toNat = min (h.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
-      (h.x.lockedMm.toNat * h.qty / h.held) := by
-    rw [am.qty, am.held]
+      (h.x.lockedMm.toNat * h.qty / contractsUp h.x h.m) := by
+    rw [am.qty, am.size]
     exact fee
   have hadd : h.qty * Audit.PARTS ≤ added.toNat := by
     rw [moved.added, isQty, show Percolator.PARTS.toNat = Audit.PARTS from rfl]

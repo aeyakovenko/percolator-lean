@@ -57,7 +57,7 @@ theorem held_zero {side factor held : UInt64} (h : (contractsDown side 0 factor)
 
 /-- **What an accepted piece does.** `s` is the side before and `s'` after; `mm` is the margin before. `x` is what is
     written for the position that is left. -/
-theorem piece_ok {t : Terms} {feeBps held asks lock mm smallest need qty fee : UInt64}
+theorem piece_ok {t : Terms} {feeBps held size asks lock mm smallest need qty fee : UInt64}
     {xQty xFactor yQty yFactor adds x y : UInt64} {s s' : Side}
     (written : Written xQty xFactor) (hHeld : (contractsDown s.factor xQty xFactor).eval = .ok held)
     (hContracts : held.toNat ≤ s.contracts.toNat) (few : held.toNat ≤ 10 ^ 13)
@@ -66,7 +66,7 @@ theorem piece_ok {t : Terms} {feeBps held asks lock mm smallest need qty fee : U
     (h1 : (smallestPiece t feeBps s).eval = .ok smallest)
     (h2 : (needed t feeBps s held (mm - lock) smallest).eval = .ok need)
     (h3 : (taken held asks need smallest).eval = .ok qty)
-    (h4 : (feeFor t feeBps held lock qty).eval = .ok fee)
+    (hSize : held.toNat ≤ size.toNat) (h4 : (feeFor t feeBps size lock qty).eval = .ok fee)
     (h5 : (move s xQty xFactor held qty yQty yFactor adds).eval = .ok (s', x, y)) :
     qty ≤ held ∧ fee.toNat ≤ lock.toNat ∧ ((qty = held ∧ x = 0) ∨ (x ≠ 0 ∧ s'.factor = s.factor ∧
       marginNat t.toTerms s' x s'.factor t.mmBps + fee.toNat < mm.toNat ∧
@@ -81,8 +81,10 @@ theorem piece_ok {t : Terms} {feeBps held asks lock mm smallest need qty fee : U
   obtain ⟨pos, u2⟩ := feeFor_ok h4
   -- the fee fits in the lock
   have feeFits : fee.toNat ≤ lock.toNat := by
-    have : lock.toNat * qty.toNat / held.toNat ≤ lock.toNat :=
-      Nat.div_le_of_le_mul (by rw [Nat.mul_comm held.toNat]; exact Nat.mul_le_mul_left _ le')
+    have : lock.toNat * qty.toNat / size.toNat ≤ lock.toNat :=
+      Nat.div_le_of_le_mul (by
+        rw [Nat.mul_comm size.toNat]
+        exact Nat.mul_le_mul_left _ (Nat.le_trans le' hSize))
     omega
   refine ⟨le, feeFits, ?_⟩
   by_cases whole : qty = held
@@ -472,7 +474,7 @@ theorem takeOver_helps {t : Terms} {feeBps asks gains : UInt64} {young : Bool} {
     simp only [pick_eq]
     by_cases c : x.long = 0 <;> simp [c]
   simp only [takeOver, side, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
-  obtain ⟨_, -, may, h1, _, isAllowed, _, same, held, h2, _, -, smallest, h3, need, h4, qty, h5, fee, h6,
+  obtain ⟨_, -, may, h1, _, isAllowed, _, same, held, h2, _, -, smallest, h3, need, h4, qty, h5, sizeUp, hz, fee, h6,
     ⟨m1, ⟨y1, ty⟩, x1, tx⟩,
     h7, _, -, _, -, _, -, _, -, p2, -, _, -, q2, -, _, -, _, -, h⟩ := h
   simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
@@ -496,8 +498,11 @@ theorem takeOver_helps {t : Terms} {feeBps asks gains : UInt64} {young : Bool} {
       rcases needed_ok h4 with rfl | ⟨_, -, -, -, b⟩ <;> omega) h7
   obtain rfl := Except.ok.inj (worth_.symm.trans h2)
   have inside : held'.toNat ≤ (sideAt m x).contracts.toNat := held_le fit' h2
+  have hSize : held'.toNat ≤ sizeUp.toNat := by
+    rw [Proofs.Settle.contractsDown_ok fit.written worth_, Proofs.Settle.contractsOf_ok fit.written hz]
+    exact Takeover.floor_le_ceil _ _
   obtain ⟨-, fits, piece⟩ := piece_ok (s := sideAt m x) fit.written worth_ inside (Nat.le_trans inside few_)
-    ⟨UInt64.lt_iff_toNat_lt.mp mark, limits.mark⟩ limits.bps.1 hx.mm short h3 h4 h5 h6 moved
+    ⟨UInt64.lt_iff_toNat_lt.mp mark, limits.mark⟩ limits.bps.1 hx.mm short h3 h4 h5 hSize h6 moved
   obtain ⟨u1, u2, u3, top⟩ := topUp_ok p2 x1
   rw [u1, u2, u3]
   rcases piece with ⟨-, gone⟩ | ⟨-, -, helps, full⟩

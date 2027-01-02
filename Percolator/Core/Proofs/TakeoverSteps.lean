@@ -25,7 +25,7 @@ structure Output where
 /-- The numbers on the way: contracts held, the smallest piece, what is needed, what is taken, the fee. `x`, `y` are the
     positions after the hand-over, before the locks are filled up; `tx`, `ty` what the hand-over does to the money. -/
 structure Between where
-  (held smallest need qty fee gets credit : UInt64) (x y : Position) (tx ty : Tally) (p1 p2 q1 q2 : Purse)
+  (held size smallest need qty fee gets credit : UInt64) (x y : Position) (tx ty : Tally) (p1 p2 q1 q2 : Purse)
 
 namespace Input
 variable (i : Input)
@@ -43,7 +43,8 @@ structure Steps (i : Input) (o : Output) (b : Between) : Prop where
   smallest : (smallestPiece i.t i.feeBps i.side).eval = .ok b.smallest
   need : (needed i.t i.feeBps i.side b.held (i.x.mm - i.x.lock) b.smallest).eval = .ok b.need
   qty : (taken b.held i.asks b.need b.smallest).eval = .ok b.qty
-  fee : (feeFor i.t i.feeBps b.held i.x.lock b.qty).eval = .ok b.fee
+  size : (Impl.Settle.contractsOf i.side (i.x.long + i.x.short) i.x.factor).eval = .ok b.size
+  fee : (feeFor i.t i.feeBps b.size i.x.lock b.qty).eval = .ok b.fee
   /-- The hand-over at the mark, free, after the fee has left the lock. -/
   fill : (fillTaker (i.x.long != 0) { i.t with feeBps := 0 } ⟨b.qty, 0⟩ 0 i.m i.y
     { i.x with lock := i.x.lock - b.fee }).eval = .ok (o.m, (b.y, b.ty), (b.x, b.tx))
@@ -74,13 +75,13 @@ theorem steps_iff {i : Input} {o : Output} :
   constructor
   · intro h
     simp only [Input.run, takeOver, factor_eq, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
-    obtain ⟨_, young, may, h1, _, isAllowed, _, same, held, h2, _, some, smallest, h3, need, h4, qty, h5, fee, h6,
+    obtain ⟨_, young, may, h1, _, isAllowed, _, same, held, h2, _, some, smallest, h3, need, h4, qty, h5, size, hz, fee, h6,
       ⟨m1, ⟨y1, ty⟩, x1, tx⟩, h7, still, hs, _, less, gets, h8, p1, h9, p2, h10, q1, h11, q2, h12, credit, h13, _, h14, h⟩ := h
     simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
     obtain ⟨rfl, ⟨ex, ep⟩, ey, eq⟩ := h
     subst isAllowed
-    refine ⟨⟨held, smallest, need, qty, fee, gets, credit, x1, y1, tx, ty, p1, p2, q1, q2⟩, young, h1, ?_,
-      ⟨h2, of_decide_eq_true some⟩, h3, h4, h5, h6, h7, ⟨still, hs, by simpa using less⟩, h8, ⟨h9, h10, Prod.ext ep.symm ex.symm⟩,
+    refine ⟨⟨held, size, smallest, need, qty, fee, gets, credit, x1, y1, tx, ty, p1, p2, q1, q2⟩, young, h1, ?_,
+      ⟨h2, of_decide_eq_true some⟩, h3, h4, h5, hz, h6, h7, ⟨still, hs, by simpa using less⟩, h8, ⟨h9, h10, Prod.ext ep.symm ex.symm⟩,
       ⟨h11, h12, Prod.ext eq.symm ey.symm⟩, ?_, ?_⟩
     · simpa using same
     · rw [← ey]
@@ -102,7 +103,7 @@ theorem steps_iff {i : Input} {o : Output} :
     rw [eq] at k
     simp only [Input.run, takeOver, factor_eq, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure]
     exact ⟨(), s.young, true, s.allowed, (), rfl, (), by simpa using s.sameSide, b.held, s.held.1, (),
-      decide_eq_true s.held.2, b.smallest, s.smallest, b.need, s.need, b.qty, s.qty, b.fee, s.fee, _, s.fill, still, hs, (), by simpa using less, b.gets,
+      decide_eq_true s.held.2, b.smallest, s.smallest, b.need, s.need, b.qty, s.qty, b.size, s.size, b.fee, s.fee, _, s.fill, still, hs, (), by simpa using less, b.gets,
       s.gets, b.p1, l1, b.p2, l2, b.q1, t1, b.q2, t2, b.credit, c, (), k, by rw [ex, ep, ey, eq]⟩
 
 end Percolator.Core.Proofs.TakeoverSteps

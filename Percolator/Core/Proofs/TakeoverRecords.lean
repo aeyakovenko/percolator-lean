@@ -71,6 +71,7 @@ structure Amounts (h : Hit) (b : Between) : Prop where
   smallest : h.smallest = b.smallest.toNat
   needed : h.needed = b.need.toNat
   qty : h.qty = b.qty.toNat
+  size : contractsUp h.x h.m = b.size.toNat
 
 /-- What the calculation finds as needed, for a shortfall `short` of a position with `held` contracts. -/
 theorem needed_words {h : Hit} {held short smallest need : UInt64}
@@ -104,6 +105,15 @@ theorem words_of {h : Hit} {held smallest need : UInt64}
   unfold Hit.needed Hit.enough
   rw [held_]
   exact n.symm
+
+theorem contracts_le_up (l : Rec.Leg) (m : Rec.Market) : contracts l m ≤ contractsUp l m :=
+  Takeover.floor_le_ceil _ _
+
+/-- The size that the fee's share divides by is the page's `contractsUp`. -/
+theorem size_words {h : Hit} {size : UInt64} (written : Settle.Written h.x.qty h.x.factor)
+    (hz : (Impl.Settle.contractsOf h.side h.x.qty h.x.factor).eval = .ok size) : contractsUp h.x h.m = size.toNat := by
+  rw [Settle.contractsOf_ok written hz]
+  rfl
 
 /-- The margin of what a piece leaves, as the page writes it. -/
 theorem rest_margin (h : Hit) (bps : UInt64) :
@@ -150,16 +160,17 @@ theorem amounts {h : Hit} {gains other : UInt64} {o : Output} {b : Between} (op 
   have held := s.held.1
   have need := s.need
   have smallest := s.smallest
-  rw [side] at held need smallest
-  unfold inputOf at held need
-  dsimp only at held need
-  rw [e] at held need
-  rw [units_of t, show (positionOf h.x).factor = h.x.factor from rfl] at held
+  have size := s.size
+  rw [side] at held need smallest size
+  unfold inputOf at held need size
+  dsimp only at held need size
+  rw [e] at held need size
+  rw [units_of t, show (positionOf h.x).factor = h.x.factor from rfl] at held size
   obtain ⟨a, b_, c⟩ := words_of t.written held smallest need
-  exact ⟨a, b_, c, by
-    unfold Hit.qty
-    rw [c]
-    exact op.facts.qty.1.symm⟩
+  refine ⟨a, b_, c, ?_, size_words t.written size⟩
+  unfold Hit.qty
+  rw [c]
+  exact op.facts.qty.1.symm
 
 /-- A record afterwards, from what is stored, also if nothing is left of it. -/
 structure Now (l : Rec.Leg) (y : Position) : Prop where

@@ -61,7 +61,7 @@ def qty : Nat := min h.asks.toNat h.needed
 
 /-- The fee of this takeover (`TheFee`). -/
 def fee : Nat := min (h.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
-  (h.x.lockedMm.toNat * h.qty / h.held)
+  (h.x.lockedMm.toNat * h.qty / contractsUp h.x h.m)
 /-- The position without the piece, written anew. -/
 def rest : Rec.Leg := { h.x with
   qty := (h.x.qty.toNat * (sideFactor h.x h.m).toNat / h.x.factor.toNat - h.qty * PARTS).toUInt64
