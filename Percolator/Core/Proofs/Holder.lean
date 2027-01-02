@@ -196,10 +196,10 @@ theorem sizes_of {c c' : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (sa
     unfold Proofs.PortfolioSane.holdersOf
     rcases two with s | s
     · rw [s] at one ⊢
-      rw [if_pos rfl]
+      rw [ite_eq_left rfl]
       exact Nat.ne_of_gt (Nat.le_trans one sum.1)
     · rw [s] at one ⊢
-      rw [if_neg (by decide)]
+      rw [ite_eq_right (by decide)]
       exact Nat.ne_of_gt (Nat.le_trans one sum.2.1)
   have falls := cut l.market leg.1 l.side two held
   refine Nat.mul_le_mul_left _ ?_

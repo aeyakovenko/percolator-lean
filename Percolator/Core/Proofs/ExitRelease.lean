@@ -309,11 +309,11 @@ theorem clear_cuts_nothing {r : Audit.ClearPosition.Call} {l : Rec.Leg}
   rcases two with rfl | rfl
   · simp only [Proofs.PortfolioSane.holdersOf, Proofs.PortfolioSane.factorOf, ↓reduceIte] at held ⊢
     rw [longs] at held
-    rw [long, if_neg held]
+    rw [long, ite_eq_right held]
     exact Nat.le_refl _
-  · simp only [Proofs.PortfolioSane.holdersOf, Proofs.PortfolioSane.factorOf, if_neg no] at held ⊢
+  · simp only [Proofs.PortfolioSane.holdersOf, Proofs.PortfolioSane.factorOf, ite_eq_right no] at held ⊢
     rw [shorts] at held
-    rw [short, if_neg held]
+    rw [short, ite_eq_right held]
     exact Nat.le_refl _
 
 /-- **A refresh or mode 0 works** for a portfolio whose markets can all be settled, and leaves it up to date. -/
