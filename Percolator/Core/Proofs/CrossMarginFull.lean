@@ -14,7 +14,7 @@ open Percolator.Core.Audit.Exit (Unsigned)
 /-- What the proof reads from a chain that the program can reach. -/
 private theorem ready_of_reached {dep : Deployment} {c : Chain} {dex : Pubkey}
     (reached : Reached Percolator.Core.program dep c) (there : DexOf c dep.progId dex)
-    (only : OnlyItSigns dep (dexAt c dex).vaultPda) (few : tokens c (dexAt c dex).vaultPda < most)
+    (only : VaultIsOurs dep c dex) (few : tokens c (dexAt c dex).vaultPda < most)
     (sizes : ∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) :
     Exit.Ready c dep.progId dex (dexAt c dex).vaultPda ∧ (c.acctOrEmpty dex).lamports ≠ 0 ∧
       Exit.Numbers c dep.progId dex := by

@@ -47,7 +47,8 @@ theorem cashed : ∃ calls c', calls ≤ 6 ∧ Exit.Unsigned dep.progId (chain a
     · exact ⟨.three, rfl⟩
   obtain ⟨calls, c', few, unsigned, each_⟩ := CrossMarginFull.everyGainBecomesCash dep (chain apart) dex
     [ann, bob, cleo] (fun _ => 0) apart_reached
-    (show (_ ∧ _ ∧ _) by decide +kernel) (vaultIs ▸ onlyItSigns.1)
+    (show (_ ∧ _ ∧ _) by decide +kernel) (Percolator.Core.Proofs.HistoryMoneyAll.vaultIsOurs_of_only Percolator.Core.Proofs.Never.opsStep apart_reached (show (_ ∧ _ ∧ _) by decide +kernel)
+      (vaultIs ▸ onlyItSigns.1))
     (by rw [vaultIs]; decide +kernel)
     (fun k => Nat.le_trans (size_le small_apart k) (by decide))
     (by decide +kernel)

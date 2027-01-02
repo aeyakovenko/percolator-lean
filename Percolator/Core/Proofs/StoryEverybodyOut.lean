@@ -47,7 +47,11 @@ theorem allThreeLeave : ∃ c', Exit.Leave program dex (chain cleoPaid) three c'
     tokens c' annTokens = tokens (chain cleoPaid) annTokens +
       (Exit.free (chain cleoPaid) bob + Exit.free (chain cleoPaid) ann) := by
   obtain ⟨c', leave, -, paid, -⟩ := EverybodyOut.everybodyCanLeave dep (chain cleoPaid) dex three
-    (reached (way_withMarket.trans way_cleoPaid)) (show _ ∧ _ ∧ _ by decide +kernel) (dex_names_vault ▸ onlyItSigns.1)
+    (reached (way_withMarket.trans way_cleoPaid)) (show _ ∧ _ ∧ _ by decide +kernel) (Percolator.Core.Proofs.HistoryMoneyAll.vaultIsOurs_of_only Percolator.Core.Proofs.Never.opsStep
+      (reached (way_withMarket.trans way_cleoPaid)) (show _ ∧ _ ∧ _ by decide +kernel) (by
+        change OnlyItSigns dep (vaultOf (chain cleoPaid) dex)
+        rw [dex_names_vault]
+        exact onlyItSigns.1))
     token_in_order (by decide +kernel) (by
       unfold Exit.NoOpenPosition
       decide +kernel) (by

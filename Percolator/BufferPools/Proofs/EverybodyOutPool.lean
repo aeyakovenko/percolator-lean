@@ -6,45 +6,9 @@ set_option autoImplicit false
 namespace Percolator.BufferPools.Proofs.EverybodyOutPool
 open LeanSVM LeanSVM.Verify Percolator Percolator.BufferPoolsModule Percolator.BufferPoolsModule.Rec
 open Percolator.BufferPools.Audit Percolator.BufferPools.Audit.ShareValue
-open Percolator.Core.Audit (marketAt tokens DexOf MarketOf dexAt)
+open Percolator.Core.Audit (marketAt tokens DexOf MarketOf dexAt VaultIsOurs)
 open Percolator.BufferPools.Proofs.EverybodyOut (Leaver Ready PotInOrder Fit IsCall owed sharesAt cashAt mktAt vaultOf)
 open Percolator.BufferPools.Proofs.History (Signs at_ look_pool of_pool Change Good)
-
-/-- On a chain that this program reached, every pool can sign with its own address. -/
-theorem pool_signs {dep : Deployment} {c : Chain} (reached : Reached dispatch dep c) :
-    ∀ k P, at_ dep.progId c k = .pool P → Signs dep.progId k P := by
-  have good := History.reached_good reached
-  obtain ⟨program, notSystem, c₀, _, fresh, path⟩ := reached
-  have none_ (k : Pubkey) : at_ dep.progId c₀ k = .none := History.look_foreign (fresh.unowned k)
-  have start : Good dep.progId c₀ := by
-    refine ⟨fun k there => absurd (none_ k) there, fun k R seen => ?_, fun k P seen => ?_⟩
-    · cases (none_ k).symm.trans seen
-    · cases (none_ k).symm.trans seen
-  refine (History.carry program notSystem (fun c => ∀ k P, at_ dep.progId c k = .pool P → Signs dep.progId k P)
-    (fun _ => True) ?_ ?_ path (fun _ _ => trivial) start ?_).2
-  · intro a b _ _ _ _ _ _ change old k P seen
-    cases change with
-    | @newPool p Q _ _ now _ _ rest signs =>
-      by_cases here : k = p
-      · subst here
-        cases now.symm.trans seen
-        exact signs
-      · exact old k P ((rest k here).look.symm.trans seen)
-    | @receipt p r Q total pool now _ new _ _ _ _ rest =>
-      by_cases here : k = p
-      · subst here
-        cases now.symm.trans seen
-        exact old k Q pool
-      by_cases isR : k = r
-      · subst isR
-        rcases new with none' | ⟨S, there, -⟩
-        · cases none'.symm.trans seen
-        · cases there.symm.trans seen
-      exact old k P ((rest k here isR).look.symm.trans seen)
-  · intro a b kept old k P seen
-    exact old k P ((kept k).look.symm.trans seen)
-  · intro k P seen
-    cases (none_ k).symm.trans seen
 
 /-- The leavers of the proofs: each asks for at least one unit. -/
 def leaver (b : Pubkey × Pubkey) : Leaver := ⟨b.1, b.2, 1⟩
@@ -71,7 +35,7 @@ theorem ready_of (kind : PoolKind) (poolsDep core : Deployment) (c : Chain) (poo
     (pooled : Pooled poolsDep core c pool) (paired : Paired core c pool) (isKind : (poolAt c pool).poolKind = kind.byte)
     (quote : (dexAt c (poolAt c pool).dex).quoteMint = (poolAt c pool).quoteMint)
     (plain : (c.acctOrEmpty (poolAt c pool).market).executable = false) (notToken : poolsDep.progId ≠ splTokenProgId)
-    (only : OnlyItSigns core (Percolator.Core.Audit.Never.vaultOf c (poolAt c pool).dex))
+    (ours : VaultIsOurs core c (poolAt c pool).dex)
     (order : Percolator.Core.Audit.Exit.TokenInOrder c (poolAt c pool).dex)
     (inOrder : InOrder c core.progId pool all) (may : ∀ b ∈ all, MayLeave kind c poolsDep.progId pool b.1)
     (free : kind = .crossMarginBuffer → (ShareValue.marketOf c pool).status = STATUS_RESOLVED ∨
@@ -86,7 +50,7 @@ theorem ready_of (kind : PoolKind) (poolsDep core : Deployment) (c : Chain) (poo
   have dexRecord := Percolator.Core.Proofs.Never.namedDexIsReal Percolator.Core.Proofs.Never.opsStep reachedCore
     (.inl marketOf_)
   have dexIs : DexOf c core.progId (poolAt c pool).dex := ⟨dexRecord.2.1, dexRecord.2.2.1, dexRecord.2.2.2⟩
-  have payable := Percolator.Core.Proofs.EverybodyOut.payable reachedCore dexIs only order
+  have payable := Percolator.Core.Proofs.EverybodyOut.payable reachedCore dexIs ours order
   have vaultIs : vaultOf c pool = (dexAt c (poolAt c pool).dex).vaultPda := rfl
   have vaultName : Percolator.Core.Audit.Never.vaultOf c (poolAt c pool).dex = vaultOf c pool := rfl
   have lives (k : Pubkey) (is : k = (poolAt c pool).dex ∧ DexOf c core.progId k ∨
@@ -117,8 +81,7 @@ theorem ready_of (kind : PoolKind) (poolsDep core : Deployment) (c : Chain) (poo
     obtain ⟨_, _, _, _, _, _, _, _, last, _⟩ := d
     exact Ne.symm last
   have pot : PotInOrder kind poolsDep.progId c pool := by
-    have signs : Signs poolsDep.progId pool (poolAt c pool) :=
-      pool_signs reachedPools pool _ (look_pool isPool.2)
+    obtain ⟨_, _, signs⟩ := History.recordedPoolIsDerived reachedPools isPool
     refine ⟨isPool, isKind, signs kind isKind, ?_, ?_, notToken, ?_, ?_, vaultLives, usableDelegate⟩
     · intro zero
       have off := (signs kind isKind).2

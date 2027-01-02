@@ -145,7 +145,9 @@ theorem broken_sane : Sane (chain broken) program dex ∧ VaultCovers (chain bro
     unfold DexOf
     decide +kernel)
   rw [broken_vault] at only
-  exact ⟨sane, (only onlyItSigns.1).2⟩
+  exact ⟨sane, (only (Percolator.Core.Proofs.HistoryMoneyAll.vaultIsOurs_of_only Percolator.Core.Proofs.Never.opsStep goes_broken.reached (show DexOf _ _ _ by
+    unfold DexOf
+    decide +kernel) (broken_vault ▸ onlyItSigns.1))).2⟩
 
 theorem at_data (b : Body) (k : Pubkey) : (b.at_ k).data = b.data := rfl
 

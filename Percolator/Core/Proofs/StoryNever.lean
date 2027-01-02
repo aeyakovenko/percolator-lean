@@ -25,12 +25,14 @@ theorem next_at (way : Way nothingYet w) (is : DexOf (chain w) program dex) (ste
 
 /-! ### 1 and 3: Ann takes 100 out. She signs, Cleo does not. -/
 
-theorem shown1 : ∃ e, Next dep dex (chain helped) e (chain annOut) ∧ OnlyItSigns dep (vaultOf (chain helped) dex) ∧
+theorem shown1 : ∃ e, Next dep dex (chain helped) e (chain annOut) ∧ VaultIsOurs dep (chain helped) dex ∧
     tokens (chain annOut) (vaultOf (chain helped) dex) < tokens (chain helped) (vaultOf (chain helped) dex) := by
   obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_helped) (by decide +kernel) (to_annOut sane_helped)
   have at_ : vaultOf (chain helped) dex = vault := by decide +kernel
   refine ⟨_, next, ?_, ?_⟩
-  · rw [at_]
+  · refine Percolator.Core.Proofs.HistoryMoneyAll.vaultIsOurs_of_only Percolator.Core.Proofs.Never.opsStep next.1 next.2.1 ?_
+    change OnlyItSigns dep (vaultOf (chain helped) dex)
+    rw [at_]
     exact onlyItSigns.1
   · rw [at_]
     decide +kernel
@@ -80,14 +82,16 @@ theorem shown7 : ∃ e, Next dep dex (chain moved) e (chain annFresh) ∧ Market
 /-! ### 4: two DEXes of one program. A deposit changes a record and the vault of one. -/
 
 theorem shown4 : ∃ e, Next dep dex (chain withCleo) e (chain annPaid) ∧ DexOf (chain withCleo) program otherDex ∧
-    dex ≠ otherDex ∧ OnlyItSigns dep (vaultOf (chain withCleo) otherDex) ∧ OfDex (chain withCleo) program dex ann ∧
+    dex ≠ otherDex ∧ VaultIsOurs dep (chain withCleo) otherDex ∧ OfDex (chain withCleo) program dex ann ∧
     ((chain annPaid).acctOrEmpty ann).data ≠ ((chain withCleo).acctOrEmpty ann).data ∧
     OfDex (chain withCleo) program otherDex otherDex := by
   obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_withCleo) (by decide +kernel) to_annPaid
   have at_ : vaultOf (chain withCleo) otherDex = otherVault := by decide +kernel
   refine ⟨_, next, by decide +kernel, by decide +kernel, ?_, .inr (.inr (by decide +kernel)), ?_,
     .inl ⟨rfl, by decide +kernel⟩⟩
-  · rw [at_]
+  · refine Percolator.Core.Proofs.HistoryMoneyAll.vaultIsOurs_of_only Percolator.Core.Proofs.Never.opsStep next.1 (by decide +kernel) ?_
+    change OnlyItSigns dep (vaultOf (chain withCleo) otherDex)
+    rw [at_]
     exact onlyItSigns.2
   · intro same
     have := congrArg (fun d => (Rec.Portfolio.readBytes d).capital) same
@@ -97,12 +101,14 @@ theorem shown4 : ∃ e, Next dep dex (chain withCleo) e (chain annPaid) ∧ DexO
 /-! ### 5: the same deposit brings tokens -/
 
 theorem shown5 : ∃ e, Next dep dex (chain withCleo) e (chain annPaid) ∧
-    OnlyItSigns dep (vaultOf (chain withCleo) dex) ∧
+    VaultIsOurs dep (chain withCleo) dex ∧
     tokens (chain withCleo) (vaultOf (chain withCleo) dex) < tokens (chain annPaid) (vaultOf (chain withCleo) dex) := by
   obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_withCleo) (by decide +kernel) to_annPaid
   have at_ : vaultOf (chain withCleo) dex = vault := by decide +kernel
   refine ⟨_, next, ?_, ?_⟩
-  · rw [at_]
+  · refine Percolator.Core.Proofs.HistoryMoneyAll.vaultIsOurs_of_only Percolator.Core.Proofs.Never.opsStep next.1 next.2.1 ?_
+    change OnlyItSigns dep (vaultOf (chain withCleo) dex)
+    rw [at_]
     exact onlyItSigns.1
   · rw [at_]
     decide +kernel

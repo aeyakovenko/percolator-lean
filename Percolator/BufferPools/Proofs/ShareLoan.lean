@@ -169,7 +169,7 @@ theorem status_or_silent {metas : List TxAccMeta} {sg : List Pubkey} {data : Byt
     (run : EntryStepWhere poolsDep (Deployed core.progId core.entrypoint) c (.ours metas sg data calls) c') :
     (marketAt c' (poolAt c k).market).status = (marketOf c k).status ∨
     (shares c' k ≤ shares c k ∧ ∀ call ∈ calls, ∀ writable, ¬ call.hasAccount k writable true) := by
-  have unsigned := outside_unsigned was.2.2.2.2.2.1 run.step
+  have unsigned := outside_unsigned (signsAlone was) run.step
   obtain ⟨op, d, ok, real, rfl, pid, rfl, rfl, rfl⟩ := attempt_of was.1.1 run
   rcases on_pool d ok (pid ▸ was.2.2.2.1) unsigned with
     ⟨e, done, same, rfl⟩ | ⟨e, done, same, rfl⟩ | ⟨fewer, silent⟩ | same
@@ -209,7 +209,7 @@ theorem resolvingLosesTheLoan : ResolvingLosesTheLoan := by
   intro poolsDep core k c c' e runs was kind step is before after
   obtain ⟨es, path⟩ := forUs step
   have rules := (stays was path).2.1
-  have only : poolsDep.isProgPda k := was.2.2.2.2.2.1.2.1
+  have only : poolsDep.isProgPda k := (signsAlone was).2.1
   have after : (marketAt c' (poolAt c k).market).status = STATUS_RESOLVED := by
     unfold marketOf at after
     rw [rules] at after

@@ -41,8 +41,9 @@ theorem vault_at : (dexAt (chain old) dex).vaultPda = vault ∧ (dexAt (chain ol
   decide +kernel
 
 theorem shown0 : Reached Percolator.Core.program dep (chain old) ∧ DexOf (chain old) program dex ∧
-    OnlyItSigns dep (dexAt (chain old) dex).vaultPda ∧ 0 < tokens (chain old) vault :=
-  ⟨reached_from way_old, by decide +kernel, vault_at.1 ▸ onlyItSigns.1, by decide +kernel⟩
+    VaultIsOurs dep (chain old) dex ∧ 0 < tokens (chain old) vault :=
+  ⟨reached_from way_old, by decide +kernel, Percolator.Core.Proofs.HistoryMoneyAll.vaultIsOurs_of_only Percolator.Core.Proofs.Never.opsStep
+    (reached_from way_old) (by decide +kernel) (vault_at.1 ▸ onlyItSigns.1), by decide +kernel⟩
 
 /-! ### 1a: Bob's loss is not booked, Ann is covered, and somebody refreshes her -/
 

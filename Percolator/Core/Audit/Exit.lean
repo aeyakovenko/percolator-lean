@@ -21,12 +21,12 @@ open Percolator.Core.Audit.Never (vaultOf)
 
 /-! ### The premises -/
 
-/-- `mkt` is a dead market of `dex`, on a chain that the program made. ASSUMED: nobody but the program can sign for the
-vault (so on the real chain), the vault holds fewer than 2^64 - 1 tokens, and no account is larger than Solana
+/-- `mkt` is a dead market of `dex`, on a chain that the program made. ASSUMED: nobody but Core signs for the vault
+(`VaultIsOurs`, which says what is assumed and what is proved), the vault holds fewer than 2^64 - 1 tokens, and no account is larger than Solana
 allows. -/
 def DeadMarket (dep : Deployment) (c : Chain) (dex mkt : Pubkey) : Prop :=
   Reached Percolator.Core.program dep c ∧ DexOf c dep.progId dex ∧
-  OnlyItSigns dep (dexAt c dex).vaultPda ∧ tokens c (dexAt c dex).vaultPda < most ∧
+  VaultIsOurs dep c dex ∧ tokens c (dexAt c dex).vaultPda < most ∧
   (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) ∧ MarketOf c dep.progId dex mkt ∧
   ((marketAt c mkt).status = STATUS_WINDDOWN ∨ ((marketAt c mkt).status = STATUS_ACTIVE ∧
     (marketAt c mkt).lastOracleSlot.toNat + (marketAt c mkt).maxStaleness.toNat < c.slot.toNat))
@@ -171,7 +171,7 @@ WARNING: a holder who is broke is closed by Op 12, in other markets too, and tha
 def MarketOpensAgain : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubkey) (holders : List Pubkey),
   Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  OnlyItSigns dep vault → tokens c vault < most →
+  VaultIsOurs dep c dex → tokens c vault < most →
   (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
   MarketOf c dep.progId dex mkt → NoContracts (marketAt c mkt) → Young c (marketAt c mkt) →
   PositionHolders c dep.progId dex mkt holders → (∀ p ∈ holders, OthersAreYoung c mkt p) →
@@ -235,7 +235,7 @@ Who has no free money needs no call, and nothing is asked of the account that th
 ASSUMED: only the program signs for the vault; `TokenInOrder`; `CanReceive`; and each account has room for the sum that
 it gets. (On Solana it always has: all tokens of a mint together are a 64 bit number.) -/
 def EverybodyCanLeave : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey) (leavers : Leavers),
-  Reached Percolator.Core.program dep c → DexOf c dep.progId dex → OnlyItSigns dep (vaultOf c dex) →
+  Reached Percolator.Core.program dep c → DexOf c dep.progId dex → VaultIsOurs dep c dex →
   TokenInOrder c dex → (leavers.map (·.1)).Nodup →
   (∀ l ∈ leavers, PortfolioOf c dep.progId dex l.1 ∧ NoOpenPosition c l.1) →
   (∀ l ∈ asking c leavers, CanReceive c dex l.1 l.2 ∧ tokens c l.2 + paidTo c (asking c leavers) l.2 < 2 ^ 64) →
@@ -258,7 +258,7 @@ whose token is wrapped SOL (`CanReceive`, `TokenInOrder`). A closed position wit
 ASSUMED: only the program signs for the vault; `TokenInOrder`; `CanReceive`; and there is room for the sums, in the
 receiving account for the tokens and in yours for the SOL. -/
 def AlwaysCanClose : Prop := ∀ (dep : Deployment) (c : Chain) (dex p to : Pubkey),
-  Reached Percolator.Core.program dep c → DexOf c dep.progId dex → OnlyItSigns dep (vaultOf c dex) →
+  Reached Percolator.Core.program dep c → DexOf c dep.progId dex → VaultIsOurs dep c dex →
   TokenInOrder c dex → PortfolioOf c dep.progId dex p → positions c p = [] → CanReceive c dex p to →
   let owner := (portfolioAt c p).owner
   tokens c to + free c p < 2 ^ 64 →
@@ -332,7 +332,7 @@ than Solana allows, and every holder can receive the money at `into` (as at `Eve
 holders, two of them with a position in both. -/
 def EverybodyLeavesTheDex : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey) (markets holders : List Pubkey)
     (into : Pubkey → Pubkey) (later : UInt64),
-  Reached Percolator.Core.program dep c → DexOf c dep.progId dex → OnlyItSigns dep (vaultOf c dex) →
+  Reached Percolator.Core.program dep c → DexOf c dep.progId dex → VaultIsOurs dep c dex →
   tokens c (vaultOf c dex) < most → TokenInOrder c dex →
   AllOver dep c dex markets → AllHolders c dep.progId dex markets holders →
   (∀ p ∈ holders, CanReceive c dex p (into p) ∧

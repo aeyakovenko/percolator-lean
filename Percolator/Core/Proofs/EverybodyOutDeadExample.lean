@@ -19,7 +19,9 @@ private def late : World := climbed 1200 1010 1080000
 
 private theorem dead : DeadMarket dep (chain late) dex market := by
   have v : (dexAt (chain late) dex).vaultPda = vault := by decide +kernel
-  refine ⟨(goes_moved.wait (c := late) (by decide) rfl).reached, by decide +kernel, v ▸ onlyItSigns.1, ?_,
+  refine ⟨(goes_moved.wait (c := late) (by decide) rfl).reached, by decide +kernel,
+    Percolator.Core.Proofs.HistoryMoneyAll.vaultIsOurs_of_only Percolator.Core.Proofs.Never.opsStep
+      (goes_moved.wait (c := late) (by decide) rfl).reached (by decide +kernel) (v ▸ onlyItSigns.1), ?_,
     fun k => Nat.le_trans (size_le (small_climbed _ _ _) k) (by decide), by decide +kernel,
     .inr (by decide +kernel)⟩
   rw [v]

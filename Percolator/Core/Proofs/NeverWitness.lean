@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.InitDex
+import Percolator.Core.Proofs.HistoryOps
 
 /-! The assumption of the page of what never happens can hold: a deployment where anybody may sign, and a history that
 creates a DEX there. -/
@@ -61,8 +62,7 @@ private theorem handOver (dep : Deployment) (pid : dep.progId = exampleProgram) 
         cases found
         exact absurd owned moved
 
-/-- `OnlyItSigns` is not empty: there is a DEX in a history for which it holds. -/
-theorem onlyItSigns_holds : ∃ (dep : Deployment) (dex : Pubkey) (c : Chain),
+private theorem only_holds : ∃ (dep : Deployment) (dex : Pubkey) (c : Chain),
       Reached Percolator.Core.program dep c ∧ DexOf c dep.progId dex ∧ OnlyItSigns dep (vaultOf c dex) := by
   obtain ⟨d, -, ok, vaultIs, chainIs, pidIs, signersAre, metasAre⟩ := exampleCall exampleVault exampleVault_is
     exampleVault_apart
@@ -137,5 +137,13 @@ theorem onlyItSigns_holds : ∃ (dep : Deployment) (dex : Pubkey) (c : Chain),
       rw [read, data, ← vaultIs]
     rw [at_]
     exact ⟨rfl, rfl, fun signs => signs rfl, by decide, by decide⟩
+
+/-- `VaultIsOurs` is not empty: there is a DEX in a history for which it holds. -/
+theorem vaultIsOurs_holds : ∃ (dep : Deployment) (dex : Pubkey) (c : Chain),
+      Reached Percolator.Core.program dep c ∧ DexOf c dep.progId dex ∧ VaultIsOurs dep c dex := by
+  obtain ⟨dep, dex, c, reached, is, only⟩ := only_holds
+  exact ⟨dep, dex, c, reached, is, HistoryMoneyAll.vaultIsOurs_of_only opsStep reached is only⟩
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Never.vaultIsOurs_holds"
 
 end Percolator.Core.Proofs.Never

@@ -26,7 +26,8 @@ theorem always {d : Deployment} {c : Chain} (reached : Reached Percolator.Core.p
         VaultCovers c d.progId dex (dexAt c dex).vaultPda :=
   ⟨(reached_sane opsStep reached).1, reached_statuses MarketEach.marketOpSteps reached,
     (reached_sane opsStep reached).2, fun dex => Proofs.Never.countsAreExact _ _ dex reached,
-    fun dex is signs => ((Proofs.Never.staysSane _ _ dex reached is).2 signs).2⟩
+    fun dex is signs => ((Proofs.Never.staysSane _ _ dex reached is).2
+      (HistoryMoneyAll.vaultIsOurs_of_only opsStep reached is signs)).2⟩
 
 end Percolator.Core.Proofs.Story
 

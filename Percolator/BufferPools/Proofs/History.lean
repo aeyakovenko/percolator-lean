@@ -61,7 +61,7 @@ theorem sharesOf_other {p q r : Pubkey} (own : NoneOrOf p (at_ pid c r)) (other 
 
 theorem Good.after (good : Good pid c) (change : Change pid signers c c') : Good pid c' := by
   cases change with
-  | @newPool p P _ free now empty live rest _ =>
+  | @newPool p P _ free now empty live rest _ _ =>
     have before {k : Pubkey} {r : Rec} (seen : at_ pid c' k = r) (other : k ≠ p) : at_ pid c k = r :=
       (rest k other).look.symm.trans seen
     refine ⟨fun k there => ?_, fun k R seen => ?_, fun q Q seen keys distinct => ?_⟩
@@ -328,7 +328,7 @@ theorem myReceiptStaysMine : MyReceiptStaysMine := by
       cases now.symm.trans none_
     have kept : Kept dep.progId a b k := by
       cases change with
-      | newPool _ free _ _ _ rest _ =>
+      | newPool _ free _ _ _ rest _ _ =>
         exact rest k fun is => there (is ▸ free)
       | receipt pool _ _ _ signed _ _ _ rest =>
         refine rest k (fun is => ?_) fun is => ?_
@@ -363,7 +363,7 @@ theorem poolRulesStay : PoolRulesStay := by
       exact UInt64.le_iff_toNat_le.mpr (many some_)
   · obtain ⟨total, now, many⟩ := so
     cases change with
-    | @newPool p P _ free _ _ _ rest _ =>
+    | @newPool p P _ free _ _ _ rest _ _ =>
       refine ⟨total, (rest k fun is => ?_).look.trans now, many⟩
       subst is
       cases free.symm.trans now
@@ -405,13 +405,51 @@ theorem pool_real {dep : Deployment} {k : Pubkey} (reached : Reached dispatch de
     (fun a b _ _ _ _ _ _ change so k P seen => ?_) (fun a b quiet so k P seen => so k P ((quiet k).look ▸ seen)) path
     (fun _ _ => trivial) good fun k P seen => ?_).2 k _ (look_pool isPool.2)
   · cases change with
-    | @newPool p _ real _ _ _ _ rest _ =>
+    | @newPool p _ real _ _ _ _ rest _ _ =>
       by_cases here : k = p
       · exact here ▸ real
       · exact so k P ((rest k here).look ▸ seen)
     | @receipt p r _ _ pool _ _ new _ _ _ _ rest =>
       by_cases here : k = p
       · exact here ▸ so p _ pool
+      by_cases isReceipt : k = r
+      · subst isReceipt
+        rcases new with none_ | ⟨_, there, -⟩
+        · cases none_.symm.trans seen
+        · cases there.symm.trans seen
+      · exact so k P ((rest k here isReceipt).look ▸ seen)
+  · cases (nothing k).symm.trans seen
+
+/-- A recorded pool is at the address that its kind, its market, its waiting times and its bump give. -/
+theorem recordedPoolIsDerived {dep : Deployment} {k : Pubkey} (reached : Reached dispatch dep c)
+    (isPool : IsPool c dep.progId k) :
+    ∃ kind : PoolKind, (poolAt c k).poolKind = kind.byte ∧ Signs dep.progId k (poolAt c k) := by
+  have good := reached_good reached
+  obtain ⟨program, notSystem, c₀, _, fresh, path⟩ := reached
+  have nothing (k : Pubkey) : at_ dep.progId c₀ k = .none := look_foreign (fresh.unowned k)
+  have start : Good dep.progId c₀ := by
+    refine ⟨fun k there => absurd (nothing k) there, fun k R seen => ?_, fun k P seen => ?_⟩
+    · cases (nothing k).symm.trans seen
+    · cases (nothing k).symm.trans seen
+  refine (carry program notSystem
+    (fun x => ∀ k P, at_ dep.progId x k = .pool P → ∃ kind : PoolKind, P.poolKind = kind.byte ∧ Signs dep.progId k P)
+    (fun _ => True) (fun a b _ _ _ _ _ _ change so k P seen => ?_)
+    (fun a b quiet so k P seen => so k P ((quiet k).look ▸ seen)) path (fun _ _ => trivial) start
+    fun k P seen => ?_).2 k _ (look_pool isPool.2)
+  · cases change with
+    | @newPool p Q _ _ now _ _ rest signs kinded =>
+      by_cases here : k = p
+      · subst here
+        cases now.symm.trans seen
+        obtain ⟨kind, is⟩ := kinded
+        exact ⟨kind, is, signs⟩
+      · exact so k P ((rest k here).look ▸ seen)
+    | @receipt p r _ _ pool now _ new _ _ _ _ rest =>
+      by_cases here : k = p
+      · subst here
+        cases now.symm.trans seen
+        obtain ⟨kind, is, signs⟩ := so k _ pool
+        exact ⟨kind, is, signs⟩
       by_cases isReceipt : k = r
       · subst isReceipt
         rcases new with none_ | ⟨_, there, -⟩

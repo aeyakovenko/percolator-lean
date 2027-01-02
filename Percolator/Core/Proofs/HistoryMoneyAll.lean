@@ -257,10 +257,24 @@ theorem vaults_cover (ops : OpsStep) {dep : Deployment} {c : Chain}
     (reached : Reached Percolator.Core.program dep c) : Money dep c :=
   money_reached ops opMoney_all reached
 
+/-- A DEX records the address that Core derived for its vault, so what `VaultIsOurs` assumes of that derivation holds
+of the vault. -/
+theorem vault_only (ops : OpsStep) {dep : Deployment} {c : Chain} {dex : Pubkey}
+    (reached : Reached Percolator.Core.program dep c) (is : DexOf c dep.progId dex) (ours : VaultIsOurs dep c dex) :
+    OnlyItSigns dep (dexAt c dex).vaultPda :=
+  onlyItSigns_of_derived ours ((vaults_cover ops reached).address dex is).isProgramAddress
+
+/-- And the other way round: `VaultIsOurs` asks nothing more than `OnlyItSigns` of the vault. -/
+theorem vaultIsOurs_of_only (ops : OpsStep) {dep : Deployment} {c : Chain} {dex : Pubkey}
+    (reached : Reached Percolator.Core.program dep c) (is : DexOf c dep.progId dex)
+    (only : OnlyItSigns dep (dexAt c dex).vaultPda) : VaultIsOurs dep c dex :=
+  .of_onlyItSigns only ((vaults_cover ops reached).address dex is).isProgramAddress
+
 /-- **Headline 0**, from the list of operations. -/
 theorem staysSane (ops : OpsStep) : Audit.Headline.StaysSane := by
   intro dep c dex reached is
-  refine ⟨(reached_sane ops reached).2 dex, fun only => ?_⟩
+  refine ⟨(reached_sane ops reached).2 dex, fun ours => ?_⟩
+  have only := vault_only ops reached is ours
   have safe := (vaults_cover ops reached).safe dex is only
   exact ⟨safe.1, safe.2.2⟩
 

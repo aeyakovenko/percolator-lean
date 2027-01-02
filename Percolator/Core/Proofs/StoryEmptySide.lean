@@ -102,7 +102,8 @@ theorem opensAgain : ∃ calls c', calls ≤ 2 ∧ Exit.Unsigned dep.progId (cha
       revert held
       cases who <;> decide +kernel
   obtain ⟨calls, c', few, unsigned, end_, money⟩ := DeadSideEnds.marketOpensAgain dep (chain emptied) dex market [ann]
-    goes_emptied.reached there (vaultIs ▸ onlyItSigns.1) (by rw [vaultIs]; decide +kernel)
+    goes_emptied.reached there (Percolator.Core.Proofs.HistoryMoneyAll.vaultIsOurs_of_only Percolator.Core.Proofs.Never.opsStep goes_emptied.reached there
+      (vaultIs ▸ onlyItSigns.1)) (by rw [vaultIs]; decide +kernel)
     (fun k => Nat.le_trans (size_le small k) (by decide)) is ⟨status, long, short⟩ young holders
     (fun p member => by
       obtain rfl := List.mem_singleton.mp member

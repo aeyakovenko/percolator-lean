@@ -157,6 +157,7 @@ inductive Change (pid : Pubkey) (signers : List Pubkey) (c c' : Chain) : Prop wh
   | newPool {p : Pubkey} {P : Pool} (real : p ≠ Pubkey.zero) (free : at_ pid c p = .none)
       (now : at_ pid c' p = .pool P) (empty : P.totalShares = 0) (live : (c'.acctOrEmpty p).lamports ≠ 0)
       (rest : ∀ k, k ≠ p → Kept pid c c' k) (signs : Signs pid p P)
+      (kinded : ∃ kind : PoolKind, P.poolKind = kind.byte)
   /-- The receipt `r` of the pool `p` is made, changed or closed, and the number of shares follows. -/
   | receipt {p r : Pubkey} {P : Pool} {total : UInt64} (pool : at_ pid c p = .pool P)
       (now : at_ pid c' p = .pool { P with totalShares := total })
@@ -243,7 +244,8 @@ theorem initPool_step {kind : PoolKind} (d : InitPoolCall kind) (ok : d.ok) (not
   have now := pool_now (k := d.pool.key) d ok is
   refine .newPool (p := d.pool.key) (initPool_real d ok)
     (look_foreign fun mine => notSystem (mine.symm.trans made.1.1)) now.1 (congrArg Pool.totalShares new) now.2
-    (fun k other => ?_) fun other isKind => ?_
+    (fun k other => ?_)
+    (fun other isKind => ?_) ⟨kind, (congrArg Pool.poolKind new).trans (by cases kind <;> rfl)⟩
   rotate_left
   · change (d.pool.after).poolKind = other.byte at isKind
     change DslPdaExt.IsProgramAddress (u32ToLeBytes other.tag ++ pubkeyToBytes (d.pool.after).market ++

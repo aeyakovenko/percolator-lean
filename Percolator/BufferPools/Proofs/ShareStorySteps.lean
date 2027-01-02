@@ -1,4 +1,5 @@
 import Percolator.BufferPools.Proofs.ShareStoryPaid
+import Percolator.BufferPools.Proofs.ShareBankruptcyBuffer
 
 /-!
 # One history of both programs: the deposits as steps, and two pools with shares
@@ -283,12 +284,15 @@ theorem pooled {w : World} (ours : PoolsWay cleoPaid w) (core : Reached Percolat
   obtain ⟨_, path⟩ := ours
   obtain ⟨body, owner, lamports, named, some_⟩ := has
   have at_ := holds (pool_in w kind)
-  refine ⟨⟨rfl, show crossMarginFunder ≠ systemProgId by decide, _, _, pools_starts, path⟩, core,
-    show crossMarginFunder ≠ program by decide, ?_, ?_, onlyItSigns kind, ?_⟩
-  · unfold IsRecord
+  have reached : Reached BufferPoolsModule.dispatch poolsDep (chain w) :=
+    ⟨rfl, show crossMarginFunder ≠ systemProgId by decide, _, _, pools_starts, path⟩
+  have record : IsRecord ((chain w).acctOrEmpty (poolKey kind)) poolsDep.progId Pool.size Pool.marker := by
+    unfold IsRecord
     change (chain w).acctOrEmpty (poolKey kind) = _ at at_
     rw [at_]
     exact ⟨lamports, owner, body.1, body.2⟩
+  refine ⟨reached, core, show crossMarginFunder ≠ program by decide, record, ?_,
+    ShareBankruptcyBuffer.poolIsOurs_of_only reached record (onlyItSigns kind), ?_⟩
   · change (Pool.readBytes ((chain w).acctOrEmpty (poolKey kind)).data).percolatorProg = program
     rw [show (chain w).acctOrEmpty (poolKey kind) = _ from at_]
     exact named

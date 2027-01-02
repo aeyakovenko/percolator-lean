@@ -81,10 +81,18 @@ theorem countsAreExact : Audit.Never.CountsAreExact := fun _ _ dex reached =>
 theorem rulesStay : Audit.Never.RulesNeverChange ∧ Audit.Never.ADexStays ∧ Audit.Never.NumbersAreNew :=
   ⟨rulesNeverChange opsStep, aDexStays opsStep, numbersAreNew opsStep⟩
 
+/-- In every history, the vault that a DEX records is the address that Core derives for it. -/
+theorem recordedVaultIsDerived {dep : Deployment} {c : Chain} {dex : Pubkey}
+    (reached : Reached Percolator.Core.program dep c) (is : Audit.DexOf c dep.progId dex) :
+    DslPdaExt.IsProgramAddress (Audit.InitDex.vaultSeeds dex) (Audit.dexAt c dex).vaultBump dep.progId
+      (Audit.dexAt c dex).vaultPda :=
+  ((HistoryMoneyAll.vaults_cover opsStep reached).address dex is).isProgramAddress
+
 /-- **Sentence 5 of the never page.** -/
 theorem recordsFollowTheVault : Audit.Never.RecordsFollowTheVault := by
-  intro dep dex c c' e next only
+  intro dep dex c c' e next ours
   obtain ⟨reached, is, one⟩ := next
+  have only := HistoryMoneyAll.vault_only opsStep reached is ours
   have money := HistoryMoneyAll.vaults_cover opsStep reached
   have does := (money_entry opsStep HistoryMoneyAll.opMoney_all reached money one).2
   obtain ⟨mine, once, gained, others, -⟩ := does.books dex is only (money.safe dex is only)

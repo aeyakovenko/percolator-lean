@@ -5,8 +5,7 @@ import Percolator.Core.Audit.ExactCounts
 /-! # What never happens
 
 Over the same histories as the headline page: whatever anybody does, other programs included. ASSUMED in 1, 4 and 5:
-a vault is an address that only the program signs for (`OnlyItSigns`). Core creates each vault as such an address,
-but which addresses are such is part of `dep`, which the reader chooses, so this is a condition on `dep`. -/
+nobody but Core signs for the vault (`VaultIsOurs`, which says what is assumed and what is proved). -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.Never
@@ -35,7 +34,7 @@ def signedAway (c c' : Chain) (pid dex : Pubkey) (sg : List Pubkey) (k : Pubkey)
 /-- **1. Tokens leave the vault only to those who sign for them**, and no more than their records give up. No other
     way out: a claim after a wind-down and a takeover's fee move money between records, not tokens. -/
 def VaultFallsOnlyForSigners : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c c' : Chain) (e : TxEntry),
-  Next dep dex c e c' → OnlyItSigns dep (vaultOf c dex) → tokens c' (vaultOf c dex) < tokens c (vaultOf c dex) →
+  Next dep dex c e c' → VaultIsOurs dep c dex → tokens c' (vaultOf c dex) < tokens c (vaultOf c dex) →
   ∃ metas sg data calls, e = .ours metas sg data calls ∧
     tokens c (vaultOf c dex) - tokens c' (vaultOf c dex) ≤
       ((metas.map (·.key)).eraseDups.map (signedAway c c' dep.progId dex sg)).sum
@@ -134,7 +133,7 @@ def OfDex (c : Chain) (pid dex k : Pubkey) : Prop := (k = dex ∧ DexOf c pid de
 /-- **4. One DEX cannot touch another.** A step that changes a record of one changes no record of the other, and takes
     nothing from the other's vault. (SOL can still arrive: rent may be sent anywhere, and so may tokens.) -/
 def DexesAreApart : Prop := ∀ (dep : Deployment) (a b k j : Pubkey) (c c' : Chain) (e : TxEntry),
-  Next dep a c e c' → DexOf c dep.progId b → a ≠ b → OnlyItSigns dep (vaultOf c b) →
+  Next dep a c e c' → DexOf c dep.progId b → a ≠ b → VaultIsOurs dep c b →
   (OfDex c dep.progId a k ∨ OfDex c' dep.progId a k) → (c'.acctOrEmpty k).data ≠ (c.acctOrEmpty k).data →
   OfDex c dep.progId b j →
   (c'.acctOrEmpty j).data = (c.acctOrEmpty j).data ∧ tokens c (vaultOf c b) ≤ tokens c' (vaultOf c b)
@@ -143,7 +142,7 @@ def DexesAreApart : Prop := ∀ (dep : Deployment) (a b k j : Pubkey) (c c' : Ch
     left.** `mine` are the records that the step is about; no other record gains. This is about the total: that each
     owner keeps their own capital is sentence 3 and `Headline.Untouched`. -/
 def RecordsFollowTheVault : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c c' : Chain) (e : TxEntry),
-  Next dep dex c e c' → OnlyItSigns dep (vaultOf c dex) → ∃ mine : List Pubkey, mine.Nodup ∧
+  Next dep dex c e c' → VaultIsOurs dep c dex → ∃ mine : List Pubkey, mine.Nodup ∧
   owedByAll c' dep.progId dex mine + tokens c (vaultOf c dex) ≤
     owedByAll c dep.progId dex mine + tokens c' (vaultOf c dex) ∧
   ∀ k, k ∉ mine → owedBy c' dep.progId dex k ≤ owedBy c dep.progId dex k

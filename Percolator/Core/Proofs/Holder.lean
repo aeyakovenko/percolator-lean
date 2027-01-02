@@ -467,7 +467,7 @@ theorem keepsCounts : KeepsCounts := fun r which h was => Proofs.Exact.portfolio
 /-- A state of a history has what the way out needs of a chain. -/
 theorem reachedReady (ops : Proofs.Never.OpsStep) {dep : Deployment} {c : Chain} {dex : Pubkey}
     (reached : Reached Percolator.Core.program dep c) (there : DexOf c dep.progId dex)
-    (only : OnlyItSigns dep (dexAt c dex).vaultPda) (few : tokens c (dexAt c dex).vaultPda < most)
+    (only : VaultIsOurs dep c dex) (few : tokens c (dexAt c dex).vaultPda < most)
     (sizes : ∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) :
     Ready c dep.progId dex (dexAt c dex).vaultPda := by
   obtain ⟨sane, usable⟩ := Proofs.HistoryMoneyAll.staysSane ops dep c dex reached there

@@ -1,3 +1,4 @@
+import LeanSVM.Verify.ProgramSigns
 import LeanSVM.Verify.TransactionStepWhere
 import Percolator.Core.Audit.Exit
 import Percolator.Core.Audit.Never
@@ -157,14 +158,26 @@ noncomputable def backing (p : Pool) (k : Pubkey) (c : Chain) : Nat :=
 def Paired (c : Chain) (k : Pubkey) : Prop := PairedWith core (poolAt c k) k c
 noncomputable def behind (c : Chain) (k : Pubkey) : Nat := backing core (poolAt c k) k c
 
+/-- What the address of the pool is made of: "insp" or "bufp", its market and its two waiting times. -/
+def poolSeeds (kind : BufferPoolsModule.PoolKind) (p : Pool) : List UInt8 :=
+  u32ToLeBytes kind.tag ++ pubkeyToBytes p.market ++ u64ToLeBytes p.cooldownSlots ++ u64ToLeBytes p.withdrawDelaySlots
+
+/-- ASSUMED: nobody but this program signs for the address that it derives for the pool at `k`, from the pool's seeds
+    (`poolSeeds`: its kind, its market and its two waiting times) and the bump that the pool records, and it is not the
+    incinerator's address. Solana derives such an address with SHA-256 and keeps it off the curve. So it has no private
+    key, and another program could get the same address only through a hash collision. PROVED: in every history a
+    recorded pool is at this address (`Proofs.History.recordedPoolIsDerived`). -/
+def PoolIsOurs (c : Chain) (k : Pubkey) : Prop := ∀ kind : BufferPoolsModule.PoolKind,
+  (poolAt c k).poolKind = kind.byte → DerivedIsTheProgramsOwn poolsDep (poolSeeds kind (poolAt c k)) (poolAt c k).bump
+
 /-- Two deployed programs, and in `c` a pool at `k` with shares, whose Core is the real one.
-    Only this program can sign for the pool's address: nobody has a private key for it, and no other program passes it
-    on as a signer. On Solana this is so for every address that a program derives. -/
+    ASSUMED: nobody but this program signs for the pool (`PoolIsOurs`, which says what is assumed and what is
+    proved). -/
 def Pooled (c : Chain) (k : Pubkey) : Prop :=
   Reached BufferPoolsModule.dispatch poolsDep c ∧ Reached Percolator.Core.program core c ∧
       poolsDep.progId ≠ core.progId ∧
   IsRecord (c.acctOrEmpty k) poolsDep.progId Pool.size Pool.marker ∧ (poolAt c k).percolatorProg = core.progId ∧
-  OnlyItSigns poolsDep k ∧ 0 < shares c k
+  PoolIsOurs poolsDep c k ∧ 0 < shares c k
 
 /-- One share has at least as much behind it in `c'` as in `c`. -/
 def NoLess (c c' : Chain) (k : Pubkey) : Prop :=
@@ -318,7 +331,7 @@ def EverybodyLeavesThePool : Prop := ∀ (kind : BufferPoolsModule.PoolKind) (po
   let dex := (poolAt c pool).dex
   (dexAt c dex).quoteMint = (poolAt c pool).quoteMint →
   (c.acctOrEmpty (poolAt c pool).market).executable = false → poolsDep.progId ≠ splTokenProgId →
-  OnlyItSigns core (Never.vaultOf c dex) → Exit.TokenInOrder c dex → InOrder c core.progId pool all →
+  VaultIsOurs core c dex → Exit.TokenInOrder c dex → InOrder c core.progId pool all →
   (∀ b ∈ all, MayLeave kind c poolsDep.progId pool b.1) →
   (kind = .crossMarginBuffer → (marketOf c pool).status = STATUS_RESOLVED ∨ (marketOf c pool).totalPosPnl = 0) →
   (kind = .bankruptcyBuffer → Positions.bankruptcyBufferAsks (marketOf c pool) = 0) →

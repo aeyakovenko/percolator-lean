@@ -491,11 +491,13 @@ theorem two_leave : ∃ c', Leave .crossMarginBuffer crossMarginFunder program c
     split
     · exact (show poolNow.data.size ≤ MAX_PERMITTED_DATA_LENGTH by decide +kernel)
     exact Nat.le_trans (size_le small_paid k) (by decide)
+  have record : IsRecord (after.acctOrEmpty crossMarginBufferKey) poolsDep.progId Pool.size Pool.marker := by
+    unfold IsRecord
+    decide +kernel
   have pooled : Pooled poolsDep dep after crossMarginBufferKey := by
-    refine ⟨bufferPools_history, core_history, show crossMarginFunder ≠ program by decide, ?_, ?_,
-      ShareStory.onlyItSigns .crossMarginBuffer, ?_⟩
-    · unfold IsRecord
-      decide +kernel
+    refine ⟨bufferPools_history, core_history, show crossMarginFunder ≠ program by decide, record, ?_,
+      ShareBankruptcyBuffer.poolIsOurs_of_only bufferPools_history record (ShareStory.onlyItSigns .crossMarginBuffer),
+      ?_⟩
     · decide +kernel
     · decide +kernel
   have paired : Paired dep after crossMarginBufferKey := by
@@ -537,15 +539,20 @@ theorem two_leave : ∃ c', Leave .crossMarginBuffer crossMarginFunder program c
     · decide +kernel
   have may : ∀ b ∈ both, MayLeave .crossMarginBuffer after crossMarginFunder crossMarginBufferKey b.1 :=
     List.forall_mem_cons.mpr ⟨first, List.forall_mem_cons.mpr ⟨other, fun _ no => absurd no List.not_mem_nil⟩⟩
-  have only : OnlyItSigns dep (Percolator.Core.Audit.Never.vaultOf after (poolAt after crossMarginBufferKey).dex) := by
-    have is : Percolator.Core.Audit.Never.vaultOf after (poolAt after crossMarginBufferKey).dex = vault :=
+  have ours : Percolator.Core.Audit.VaultIsOurs dep after (poolAt after crossMarginBufferKey).dex := by
+    have dexIs : Percolator.Core.Audit.DexOf after dep.progId (poolAt after crossMarginBufferKey).dex := by
+      unfold Percolator.Core.Audit.DexOf
+      decide +kernel
+    refine Percolator.Core.Proofs.HistoryMoneyAll.vaultIsOurs_of_only Percolator.Core.Proofs.Never.opsStep core_history
+      dexIs ?_
+    have is : (Percolator.Core.Audit.dexAt after (poolAt after crossMarginBufferKey).dex).vaultPda = vault :=
         by decide +kernel
     rw [is]
     exact Percolator.Core.Proofs.Story.onlyItSigns.1
   obtain ⟨c', leave, slot, out, -⟩ := EverybodyOutPool.everybodyLeavesThePool .crossMarginBuffer poolsDep dep after
       crossMarginBufferKey
     both pooled paired (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide) only order inOrder may (fun _ => .inr (by decide +kernel)) (fun no => nomatch no)
+    (by decide) ours order inOrder may (fun _ => .inr (by decide +kernel)) (fun no => nomatch no)
   exact ⟨c', leave, slot, fun b member => (out b member).1, by decide +kernel⟩
 
 end Percolator.BufferPools.Proofs.EverybodyOutExample

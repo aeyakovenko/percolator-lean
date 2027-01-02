@@ -30,7 +30,8 @@ private theorem sizes (k : Pubkey) : ((chain silent).acctOrEmpty k).data.size �
 
 private theorem dead (m : Pubkey) (member : m ∈ [market, second]) : DeadMarket dep (chain silent) dex m := by
   have v : (dexAt (chain silent) dex).vaultPda = vault := vault_is
-  refine ⟨reached_silent, by decide +kernel, v ▸ onlyItSigns.1, v ▸ by decide +kernel, sizes, ?_⟩
+  refine ⟨reached_silent, by decide +kernel,
+    Percolator.Core.Proofs.HistoryMoneyAll.vaultIsOurs_of_only Percolator.Core.Proofs.Never.opsStep reached_silent (by decide +kernel) (v ▸ onlyItSigns.1), v ▸ by decide +kernel, sizes, ?_⟩
   revert m
   decide +kernel
 
@@ -61,13 +62,17 @@ theorem twoMarkets : ∀ p ∈ [ann, cleo], (∃ l ∈ positions (chain silent) 
   decide +kernel
 
 theorem premisesMet : Reached Percolator.Core.program dep (chain silent) ∧ DexOf (chain silent) dep.progId dex ∧
-    OnlyItSigns dep (vaultOf (chain silent) dex) ∧ tokens (chain silent) (vaultOf (chain silent) dex) < most ∧
+    VaultIsOurs dep (chain silent) dex ∧ tokens (chain silent) (vaultOf (chain silent) dex) < most ∧
     TokenInOrder (chain silent) dex ∧ AllOver dep (chain silent) dex [market, second] ∧
     AllHolders (chain silent) dep.progId dex [market, second] [ann, bob, cleo] ∧
     (∀ p ∈ [ann, bob, cleo], CanReceive (chain silent) dex p (into p) ∧
       tokens (chain silent) (into p) + tokens (chain silent) (vaultOf (chain silent) dex) < 2 ^ 64) ∧
     ∀ m ∈ [market, second], NoGainCut (chain silent) m [ann, bob, cleo] := by
-  refine ⟨reached_silent, by decide +kernel, vault_is ▸ onlyItSigns.1, vault_is ▸ by decide +kernel, order,
+  refine ⟨reached_silent, by decide +kernel,
+    Percolator.Core.Proofs.HistoryMoneyAll.vaultIsOurs_of_only Percolator.Core.Proofs.Never.opsStep reached_silent (by decide +kernel) (by
+      change OnlyItSigns dep (vaultOf (chain silent) dex)
+      rw [vault_is]
+      exact onlyItSigns.1), vault_is ▸ by decide +kernel, order,
     ⟨by decide +kernel, fun m member => .inl (dead m member)⟩,
     ⟨by decide +kernel, by decide +kernel, fun p is _ => ?_, fun p member => ?_⟩,
     fun p member => ⟨receives p member, ?_⟩, ?_⟩

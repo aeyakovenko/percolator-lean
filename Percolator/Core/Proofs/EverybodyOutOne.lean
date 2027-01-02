@@ -33,9 +33,10 @@ structure Payable (c : Chain) (pid dex vault : Pubkey) : Prop where
   order : TokenInOrder c dex
 
 theorem payable {dep : Deployment} {c : Chain} {dex : Pubkey} (reached : Reached Percolator.Core.program dep c)
-    (is : DexOf c dep.progId dex) (only : OnlyItSigns dep (vaultOf c dex)) (order : TokenInOrder c dex) :
+    (is : DexOf c dep.progId dex) (ours : VaultIsOurs dep c dex) (order : TokenInOrder c dex) :
     Payable c dep.progId dex (vaultOf c dex) := by
   have money := HistoryMoneyAll.vaults_cover Never.opsStep reached
+  have only : OnlyItSigns dep (vaultOf c dex) := HistoryMoneyAll.vault_only Never.opsStep reached is ours
   obtain ⟨usable, lives, backed⟩ := money.safe dex is only
   exact ⟨is, rfl, (Never.staysSane dep c dex reached is).1, backed, usable, lives, money.address dex is, order⟩
 

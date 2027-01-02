@@ -321,7 +321,8 @@ theorem row_of_listed (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Apar
 /-- **Two DEXes have nothing to do with each other**, from the list of operations. -/
 theorem dexesAreApart (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, ApartOpStep op) :
     Audit.Never.DexesAreApart := by
-  intro dep a b k j c c' e ⟨reached, isA, one⟩ isB ne onlyIt isK changed isJ
+  intro dep a b k j c c' e ⟨reached, isA, one⟩ isB ne ours isK changed isJ
+  have onlyIt := HistoryMoneyAll.vault_only opsStep reached isB ours
   suffices still : ∀ r, OfDex c dep.progId b r ∨ OfDex c' dep.progId b r →
       (c'.acctOrEmpty r).data = (c.acctOrEmpty r).data ∧ (c'.acctOrEmpty r).owner = (c.acctOrEmpty r).owner from
     ⟨(still j (.inl isJ)).1, vault_stays reached one isB onlyIt still⟩
@@ -343,7 +344,8 @@ private theorem le_sum {f : Pubkey → Nat} {k : Pubkey} : ∀ {ks : List Pubkey
 /-- **A vault falls only by what signers took out**, from the list of operations. -/
 theorem vaultFallsOnlyForSigners (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, ApartOpStep op) :
     Audit.Never.VaultFallsOnlyForSigners := by
-  intro dep dex c c' e ⟨reached, is, one⟩ onlyIt falls
+  intro dep dex c c' e ⟨reached, is, one⟩ ours falls
+  have onlyIt := HistoryMoneyAll.vault_only opsStep reached is ours
   cases e with
   | ours metas sg data calls =>
     suffices paid : ∃ k ∈ metas.map (·.key), tokens c (vaultOf c dex) - tokens c' (vaultOf c dex) ≤

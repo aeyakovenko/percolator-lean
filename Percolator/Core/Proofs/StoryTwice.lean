@@ -61,7 +61,9 @@ theorem fresh_sane : Sane (chain annFresh) Story.program dex ∧
   obtain ⟨sane, only⟩ := Proofs.Never.staysSane dep _ dex (reached (way_withMarket.trans way_annFresh))
     (show DexOf _ _ _ by decide +kernel)
   rw [show (dexAt (chain annFresh) dex).vaultPda = vault by decide +kernel] at only
-  exact ⟨sane, (only onlyItSigns.1).2⟩
+  exact ⟨sane, (only (Percolator.Core.Proofs.HistoryMoneyAll.vaultIsOurs_of_only Percolator.Core.Proofs.Never.opsStep
+    (reached (way_withMarket.trans way_annFresh)) (show DexOf _ _ _ by decide +kernel)
+    (show (dexAt (chain annFresh) dex).vaultPda = vault by decide +kernel ▸ onlyItSigns.1))).2⟩
 
 /-- Nothing has to be removed after a step whose changed accounts all have lamports. -/
 theorem all_stay {w w' : World} {changed : List ChainAcct}

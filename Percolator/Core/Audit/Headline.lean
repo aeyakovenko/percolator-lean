@@ -3,7 +3,7 @@ import Percolator.Core.Audit.CreateMarket
 import Percolator.Core.Audit.Cranks
 import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Program
-import Percolator.OnlyItSigns
+import Percolator.Core.Audit.VaultIsOurs
 
 /-! # Read this first: what Core promises
 
@@ -181,12 +181,12 @@ def VaultIsThere (c : Chain) (dex : Pubkey) : Prop :=
     = 0 ∧
   v.splIsNative = 0
 
-/-- 0. In every history, whatever anybody does, every DEX is sane. Where no outsider can sign for its vault, the vault
-    also stays usable and holds what the DEX owes. -/
+/-- 0. In every history, whatever anybody does, every DEX is sane. Where nobody but Core signs for its vault
+    (`VaultIsOurs`, which says what is assumed and what is proved), the vault also stays usable and holds what the DEX owes. -/
 def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →
   DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  Sane c dep.progId dex ∧ (OnlyItSigns dep vault → VaultIsThere c dex ∧ VaultCovers c dep.progId dex vault)
+  Sane c dep.progId dex ∧ (VaultIsOurs dep c dex → VaultIsThere c dex ∧ VaultCovers c dep.progId dex vault)
 
 /-- 0b. One call at a time, on any chain: no operation spoils a sane DEX, not even with records of a DEX that is not
     sane. Op 13 needs more: it takes the market that the position names, and does not look which DEX that market is of.
@@ -471,7 +471,7 @@ def EveryGainBecomesCash : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pub
     (w : Pubkey → Rat),
   Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  OnlyItSigns dep vault → tokens c vault < most →
+  VaultIsOurs dep c dex → tokens c vault < most →
   (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
   traders.Nodup → (∀ p ∈ traders, PortfolioOf c dep.progId dex p) →
   (∀ p, PortfolioOf c dep.progId dex p → positions c p ≠ [] → p ∈ traders) →

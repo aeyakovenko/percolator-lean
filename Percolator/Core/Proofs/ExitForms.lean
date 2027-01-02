@@ -40,7 +40,7 @@ def OwnExit : Prop := ∀ (c : Chain) (pid dex mkt vault p : Pubkey),
 def OwnExitEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt p : Pubkey),
   Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  OnlyItSigns dep vault → tokens c vault < most →
+  VaultIsOurs dep c dex → tokens c vault < most →
   (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
   MarketOf c dep.progId dex mkt →
   ((marketAt c mkt).status = STATUS_WINDDOWN ∨ ((marketAt c mkt).status = STATUS_ACTIVE ∧

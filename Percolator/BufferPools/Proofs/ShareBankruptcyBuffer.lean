@@ -23,6 +23,17 @@ variable {poolsDep core : Deployment} {k : Pubkey} {a b c c' : Chain}
 /-- No pool is at the address of the System program: `InitPool` takes both, as different accounts. -/
 theorem real (was : Pooled poolsDep core c k) : k ≠ Pubkey.zero := History.pool_real was.1 was.2.2.2.1
 
+/-- Only the program signs for the pool: it is at a derived address, and of that one this is assumed. -/
+theorem signsAlone (was : Pooled poolsDep core c k) : OnlyItSigns poolsDep k := by
+  obtain ⟨kind, is, signs⟩ := History.recordedPoolIsDerived was.1 was.2.2.2.1
+  exact onlyItSigns_of_derived (was.2.2.2.2.2.1 kind is) (signs kind is)
+
+/-- Of a recorded pool for which only the program signs. -/
+theorem poolIsOurs_of_only (reached : Reached BufferPoolsModule.dispatch poolsDep c) (isPool : IsPool c poolsDep.progId k)
+    (alone : OnlyItSigns poolsDep k) : PoolIsOurs poolsDep c k := by
+  obtain ⟨_, _, signs⟩ := History.recordedPoolIsDerived reached isPool
+  exact fun kind is => .of_onlyItSigns alone (signs kind is)
+
 /-- A pool stays a pool, with its rules, and never loses its last share. -/
 theorem stays {es : List TxEntry} (was : Pooled poolsDep core c k) (path : HistoryPath (EntryStep poolsDep) c es c') :
     IsRecord (c'.acctOrEmpty k) poolsDep.progId Pool.size Pool.marker ∧
@@ -85,10 +96,13 @@ theorem pooled_then {es : List TxEntry} (was : Pooled poolsDep core c k)
     (path : HistoryPath (EntryStep poolsDep) c es c') (reached : Reached Percolator.Core.program core c') :
     Pooled poolsDep core c' k ∧ poolAt c' k = { poolAt c k with totalShares := (poolAt c' k).totalShares } := by
   obtain ⟨record, rules, some_⟩ := stays was path
-  obtain ⟨⟨entry, ne, c₀, history, fresh, before⟩, -, apart, -, names, only, -⟩ := was
-  refine ⟨⟨⟨entry, ne, c₀, _, fresh, path_append before path⟩, reached, apart, record, ?_, only, some_⟩, rules⟩
-  rw [rules]
-  exact names
+  obtain ⟨⟨entry, ne, c₀, history, fresh, before⟩, -, apart, -, names, ours, -⟩ := was
+  refine ⟨⟨⟨entry, ne, c₀, _, fresh, path_append before path⟩, reached, apart, record, ?_, ?_, some_⟩, rules⟩
+  · rw [rules]
+    exact names
+  · unfold PoolIsOurs
+    rw [rules]
+    exact ours
 
 /-- The pool signs no instruction from outside: only this program signs for it. -/
 theorem outside_unsigned {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray} {calls : List CpiCall}
@@ -118,7 +132,7 @@ theorem noMore {es : List TxEntry} (was : Pooled poolsDep core c k)
     | other p =>
       exact Nat.le_of_eq (shares_of_data (other_data reached.2.1 run k record.2.1).2.1)
     | ours metas sg data calls =>
-      have unsigned := outside_unsigned was.2.2.2.2.2.1 run
+      have unsigned := outside_unsigned (signsAlone was) run
       obtain ⟨op, d, ok, -, rfl, pid, rfl, rfl, rfl⟩ := attempt_of reached.1 (entryStepWhere_true.mpr run)
       rcases on_pool d ok (pid ▸ record) unsigned with ⟨x, done, same, rfl⟩ | ⟨x, done, same, rfl⟩ | ⟨fewer, -⟩ | same
       · obtain ⟨-, made, calls, asked⟩ := DepositPromises.asks x done
@@ -397,7 +411,7 @@ theorem moves {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray}
     (run : EntryStepWhere poolsDep (Deployed core.progId core.entrypoint) c (.ours metas sg data calls) c') :
     Keeps core c c' k ∨
     (shares c' k ≤ shares c k ∧ ∀ call ∈ calls, ∀ writable, ¬ call.hasAccount k writable true) := by
-  have unsigned := outside_unsigned was.2.2.2.2.2.1 run.step
+  have unsigned := outside_unsigned (signsAlone was) run.step
   have alive := stays was (.entry run.step (.nil _))
   obtain ⟨op, d, ok, real, rfl, pid, rfl, rfl, rfl⟩ := attempt_of was.1.1 run
   rcases on_pool d ok (pid ▸ was.2.2.2.1) unsigned with
@@ -420,7 +434,7 @@ theorem moves {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray}
 theorem either {e : TxEntry} {runs : List CoreRun} (was : Pooled poolsDep core c k)
     (step : Step poolsDep core c e runs c') :
     Keeps core c c' k ∨ (shares c' k ≤ shares c k ∧ ∀ r ∈ runs, k ∉ r.signers) := by
-  have only : poolsDep.isProgPda k := was.2.2.2.2.2.1.2.1
+  have only : poolsDep.isProgPda k := (signsAlone was).2.1
   cases step with
   | crossMarginBuffer run _ signed =>
     refine (moves was run).imp id fun ⟨fewer, silent⟩ => ⟨fewer, fun r m by_ => ?_⟩

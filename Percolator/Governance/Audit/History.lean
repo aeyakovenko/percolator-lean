@@ -4,7 +4,7 @@ import Percolator.Governance.Audit.Decide
 import Percolator.Governance.Audit.Lock
 import Percolator.Governance.Audit.Propose
 import Percolator.Governance.Audit.Vote
-import Percolator.OnlyItSigns
+import LeanSVM.Verify.ProgramSigns
 
 /-!
 # Over any history
