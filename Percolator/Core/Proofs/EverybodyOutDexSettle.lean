@@ -65,7 +65,7 @@ theorem refresh_call {c : Chain} {pid dex vault p : Pubkey} (h : Proofs.Exit.Hol
       rcases can l inside with down | resolved | active
       · exact .inl down
       · have open_ : l.side ≠ SIDE_FLAT := fun flat => Proofs.Exit.flat_not_broke r1 flat isBroke
-        exact absurd resolved (((h.ready.sane.2.1 p h.is).2.2.2 l inside).2.2.2.2.2.1 open_)
+        exact absurd resolved (((h.ready.sane.2.1 p h.is).2.2.2 l inside).2.2.2.2.2.2.1 open_)
       · exact .inr active
     exact ⟨_, r1, .inr rfl, ok, rfl, rfl, rfl, rfl, rfl,
       (writableAll _ _ (by decide) (by decide) (by decide)).2.2, .inr broke⟩

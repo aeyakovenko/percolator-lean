@@ -198,7 +198,7 @@ private theorem clear_all {pid dex vault p : Pubkey} {markets : List Pubkey} : �
         rcases (over mkt listed).2 with down | resolved
         · exact down
         · exact absurd (here.symm ▸ resolved)
-            (((h.ready.sane.2.1 p h.is).2.2.2 l has).2.2.2.2.2.1 isOpen)
+            (((h.ready.sane.2.1 p h.is).2.2.2 l has).2.2.2.2.2.2.1 isOpen)
       obtain ⟨c1, path, h1, way1, legs1, money1, old1, flat1, from1, market1⟩ :=
         clear_one h (over mkt listed).1 winding legs has here isOpen
       obtain ⟨n, c', few, path', ready', way', legs', sides, inside', money', market'⟩ :=
@@ -333,8 +333,8 @@ private theorem loss_uncut (m : Rec.Market) (owed : Nat) (l : Rec.Leg) :
   split
   · omega
   · dsimp only
-    generalize (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
-      (POS_SCALE.toNat * K_SCALE.toNat) = x
+    generalize (l.qty.toNat : Int) * moved l (index m l.side) /
+      (POS_SCALE.toNat * K_SCALE.toNat * Audit.PARTS) = x
     by_cases neg : x < 0
     · rw [Int.min_eq_left (by omega)]
     · rw [Int.toNat_of_nonpos (by omega), Int.toNat_of_nonpos (by omega)]
@@ -405,7 +405,7 @@ private theorem gainNow_le (c : Chain) (m q : Pubkey) : gainNow c m q ≤ gainKe
 private theorem kept_le {c : Chain} {pid dex m q : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex q)
     (market : MarketOf c pid dex m) {l : Rec.Leg} (held : l ∈ (positions c q).filter (·.market = m)) :
     l.posPnl.toNat ≤ (marketAt c m).totalPosPnl.toNat := by
-  have all := (sane.1 [q] (by simp) (fun p member => (List.mem_singleton.mp member) ▸ is) m market).2.2.1
+  have all := (sane.1 [q] (by simp) (fun p member => (List.mem_singleton.mp member) ▸ is) m market).2.2.2.2.1
   unfold heldIn at all
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at all
   exact Nat.le_trans (le_sum_of_mem (·.posPnl.toNat) held) all
