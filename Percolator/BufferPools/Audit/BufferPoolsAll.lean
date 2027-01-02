@@ -1,3 +1,4 @@
+import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Verify.TransactionStepFacts
 import Percolator.BufferPools.Audit.BufferPoolsClose
 import Percolator.BufferPools.Audit.BufferPoolsDeposit
@@ -33,8 +34,26 @@ def OnlyListed : Prop := ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pub
   AgaveTxBounds c ms sg ix → Ran BufferPoolsModule.dispatch c ms sg ix pid c' →
     0 < ix.size ∧ byteArrayRead ix 0 ∈ opcodes
 
+/-- The instruction `d` is the entry of a history that led from `c` to `c'`. -/
+def Ran {op : UInt8} {n : Nat} (d : Attempt BufferPoolsModule.dispatch op n) (dep : Deployment) (c : Chain) (entry : TxEntry)
+    (c' : Chain) : Prop :=
+  d.ok ∧ d.pid = dep.progId ∧ d.c = c ∧ d.committed = c' ∧ entry = .ours d.metas d.sg d.ix d.calls
+
+/-- Every call of the program in a history that succeeds is one of the operations on these pages, with all the accounts that it
+takes. So the sentences about them say everything that the program can do. No data, another first byte or too few
+accounts are refused. -/
+def EveryCallIsDescribed : Prop := ∀ (dep : Deployment) (c c' : Chain) (ms : List TxAccMeta) (signers : List Pubkey)
+  (data : ByteArray) (calls : List CpiCall), dep.entrypoint = BufferPoolsModule.dispatch →
+  EntryStep dep c (.ours ms signers data calls) c' →
+  let entry : TxEntry := .ours ms signers data calls
+  (∃ kind, ∃ d : InitPoolCall kind, Ran d dep c entry c') ∨ (∃ d : Deposit, Ran d dep c entry c') ∨
+  (∃ kind, ∃ d : Withdraw kind, Ran d dep c entry c') ∨ (∃ d : CloseReceipt, Ran d dep c entry c') ∨
+  (∃ d : Request, Ran d dep c entry c') ∨ (∃ d : Cancel, Ran d dep c entry c') ∨
+  (∃ d : Forfeit, Ran d dep c entry c')
+
 def BufferPoolsPromises : Prop :=
   InitPoolCall.Promises ∧ Deposit.Promises ∧ Withdraw.Promises ∧ CloseReceipt.Promises ∧ Request.Promises ∧
-  Cancel.Promises ∧ Forfeit.Promises ∧ OnlyListed ∧ HistoryPromises ∧ ShareValue.Promises
+  Cancel.Promises ∧ Forfeit.Promises ∧ OnlyListed ∧ EveryCallIsDescribed ∧ HistoryPromises ∧
+  ShareValue.Promises
 
 end Percolator.BufferPools.Audit

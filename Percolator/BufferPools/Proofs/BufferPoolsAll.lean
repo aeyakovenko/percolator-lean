@@ -16,7 +16,8 @@ namespace Percolator.BufferPools.Proofs
 theorem bufferPools_promises : Audit.BufferPoolsPromises :=
   ⟨InitPoolPromises.promises, DepositRealCore.deposit_promises, WithdrawRealCore.promises, ClosePromises.close_promises,
     ExitExamples.request_promises, CancelPromises.cancel_promises, ExitExamples.forfeit_promises,
-    Program.onlyListed, HistoryExample.history_promises,
+    Program.onlyListed, Program.described,
+    HistoryExample.history_promises,
     ShareCrossMarginBuffer.crossMarginBufferNeverFalls, ShareLoan.resolvingLosesTheLoan,
         ShareCrossMarginBuffer.resolvedNeverFalls,
     ShareBankruptcyBuffer.bankruptcyBufferFallsOnlyByLosses, ShareBankruptcyBuffer.bankruptcyBufferNeverFallsOtherwise,

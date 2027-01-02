@@ -1,10 +1,11 @@
 import LeanSVM.Verify.TransactionHandlerWorks
+import Percolator.Incentives.Audit.Calls
 import Percolator.Incentives.Audit.History
 
 /-!
 # Percolator.Incentives.Proofs.Unknown
 
-Only the fourteen opcodes of the table run anything.
+Only the fourteen opcodes of the table run anything, and each call is one of the instructions on the pages.
 -/
 set_option autoImplicit false
 
@@ -43,6 +44,54 @@ theorem unknownRefused : UnknownRefused := by
     rw [byte.symm.trans byte'] at small
     omega
 
+theorem described : EveryCallIsDescribed := by
+  intro dep c c' ms sg ix calls program step entry_
+  obtain ⟨progId, start, offCurve, progPda, user, pda⟩ := dep
+  dsimp only at program
+  subst program
+  obtain ⟨bounds, ran⟩ := step.ranCalling
+  have ran : RanCalling entry c ms sg ix progId c' calls := ran
+  rw [entry_rows] at ran
+  obtain ⟨long, handler, member, done⟩ := RanCalling.row bounds ran (by decide)
+  have go (op : UInt8) (n : Nat) (one : Ptr → SolanaM Unit) (bad : UInt64) (byte : byteArrayRead ix 0 = op)
+      (exact_ : RanCalling (CheckedDispatch.exactly n one bad) c ms sg ix progId c' calls) (small : n < 2 ^ 64) :
+      ∃ d : Attempt entry op n, Ran d ⟨progId, entry, offCurve, progPda, user, pda⟩ c entry_ c' := by
+    obtain ⟨count, -⟩ := RanCalling.exactly bounds exact_ small
+    obtain ⟨a, chain, pid, signers, data, metas, ok, committed, made⟩ :=
+      Attempt.ofStepAt step ⟨long, byte⟩ (Nat.le_of_eq count.symm)
+    exact ⟨a, ok, pid, chain, committed, by rw [metas, signers, data, made]⟩
+  simp only [rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
+  rcases member with ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩
+  · obtain ⟨d, is⟩ := go 0 _ _ _ h done (by decide)
+    exact .inl ⟨d, is⟩
+  · obtain ⟨d, is⟩ := go 1 _ _ _ h done (by decide)
+    exact .inr (.inl ⟨d, is⟩)
+  · obtain ⟨d, is⟩ := go 2 _ _ _ h done (by decide)
+    exact .inr (.inr (.inl ⟨d, is⟩))
+  · obtain ⟨d, is⟩ := go 3 _ _ _ h done (by decide)
+    exact .inr (.inr (.inr (.inl ⟨d, is⟩)))
+  · obtain ⟨d, is⟩ := go 4 _ _ _ h done (by decide)
+    exact .inr (.inr (.inr (.inr (.inl ⟨d, is⟩))))
+  · obtain ⟨d, is⟩ := go 5 _ _ _ h done (by decide)
+    exact .inr (.inr (.inr (.inr (.inr (.inl ⟨d, is⟩)))))
+  · obtain ⟨d, is⟩ := go 6 _ _ _ h done (by decide)
+    exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨d, is⟩))))))
+  · obtain ⟨d, is⟩ := go 7 _ _ _ h done (by decide)
+    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨d, is⟩)))))))
+  · obtain ⟨d, is⟩ := go 8 _ _ _ h done (by decide)
+    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨d, is⟩))))))))
+  · obtain ⟨d, is⟩ := go 9 _ _ _ h done (by decide)
+    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨d, is⟩)))))))))
+  · obtain ⟨d, is⟩ := go 10 _ _ _ h done (by decide)
+    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨d, is⟩))))))))))
+  · obtain ⟨d, is⟩ := go 11 _ _ _ h done (by decide)
+    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨d, is⟩)))))))))))
+  · obtain ⟨d, is⟩ := go 12 _ _ _ h done (by decide)
+    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨d, is⟩))))))))))))
+  · obtain ⟨d, is⟩ := go 13 _ _ _ h done (by decide)
+    exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨d, is⟩))))))))))))
+
 #print axioms unknownRefused
+#print axioms described
 
 end Percolator.Incentives
