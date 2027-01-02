@@ -156,7 +156,7 @@ theorem locks {i : Input} {o : Output} {b : Between} (fine : TakeoverMoney.Fine 
     omega
 
 /-- **4c for a takeover.** -/
-theorem lockStaysWithUnits {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sane h.before h.pid dex)
+theorem lockStaysWithSize {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sane h.before h.pid dex)
     (is : PortfolioOf h.before h.pid dex p) : Lock.Holds h.before h.after p := by
   intro l first l' second market same
   have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide

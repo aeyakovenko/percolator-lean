@@ -141,7 +141,7 @@ theorem Takes.inside {d : Attempt run op 0} (shows : Takes d) (ok : d.ok) (dex :
   obtain ⟨h, same, is⟩ := there sane
   obtain ⟨-, done, signed⟩ := is.over ok
   have pays := fun k => TakeoverDone.paysOnlyItsOwn (dex := dex) (k := k) done sane
-  have lock := fun p => TakeoverDone.lockStaysWithUnits (dex := dex) (p := p) done sane
+  have lock := fun p => TakeoverDone.lockStaysWithSize (dex := dex) (p := p) done sane
   have left := fun p => TakeoverDone.untouched_signed (dex := dex) (p := p) done signed sane
   exact {
     bankruptcyBuffer := fun k _ is => BankruptcyBuffer.takeover done is
