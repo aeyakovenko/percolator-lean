@@ -178,13 +178,15 @@ theorem ownKey : OwnKey ready ada.progId authority adapter := fun b _ is _ => ow
 /-- All of `Fed`. -/
 theorem fed : Fed ada core ready dex market adapter := by
   obtain ⟨isAdapter, prog, mkt, dex_, number, -⟩ := adapterReady
-  refine ⟨⟨adaReached, coreReached, show pid ≠ coreId by decide⟩, marketHere, isAdapter, ?_, ?_, ?_, ?_⟩
-  · exact ⟨prog, mkt, dex_, number.trans marketNumber.symm⟩
-  · rw [marketKey, adapterBump]
+  have key : IsProgramAddress (AdapterInit.seeds adapter) (adapterAt ready adapter).pdaBump ada.progId authority := by
+    rw [adapterBump]
     unfold IsProgramAddress
     decide +kernel
+  refine ⟨⟨adaReached, coreReached, show pid ≠ coreId by decide⟩, marketHere, isAdapter, ?_, ?_, ?_, ?_⟩
+  · exact ⟨prog, mkt, dex_, number.trans marketNumber.symm⟩
   · rw [marketKey]
-    refine ⟨?_, rfl, fun no => no rfl, by decide, by decide⟩
+    exact key
+  · refine DerivedIsTheProgramsOwn.of_onlyItSigns ⟨?_, rfl, fun no => no rfl, by decide, by decide⟩ key
     show ConcreteIsOffCurvePda authority
     unfold ConcreteIsOffCurvePda
     decide +kernel

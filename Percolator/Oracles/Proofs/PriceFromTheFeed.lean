@@ -25,6 +25,11 @@ open Percolator.Oracle Percolator.OracleAdapter
 def SamePrice (m m' : Percolator.Rec.Market) : Prop :=
   m'.markPrice = m.markPrice ∧ m'.lastOracleSlot = m.lastOracleSlot ∧ m'.kLong = m.kLong ∧ m'.kShort = m.kShort
 
+/-- Only the adapter program signs for the market's price key. -/
+private theorem signsAlone {ada core : Deployment} {c : Chain} {dex mkt a : Pubkey} (fed : Fed ada core c dex mkt a) :
+    OnlyItSigns ada (marketAt c mkt).oracleAuth :=
+  onlyItSigns_of_derived fed.alone fed.key
+
 private theorem entry_slot {dep : Deployment} {a b : Chain} {e : TxEntry} (run : EntryStep dep a e b) :
     b.slot = a.slot := by
   cases run with
@@ -228,8 +233,8 @@ theorem only_its_crank {ada core : Deployment} {c c' : Chain} {metas : List TxAc
   have unsigned : (marketAt c mkt).oracleAuth ∉ sg := by
     intro inside
     rcases signedOk _ inside with ⟨-, onCurve⟩ | ⟨pda, -⟩
-    · exact onCurve fed.alone.1
-    · exact fed.alone.2.2.1 pda
+    · exact onCurve (signsAlone fed).1
+    · exact (signsAlone fed).2.2.1 pda
   have allowed := (AdapterCrankPromises.whoCan.2 d).1 ok
   have itself : d.SignsAsItself := allowed.2.resolve_right fun h => by
     have inside : d.authority.key ∈ sg := h
@@ -350,12 +355,12 @@ theorem thePriceIsTheFeeds : ThePriceIsTheFeeds := by
   | core _ unsigned _ _ =>
     simp only [List.mem_singleton] at member
     subst member
-    exact absurd fed.alone.2.1 (unsigned _ signer)
+    exact absurd (signsAlone fed).2.1 (unsigned _ signer)
   | third _ _ => exact absurd member List.not_mem_nil
   | crossMarginBuffer run _ signed =>
     refine .inr ?_
     obtain ⟨d, ran, isA, isM, isCore, deployed⟩ :=
-      only_its_crank fed run (signed r member _ signer fed.alone.2.1)
+      only_its_crank fed run (signed r member _ signer (signsAlone fed).2.1)
     obtain ⟨u, c₀, after, decided, held, called, written⟩ := crank_runs_core d ran.1 deployed
     obtain ⟨mark, size⟩ := core_takes_price called
     have listed : (d.market.key, true, false) ∈ d.asked := by
@@ -399,7 +404,8 @@ theorem itStaysFed : ItStaysFed := by
     exact fed.names
   · rw [b, auth]
     exact fed.key
-  · rw [auth]
+  · unfold AdapterIsOurs
+    rw [b]
     exact fed.alone
   · rw [auth]
     exact own

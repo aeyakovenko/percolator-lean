@@ -1,3 +1,4 @@
+import LeanSVM.Verify.ProgramSigns
 import Percolator.BufferPools.Audit.ShareValue
 import Percolator.Oracles.Audit.AdapterHistory
 
@@ -20,6 +21,8 @@ What this does not say:
 * that the feed is right: the adapter trusts what its feed account holds, within the limits set at `Init`;
 * anything about funding.
 
+ASSUMED: nobody but the adapter program signs for the adapter's address (`AdapterIsOurs`, which says what is assumed).
+
 ASSUMED: no other adapter record has the same signing address (`OwnKey`; it would be a SHA-256 collision). It is asked
 of the records before the step, and for `ItStaysFed` also of those after it, because a step can set up an adapter.
 
@@ -38,8 +41,15 @@ open Percolator.BufferPools.Audit.ShareValue (Step)
 def OwnKey (c : Chain) (pid k a : Pubkey) : Prop :=
   ∀ b bump, IsAdapter c pid b → IsProgramAddress (AdapterInit.seeds b) bump pid k → b = a
 
+/-- ASSUMED: nobody but the adapter program signs for the address that it derives for the adapter at `a`, from the
+adapter's seeds (`AdapterInit.seeds a`) and the bump that the record holds, and it is not the incinerator's address.
+Solana derives such an address with SHA-256 and keeps it off the curve. So it has no private key, and another program
+could get the same address only through a hash collision. That the market's price key is this address is `Fed.key`. -/
+def AdapterIsOurs (ada : Deployment) (c : Chain) (a : Pubkey) : Prop :=
+  DerivedIsTheProgramsOwn ada (AdapterInit.seeds a) (adapterAt c a).pdaBump
+
 /-- The market `mkt` of the real Core gets its price from the adapter `a`: they name each other, and the market's price
-key is the address that only the adapter signs for. -/
+key is the address that the adapter derives for itself. -/
 structure Fed (ada core : Deployment) (c : Chain) (dex mkt a : Pubkey) : Prop where
   programs : Reached Percolator.Oracle.Adapter.dispatch ada c ∧ Reached Percolator.Core.program core c ∧
     ada.progId ≠ core.progId
@@ -48,7 +58,7 @@ structure Fed (ada core : Deployment) (c : Chain) (dex mkt a : Pubkey) : Prop wh
   names : (adapterAt c a).percProg = core.progId ∧ (adapterAt c a).market = mkt ∧ (adapterAt c a).dex = dex ∧
     (adapterAt c a).marketId = (marketAt c mkt).marketId
   key : IsProgramAddress (AdapterInit.seeds a) (adapterAt c a).pdaBump ada.progId (marketAt c mkt).oracleAuth
-  alone : OnlyItSigns ada (marketAt c mkt).oracleAuth
+  alone : AdapterIsOurs ada c a
   own : OwnKey c ada.progId (marketAt c mkt).oracleAuth a
 
 /-- In any step, the market's price (mark, its slot, and the two indexes that it moves) stays, or the adapter was
