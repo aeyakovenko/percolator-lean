@@ -64,30 +64,30 @@ failed transaction did, apart from the fee.
 | Operation | Promises, lines | Code, lines |
 |---|---|---|
 | 0 set up a DEX and its vault | [InitDex](Percolator/Core/Audit/InitDex.lean) 109 | [InitDex](Percolator/Core/Impl/InitDex.lean) 79 |
-| 2 create a market | [CreateMarket](Percolator/Core/Audit/CreateMarket.lean) 146 | [CreateMarket](Percolator/Core/Impl/CreateMarket.lean) 113 |
-| 4 give a market its price | [Cranks](Percolator/Core/Audit/Cranks.lean) 196 | [NewPrice](Percolator/Core/Impl/NewPrice.lean) 121 |
-| 5 open a portfolio | [Cranks](Percolator/Core/Audit/Cranks.lean) 196 | [NewPortfolio](Percolator/Core/Impl/NewPortfolio.lean) 51 |
-| 6, 8, 24 pay in: collateral, cross-margin buffer, bankruptcy buffer | [PayIn](Percolator/Core/Audit/PayIn.lean) 127 | [Deposit](Percolator/Core/Impl/Deposit.lean) 89 |
-| 7 withdraw collateral | [WithdrawCollateral](Percolator/Core/Audit/WithdrawCollateral.lean) 142 | [WithdrawCollateral](Percolator/Core/Impl/WithdrawCollateral.lean) 77 |
-| 9, 25, 21 take out cross-margin buffer, bankruptcy buffer or reward | [PotPayout](Percolator/Core/Audit/PotPayout.lean) 163 | [PotPayout](Percolator/Core/Impl/PotPayout.lean) 147, [ClaimReward](Percolator/Core/Impl/ClaimReward.lean) 44 |
-| 10, 12 refresh a portfolio, close broke positions | [Portfolio](Percolator/Core/Audit/Portfolio.lean) 323 | [PortfolioWalk](Percolator/Core/Impl/PortfolioWalk.lean) 211 |
-| 11, 23 trade: two signers, or a matcher | [TradeOp11](Percolator/Core/Audit/TradeOp11.lean) 110, [TradeOp23](Percolator/Core/Audit/TradeOp23.lean) 200 | [Trade](Percolator/Core/Impl/Trade.lean) 139, [TradeWithMatcher](Percolator/Core/Impl/TradeWithMatcher.lean) 218 |
-| 15 take a position over | [Takeover](Percolator/Core/Audit/Takeover.lean) 220 | [TakeoverProgram](Percolator/Core/Impl/TakeoverProgram.lean) 195 |
-| 13 clear a dead position | [ClearPosition](Percolator/Core/Audit/ClearPosition.lean) 96 | [ClearPosition](Percolator/Core/Impl/ClearPosition.lean) 119 |
-| 14 start a market's wind-down | [Cranks](Percolator/Core/Audit/Cranks.lean) 196 | [StartWindDown](Percolator/Core/Impl/StartWindDown.lean) 37 |
+| 2 create a market | [CreateMarket](Percolator/Core/Audit/CreateMarket.lean) 182 | [CreateMarket](Percolator/Core/Impl/CreateMarket.lean) 118 |
+| 4 give a market its price | [Cranks](Percolator/Core/Audit/Cranks.lean) 192 | [NewPrice](Percolator/Core/Impl/NewPrice.lean) 126 |
+| 5 open a portfolio | [Cranks](Percolator/Core/Audit/Cranks.lean) 192 | [NewPortfolio](Percolator/Core/Impl/NewPortfolio.lean) 51 |
+| 6, 8, 24 pay in: collateral, cross-margin buffer, bankruptcy buffer | [PayIn](Percolator/Core/Audit/PayIn.lean) 141 | [Deposit](Percolator/Core/Impl/Deposit.lean) 111 |
+| 7 withdraw collateral | [WithdrawCollateral](Percolator/Core/Audit/WithdrawCollateral.lean) 143 | [WithdrawCollateral](Percolator/Core/Impl/WithdrawCollateral.lean) 77 |
+| 9, 25, 21 take out cross-margin buffer, bankruptcy buffer or reward | [PotPayout](Percolator/Core/Audit/PotPayout.lean) 173 | [PotPayout](Percolator/Core/Impl/PotPayout.lean) 158, [ClaimReward](Percolator/Core/Impl/ClaimReward.lean) 44 |
+| 10, 12 refresh a portfolio, close broke positions | [Portfolio](Percolator/Core/Audit/Portfolio.lean) 334 | [PortfolioWalk](Percolator/Core/Impl/PortfolioWalk.lean) 217 |
+| 11, 23 trade: two signers, or a matcher | [TradeOp11](Percolator/Core/Audit/TradeOp11.lean) 110, [TradeOp23](Percolator/Core/Audit/TradeOp23.lean) 202 | [Trade](Percolator/Core/Impl/Trade.lean) 141, [TradeWithMatcher](Percolator/Core/Impl/TradeWithMatcher.lean) 220 |
+| 15 take a position over | [Takeover](Percolator/Core/Audit/Takeover.lean) 233 | [TakeoverProgram](Percolator/Core/Impl/TakeoverProgram.lean) 198 |
+| 13 clear a dead position | [ClearPosition](Percolator/Core/Audit/ClearPosition.lean) 100 | [ClearPosition](Percolator/Core/Impl/ClearPosition.lean) 124 |
+| 14 start a market's wind-down | [Cranks](Percolator/Core/Audit/Cranks.lean) 192 | [StartWindDown](Percolator/Core/Impl/StartWindDown.lean) 37 |
 | 16, 17 resolve a market, claim from it | [Resolve](Percolator/Core/Audit/Resolve.lean) 118 | [Resolve](Percolator/Core/Impl/Resolve.lean) 54, [Claim](Percolator/Core/Impl/Claim.lean) 70 |
 | 19 close a portfolio | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 68 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 70 |
 | 22 name a matcher | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 68 | [SetMatcher](Percolator/Core/Impl/SetMatcher.lean) 31 |
 | 26 close a market | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 68 | [CloseMarket](Percolator/Core/Impl/CloseMarket.lean) 42 |
 | 27 close a portfolio that a bankruptcy emptied | [CloseThin](Percolator/Core/Audit/CloseThin.lean) 95 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 70 |
 
-The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 356, [Headline](Percolator/Core/Audit/Headline.lean) 524, [Never](Percolator/Core/Audit/Never.lean) 190.
+The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 355, [Headline](Percolator/Core/Audit/Headline.lean) 655, [Never](Percolator/Core/Audit/Never.lean) 221.
 
-Shared code: [Places](Percolator/Core/Compiled/Places.lean) 64, [Portfolio](Percolator/Core/Compiled/Portfolio.lean) 31, [Takeover](Percolator/Core/Compiled/Takeover.lean) 100, [Trade](Percolator/Core/Compiled/Trade.lean) 281, [Funding](Percolator/Core/Impl/Funding.lean) 51, [HandOn](Percolator/Core/Impl/HandOn.lean) 40, [Keys](Percolator/Core/Impl/Keys.lean) 33, [Portfolio](Percolator/Core/Impl/Portfolio.lean) 132, [Position](Percolator/Core/Impl/Position.lean) 80, [Settle](Percolator/Core/Impl/Settle.lean) 149, [Takeover](Percolator/Core/Impl/Takeover.lean) 113, [TradeBook](Percolator/Core/Impl/TradeBook.lean) 40, [TradeFill](Percolator/Core/Impl/TradeFill.lean) 174, [TradeMoney](Percolator/Core/Impl/TradeMoney.lean) 56, [TradeRecords](Percolator/Core/Impl/TradeRecords.lean) 280, [TradeSides](Percolator/Core/Impl/TradeSides.lean) 25, [TradeStep](Percolator/Core/Impl/TradeStep.lean) 34, [Program](Percolator/Core/Program.lean) 124, [Layout](Percolator/Layout.lean) 117, [MatcherRequest](Percolator/MatcherRequest.lean) 252, [Records](Percolator/Records.lean) 113.
+Shared code: [Places](Percolator/Core/Compiled/Places.lean) 64, [Portfolio](Percolator/Core/Compiled/Portfolio.lean) 31, [Takeover](Percolator/Core/Compiled/Takeover.lean) 100, [Trade](Percolator/Core/Compiled/Trade.lean) 317, [Funding](Percolator/Core/Impl/Funding.lean) 51, [HandOn](Percolator/Core/Impl/HandOn.lean) 40, [Keys](Percolator/Core/Impl/Keys.lean) 33, [NewMoney](Percolator/Core/Impl/NewMoney.lean) 40, [Portfolio](Percolator/Core/Impl/Portfolio.lean) 141, [Position](Percolator/Core/Impl/Position.lean) 80, [Settle](Percolator/Core/Impl/Settle.lean) 168, [Takeover](Percolator/Core/Impl/Takeover.lean) 118, [TradeBook](Percolator/Core/Impl/TradeBook.lean) 40, [TradeFill](Percolator/Core/Impl/TradeFill.lean) 195, [TradeMoney](Percolator/Core/Impl/TradeMoney.lean) 56, [TradeRecords](Percolator/Core/Impl/TradeRecords.lean) 290, [TradeSides](Percolator/Core/Impl/TradeSides.lean) 30, [TradeStep](Percolator/Core/Impl/TradeStep.lean) 34, [Program](Percolator/Core/Program.lean) 124, [Layout](Percolator/Layout.lean) 118, [MatcherRequest](Percolator/MatcherRequest.lean) 252, [Records](Percolator/Records.lean) 122.
 
-Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 109, [ExactCounts](Percolator/Core/Audit/ExactCounts.lean) 31, [Funding](Percolator/Core/Audit/Funding.lean) 69, [Payment](Percolator/Core/Audit/Payment.lean) 48, [Plain](Percolator/Core/Audit/Plain.lean) 35, [Positions](Percolator/Core/Audit/Positions.lean) 180, [TakeoverWords](Percolator/Core/Audit/TakeoverWords.lean) 67, [Trade](Percolator/Core/Audit/Trade.lean) 254, [TradeWords](Percolator/Core/Audit/TradeWords.lean) 190.
+Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 120, [ExactCounts](Percolator/Core/Audit/ExactCounts.lean) 32, [Funding](Percolator/Core/Audit/Funding.lean) 83, [Payment](Percolator/Core/Audit/Payment.lean) 48, [Plain](Percolator/Core/Audit/Plain.lean) 35, [Positions](Percolator/Core/Audit/Positions.lean) 218, [TakeoverWords](Percolator/Core/Audit/TakeoverWords.lean) 82, [Trade](Percolator/Core/Audit/Trade.lean) 253, [TradeWords](Percolator/Core/Audit/TradeWords.lean) 194.
 
-**In all: promises 4,166 lines, code 4,196 lines, each file counted once.**
+**In all: promises 4,496 lines, code 4,412 lines, each file counted once.**
 <!-- end guide -->
 
 ## 4. What is assumed about Solana
