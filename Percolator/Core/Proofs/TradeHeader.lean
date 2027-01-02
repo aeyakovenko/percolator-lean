@@ -13,12 +13,13 @@ namespace Percolator.Core.Proofs.TradeHeader
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.TradeText
-open Percolator.Core.Impl.TradeFill (Position Purse Tally worth)
+open Percolator.Core.Impl.TradeFill (Position Purse Tally)
+open Percolator.Core.Impl.Settle (contractsDown)
 open Percolator.Core.Proofs.TradeBatch (Offer Result takers lps whole batch_iff run_ok)
 open Percolator.Core.Proofs.TradePurse (addAll topAll)
-open Percolator.Core.Proofs.TradeEffects (heldOf more_needs_all)
+open Percolator.Core.Proofs.TradeEffects (heldOf heldOf_zero)
 open Percolator.Core.Proofs.TradeDone (Header YoungFor read bookOf termsOf offerOf)
-open Percolator.Core.Proofs.TradeDone (position_before sound_of heldOf_nothing)
+open Percolator.Core.Proofs.TradeDone (position_before sound_of)
 
 /-! ### Who adds contracts needs young prices -/
 
@@ -59,11 +60,11 @@ theorem young_for_one {yT yL : Bool} {cT cL : UInt64} {p q : Purse} {l : List Of
   obtain ⟨-, -, ⟨p1, p2, h1, h2, rfl, c1⟩, q1, q2, k1, k2, rfl, c2⟩ := batch_iff.mp ok
   constructor
   · intro need
-    refine (more_needs_all c1 (.inl ?_)).1
+    refine ((TradePurse.check_iff.mp c1).2 (.inl ?_)).1
     rw [topAll_sum, settled_sum h2]
     exact needs_kept h1 (.inr ⟨_, List.mem_map_of_mem hr, need⟩)
   · intro need
-    refine (more_needs_all c2 (.inl ?_)).1
+    refine ((TradePurse.check_iff.mp c2).2 (.inl ?_)).1
     rw [topAll_sum, settled_sum k2]
     exact needs_kept k1 (.inr ⟨_, List.mem_map_of_mem hr, need⟩)
 
@@ -74,9 +75,9 @@ structure Checks (f : Fill) (m : Rec.Market) (x y : Position) : Prop where
   sizes : f.qty < 2 ^ 64 ∧ f.price ≤ MAX_PRICE.toNat
   market : m.markPrice ≠ 0 ∧ (m.status = STATUS_ACTIVE ∨ m.status = STATUS_WINDDOWN)
   buyer : f.buyerOnlyReduces = true →
-    ∃ held, (worth (bookOf m).short x.short).eval = .ok held ∧ f.qty ≤ held.toNat
+    ∃ held, (contractsDown (bookOf m).short.factor x.short x.factor).eval = .ok held ∧ f.qty ≤ held.toNat
   seller : f.sellerOnlyReduces = true →
-    ∃ held, (worth (bookOf m).long y.long).eval = .ok held ∧ f.qty ≤ held.toNat
+    ∃ held, (contractsDown (bookOf m).long.factor y.long y.factor).eval = .ok held ∧ f.qty ≤ held.toNat
 
 variable {d : Deal} {f : Fill}
 
@@ -113,12 +114,11 @@ theorem header_ok (sane : Sane d.before d.pid d.dex)
     · rw [ite_eq_right (by rw [h1]; simpa using two.symm)] at ok
       rw [h1, h2]
       exact ⟨_, _, _, _, _, ok, Or.symm⟩
-  obtain ⟨short, long, -, -, -, -, -, -, -, hs, hl, pos, -, -, more, -⟩ := filled.parts
-  have hs : short.toNat = heldOf (bookOf (f.m d.before)).short (read d.before f.buyer f.market).short := hs
-  have hl : long.toNat = heldOf (bookOf (f.m d.before)).long (read d.before f.seller f.market).long := hl
+  obtain ⟨short, long, -, -, -, -, -, -, -, -, -, hs, hl, pos, -, -, more, -⟩ := filled.parts
+  have shortIs := Proofs.TradeEffects.heldOf_ok sound.within.2.1.written hs
+  have longIs := Proofs.TradeEffects.heldOf_ok sound.within.2.2.1.written hl
   have qty : (UInt64.ofNat f.qty).toNat = f.qty := UInt64.toNat_ofNat_of_lt' checks.sizes.1
   have pos := UInt64.lt_iff_toNat_lt.mp pos
-  dsimp only at pos
   rw [qty] at pos
   have zero : (0 : UInt64).toNat = 0 := rfl
   have market : marketAt d.before f.market = f.m d.before := rfl
@@ -128,29 +128,19 @@ theorem header_ok (sane : Sane d.before d.pid d.dex)
   unfold Proofs.TradeEffects.position at buyerAt sellerAt
   have one := sound.oneSide
   have buyerShort : (-position d.before f.buyer f.market).toNat = short.toNat := by
-    rw [buyerAt, hs]
-    rcases one.1 with z | z
-    · rw [z, heldOf_nothing]
-      omega
-    · rw [z, heldOf_nothing]
-      omega
+    rw [buyerAt, shortIs]
+    exact TradeDone.short_of (one.1.imp (fun z => by rw [z, heldOf_zero]) (fun z => by rw [z, heldOf_zero]))
   have sellerLong : (position d.before f.seller f.market).toNat = long.toNat := by
-    rw [sellerAt, hl]
-    rcases one.2 with z | z
-    · rw [z, heldOf_nothing]
-      omega
-    · rw [z, heldOf_nothing]
-      omega
+    rw [sellerAt, longIs]
+    exact TradeDone.long_of (one.2.imp (fun z => by rw [z, heldOf_zero]) (fun z => by rw [z, heldOf_zero]))
   refine ⟨checks.sizes, ⟨?_, checks.market.2⟩, ⟨fun only => ?_, fun only => ?_⟩, fun opens active => ?_⟩
   · have := checks.market.1
     refine UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun z => this (UInt64.toNat_inj.mp z))
   · obtain ⟨held, is, le⟩ := checks.buyer only
-    have : held.toNat = heldOf (bookOf (f.m d.before)).short (read d.before f.buyer f.market).short :=
-      TradeFill.worth_ok is
+    have : held.toNat = short.toNat := by rw [Except.ok.inj (is.symm.trans hs)]
     omega
   · obtain ⟨held, is, le⟩ := checks.seller only
-    have : held.toNat = heldOf (bookOf (f.m d.before)).long (read d.before f.seller f.market).long :=
-      TradeFill.worth_ok is
+    have : held.toNat = long.toNat := by rw [Except.ok.inj (is.symm.trans hl)]
     omega
   · refine young (needs (more.resolve_left fun all => ?_)) active
     have closes := (TradeMoney.split_ok (UInt64.ofNat f.qty) short long).1

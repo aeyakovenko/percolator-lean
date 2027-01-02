@@ -80,8 +80,14 @@ theorem sane_other {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {d
       refine congrArg List.sum (List.map_congr_left fun p hp => ?_)
       unfold positions
       rw [keep p (.inr (.inr (.inr (all0 p hp))))]
+    have exact_ (side : UInt8) : withoutHolder d.after ps k side = withoutHolder d.before ps k side := by
+      unfold withoutHolder
+      rw [marketSame k isM0]
+      refine congrArg (_ - ·) (congrArg List.sum (List.map_congr_left fun p hp => ?_))
+      unfold positions
+      rw [keep p (.inr (.inr (.inr (all0 p hp))))]
     dsimp only
-    rw [marketSame k isM0, held, held, held, held]
+    rw [marketSame k isM0, held, held, held, held, exact_, exact_]
     exact sane.1 ps nodup all0 k isM0
   · have isP0 := (portfolio p).mp isP
     have acct := keep p (.inr (.inr (.inr isP0)))
@@ -109,7 +115,7 @@ theorem lending_after_fill {d : Deal} {matcher : List Pubkey} (done : Done d mat
   obtain ⟨either, limit, ratio⟩ := old
   obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
   have now : f.m d.after = marketWith (f.m d.before) m' := fd.market
-  obtain ⟨heldShort, heldLong, x, y, -, -, -, -, -, -, -, -, -, -, -, book, -⟩ :=
+  obtain ⟨heldShort, heldLong, x, y, _, _, _, _, _, _, _, -, -, -, -, -, -, book, -⟩ :=
     (Proofs.TradeFill.fill_ok fd.run).parts
   have empty := (bookBoth_kept book).1.empty either
   have most := (limits_after done sane mem fd.run).2.2

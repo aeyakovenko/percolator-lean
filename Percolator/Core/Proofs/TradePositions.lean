@@ -61,6 +61,14 @@ theorem heldOf_ok {s : Side} {qty factor held : UInt64} (written : Written qty f
     (h : (contractsDown s.factor qty factor).eval = .ok held) : held.toNat = heldOf s qty factor :=
   contractsDown_ok written h
 
+/-- Nobody holds more whole contracts than their side has. -/
+theorem heldOf_le {s : Side} {qty factor : UInt64} (within : Within s qty factor) :
+    heldOf s qty factor ≤ s.contracts.toNat := by
+  rcases within with z | ⟨-, fit⟩
+  · rw [z, heldOf_zero]
+    exact Nat.zero_le _
+  · exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm (factor.toNat * PARTS.toNat)]; exact fit)
+
 theorem adds_nothing {s s' : Side} {xQty xFactor held removes yFactor x y : UInt64}
     (hr : removes.toNat ≤ s.contracts.toNat)
     (h : (move s xQty xFactor held removes 0 yFactor 0).eval = .ok (s', x, y)) : y = 0 := by

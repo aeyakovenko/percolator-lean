@@ -37,12 +37,12 @@ theorem sumOf_eq {d : ByteArray} (good : Good d) {f : Rec.Leg → UInt64} (zero 
 /-- A record with nothing that needs margin. -/
 def Idle (l : Rec.Leg) : Prop := (l.active = 0 ∨ l.side = SIDE_FLAT) → l.lockedMm = 0 ∧ l.cachedMm = 0 ∧ l.cachedIm = 0
 
-theorem recordOf_idle (key : Pubkey) (id : UInt64) {y : Position} (fine : Fine y) (factor : UInt64) :
-    Idle (recordOf key id y factor) := by
+theorem recordOf_idle (key : Pubkey) (id : UInt64) {y : Position} (fine : Fine y) :
+    Idle (recordOf key id y) := by
   intro idle
   have flat : y.long = 0 ∧ y.short = 0 := by
     rcases idle with none | side
-    · exact absurd none (recordOf_used key id y factor)
+    · exact absurd none (recordOf_used key id y)
     · change TradeTable.sideByte y = SIDE_FLAT at side
       unfold TradeTable.sideByte at side
       split at side
@@ -70,11 +70,11 @@ theorem side_sound (rs : Rows T T' rows) (_good : Good T) (before : ∀ j < 8, I
     unfold Row.In at at_
     split at at_
     · next y now =>
-      obtain ⟨k, small, factor_, held⟩ := at_
-      have same : k = j := rs.once k small j lt (by rw [held]; exact recordOf_used _ _ _ _) used (by rw [held, ← is]; rfl)
+      obtain ⟨k, small, held⟩ := at_
+      have same : k = j := rs.once k small j lt (by rw [held]; exact recordOf_used _ _ _) used (by rw [held, ← is]; rfl)
       subst same
       rw [held] at idle ⊢
-      exact recordOf_idle _ _ (new r mem y now) factor_ idle
+      exact recordOf_idle _ _ (new r mem y now) idle
     · exact absurd is.symm (at_ j lt used)
   · rw [← rs.rest j lt used traded] at idle ⊢
     exact before j lt idle
@@ -161,8 +161,8 @@ theorem trader (sane : Sane d.before d.pid d.dex) (ms : Markets d passed done)
       unfold Row.In at at_
       split at at_
       · next y now =>
-        obtain ⟨j', small, factor_, held⟩ := at_
-        have same : j' = j := rs.once j' small j lt (by rw [held]; exact recordOf_used _ _ _ _) used
+        obtain ⟨j', small, held⟩ := at_
+        have same : j' = j := rs.once j' small j lt (by rw [held]; exact recordOf_used _ _ _) used
           (by rw [held, ← rid]; rfl)
         subst same
         have key : (positionIn T' j').market = done[i].e.key := by rw [held]; rfl
@@ -247,8 +247,8 @@ theorem trader (sane : Sane d.before d.pid d.dex) (ms : Markets d passed done)
       exact at_ j lt h.2 (((after _ zseen.1 j lt h.2).mp h.1).trans zseen.2.2.symm)
     · next full =>
       rw [ite_eq_right full] at at_
-      obtain ⟨j, lt, factor_, held⟩ := at_
-      have used : (positionIn T' j).active ≠ 0 := by rw [held]; exact recordOf_used _ _ _ _
+      obtain ⟨j, lt, held⟩ := at_
+      have used : (positionIn T' j).active ≠ 0 := by rw [held]; exact recordOf_used _ _ _
       have only : ∀ j' < 8, (decide ((positionIn T' j').market = done[i].e.key) &&
           decide ((positionIn T' j').active ≠ 0)) = true ↔ j' = j := by
         intro j' small
@@ -266,7 +266,7 @@ theorem trader (sane : Sane d.before d.pid d.dex) (ms : Markets d passed done)
         rw [List.filter_map, one]
         rfl
       · rw [held]
-        exact ⟨⟨recordOf_used _ _ _ _, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+        exact ⟨⟨recordOf_used _ _ _, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · intro k other
     rw [legsAfter, legsBefore]
     rw [List.filter_map, List.filter_map]
@@ -290,8 +290,8 @@ theorem trader (sane : Sane d.before d.pid d.dex) (ms : Markets d passed done)
       rw [row] at at_ rid
       unfold Row.In at at_
       split at at_
-      · obtain ⟨j', small, factor_, held⟩ := at_
-        have same : j' = j := rs.once j' small j lt (by rw [held]; exact recordOf_used _ _ _ _) used
+      · obtain ⟨j', small, held⟩ := at_
+        have same : j' = j := rs.once j' small j lt (by rw [held]; exact recordOf_used _ _ _) used
           (by rw [held, ← rid]; rfl)
         subst same
         exact key _ (List.getElem_mem long) (by rw [← is, held]; rfl)

@@ -126,7 +126,7 @@ theorem Trades.inside {d : Attempt run op 0} (shows : Trades d) (ok : d.ok)
     · obtain ⟨m, mem, key⟩ := b
       exact .inl ⟨m, mem, key ▸ isP, key ▸ held⟩
   · by_cases one : p = t.a ∨ p = t.b
-    · exact TradeDone.lockStaysWithUnits done sane one
+    · exact TradeDone.lockStaysWithSize done sane one
     · exact Lock.of_positions sane is
         (TradeDone.untouched done is (fun e => one (.inl e)) fun e => one (.inr e)).1
   · exact TradeDone.untouched done is (strange p stranger).1 (strange p stranger).2

@@ -140,9 +140,21 @@ def NeedsInitial (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
 def marginOf (m : Rec.Market) (size : Nat) (bps : UInt64) : Nat := if size = 0 then 0 else
   max (divUp (divUp (size * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat) m.minMm.toNat
 
-/-- The contracts that `p` holds after this trade, on either side. -/
+/-- The contracts that `p` holds after this trade, on either side, rounded up. A contract is a millionth of a coin.
+    A fraction of a contract stays with a position that stays on its side, and is dropped when the trade takes all its
+    whole contracts, also when it has none. With 10.5 contracts, selling 9 leaves 1.5, which counts as 2; selling 10
+    leaves nothing; selling 12 leaves 2 on the other side. With 0.5 contracts, selling 1 leaves 1 on the other side,
+    and buying 3 makes 3.5, which counts as 4. -/
 def Fill.sizeAfter (f : Fill) (c : Chain) (p : Pubkey) : Nat :=
-  (position c p f.market + if p = f.buyer then (f.qty : Int) else -(f.qty : Int)).natAbs
+  let side := if p = f.buyer then SIDE_LONG else SIDE_SHORT   -- the side that this trade adds to
+  let before := position c p f.market
+  if (∃ l ∈ legsIn c p f.market, l.side = side) ∨ f.qty < before.natAbs then
+    -- it stays on its side: its size rounded up, plus or minus the quantity
+    ((legsIn c p f.market).map fun l =>
+      if l.side = side then contractsUp l (f.m c) + f.qty else contractsUp l (f.m c) - f.qty).sum
+  else
+    -- nothing of the position stays: what is left of the trade alone
+    (before + if p = f.buyer then (f.qty : Int) else -(f.qty : Int)).natAbs
 
 /-- What `p` needs to pay for these trades and to carry the positions that they leave: the losses, the costs, and the
     margins of all positions, the traded ones at their new size. Unpaid gains help with initial margins only, as
@@ -172,8 +184,8 @@ def CanTrade (c : Chain) (a b : Pubkey) (fills : List Fill) : Prop :=
   -- one sum for the whole call fits in 64 bits: the money of both and of the traded markets, price differences, fees
   cash c a + cash c b + (fills.map fun f => ((f.m c).realizedPool.toNat + (f.m c).crossMarginBuffer.toNat +
     (f.m c).rewardAccrued.toNat + (f.priceDiff c).natAbs + f.fee c f.buyer + f.fee c f.seller : Int)).sum < 2 ^ 64 ∧
-  -- no market's count of positions is near 64 bits (never the case in practice)
-  (∀ f ∈ fills, (f.m c).activeLegs.toNat ≤ 2 ^ 62) ∧
+  -- no market's counts of positions are near 64 bits (never the case in practice: sentence 9 of `Never`)
+  (∀ f ∈ fills, CountsFit (f.m c)) ∧
   ∀ p ∈ [a, b], Ready c p fills ∧ Affords c a b p fills ∧
     ((positions c p).map (·.market) ++ fills.map (·.market)).eraseDups.length ≤ 8
 

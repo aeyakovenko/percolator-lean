@@ -280,8 +280,7 @@ theorem passes_of_canTrade {c : Chain} {pid dex a b vault : Pubkey} {fills : Lis
     (first : PortfolioOf c pid dex a) (second : PortfolioOf c pid dex b) (two : a ≠ b)
     (markets : ∀ f ∈ fills, MarketOf c pid dex f.market ∧ (f.buyer = a ∧ f.seller = b ∨ f.buyer = b ∧ f.seller = a))
     (once : (fills.map (·.market)).Nodup) (listed : Listed c pid dex a b fills)
-    (makerFresh : maker = true → Fresh c b []) (can : CanTrade c a b fills)
-    (holders : ∀ f ∈ fills, (f.m c).holdersLong.toNat ≤ 2 ^ 62 ∧ (f.m c).holdersShort.toNat ≤ 2 ^ 62) :
+    (makerFresh : maker = true → Fresh c b []) (can : CanTrade c a b fills) :
     Passes c pid dex a b fills maker := by
   have g : Proofs.TradeRead.Ground c pid dex a b fills :=
     ⟨sane, first, second, two, markets, once⟩
@@ -309,7 +308,7 @@ theorem passes_of_canTrade {c : Chain} {pid dex a b vault : Pubkey} {fills : Lis
   have word (n : Nat) (h : n < 2 ^ 64) : (UInt64.ofNat n).toNat = min n (2 ^ 64 - 1) := by
     rw [UInt64.toNat_ofNat_of_lt' h]
     omega
-  obtain ⟨r, run⟩ := Proofs.TradeRead.canTrade_works g can holders (youngA := decide (YoungFor c a fills))
+  obtain ⟨r, run⟩ := Proofs.TradeRead.canTrade_works g can (youngA := decide (YoungFor c a fills))
     (youngB := decide (YoungFor c b fills)) (otherA := UInt64.ofNat (otherCredit c a (fills.map (·.market))))
     (otherB := UInt64.ofNat (otherCredit c b (fills.map (·.market)))) youngA youngB
     (by rw [UInt64.toNat_ofNat_of_lt' fitsA]; exact Nat.le_of_eq rfl)
@@ -377,14 +376,6 @@ theorem side_of {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (isP 
     · rw [ite_eq_right short] at h
       omega
 
-/-- Nobody holds more whole contracts than their side has. -/
-theorem held_le {s : Impl.Settle.Side} {qty factor : UInt64} (within : Proofs.TradeWorks.Within s qty factor) :
-    Proofs.TradeEffects.heldOf s qty factor ≤ s.contracts.toNat := by
-  rcases within with z | ⟨-, fit⟩
-  · rw [z, Proofs.TradeEffects.heldOf_zero]
-    exact Nat.zero_le _
-  · exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm (factor.toNat * PARTS.toNat)]; exact fit)
-
 section
 -- nothing here looks into the bytes of an account
 attribute [local irreducible] Proofs.TradeRead.legAt positions portfolioAt marketAt
@@ -419,7 +410,7 @@ theorem reducing_passes {c : Chain} {pid dex a b vault : Pubkey} {fills : List F
       · exact fun e => two e.symm), (markets f hf).1⟩
   have small (f : Fill) (hf : f ∈ fills) : f.qty < 2 ^ 64 := by
     obtain ⟨side, le⟩ := buys f hf
-    have most := held_le (acc f hf).sides.1.within.2.1
+    have most := Proofs.TradeEffects.heldOf_le (acc f hf).sides.1.within.2.1
     have e : (Proofs.TradeRead.buyerHas c f).short = (Proofs.TradeRead.legAt c f.buyer f.market).qty :=
       ite_eq_left side
     rw [e] at most

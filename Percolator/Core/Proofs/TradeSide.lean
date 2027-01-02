@@ -82,37 +82,10 @@ theorem Passed.traded_iff (h : Passed c pid dex rest) {q : TrailEntry × Nat} (h
     exact this ▸ t
   · exact fun t => List.mem_map.mpr ⟨q, List.mem_filter.mpr ⟨hq, t⟩, rfl⟩
 
-theorem le_sum {l : List Nat} {x : Nat} (h : x ∈ l) : x ≤ l.sum := by
-  induction l with
-  | nil => cases h
-  | cons y l ih =>
-    rw [List.sum_cons]
-    rcases List.mem_cons.mp h with rfl | h
-    · omega
-    · have := ih h
-      omega
-
 theorem kind (sane : Sane c pid dex) (is : PortfolioOf c pid dex p) {l : Rec.Leg} (hl : l ∈ positions c p) :
-    Kind (marketAt c l.market) l := by
-  obtain ⟨isM, -, -, side, flat, -⟩ := (sane.2.1 p is).2.2.2 l hl
-  refine ⟨side, flat, fun some => ?_⟩
-  obtain ⟨h1, h2, -, -⟩ := sane.1 [p] (by simp) (by simpa using is) l.market isM
-  have one (g : Rec.Leg → Nat) (zero : g noPosition = 0) : g l ≤ heldIn c [p] l.market g := by
-    simp only [heldIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
-    change _ ≤ ((legsIn c p l.market).map g).sum
-    exact le_sum (List.mem_map_of_mem (List.mem_filter.mpr ⟨hl, by simp⟩))
-  unfold sideUnits
-  rcases side.resolve_left some with s | s
-  · have := Nat.le_trans (one (units SIDE_LONG) rfl) h1
-    unfold units at this
-    rw [ite_eq_left s] at this
-    rw [s]
-    exact this
-  · have := Nat.le_trans (one (units SIDE_SHORT) rfl) h2
-    unfold units at this
-    rw [ite_eq_left s] at this
-    rw [s]
-    exact this
+    Kind l := by
+  have each := (sane.2.1 p is).2.2.2 l hl
+  exact ⟨each.2.2.2.1, each.2.2.2.2.1, fun some => UInt64.lt_iff_toNat_lt.mp (each.2.2.2.2.2.1 some).1⟩
 
 /-- The passed market of a position, and that the program saw this position there. -/
 theorem Side.place (h : Side c pid dex p rest must) {l : Rec.Leg} (hl : l ∈ positions c p) :
