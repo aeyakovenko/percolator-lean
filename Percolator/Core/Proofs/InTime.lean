@@ -5,11 +5,12 @@ import Percolator.Core.Proofs.PortfolioMoney
 /-!
 # 4f of the headline page: a position that is settled in time loses in full
 
-One price update moves the index against a side by the side's factor times the step. A position was written at a factor
-at least as large, and holds at most the contracts of its side. So in the position's own units one update takes at most
-`SLOPE`, and all of the position's millionths together at most `MOST`: the open contracts are worth at most 100 billion
-dollars and the price moves by at most 15%. A side's factor is at least a thousandth, which bounds the rounding. No other
-step moves an index (`Lend.pricesMoveOnlyInAPriceUpdate`). So 1229 updates take less than one booking can hold.
+One price update moves the index against a side by the side's factor times the step. A position was written at a
+factor at least as large, and holds at most the contracts of its side. So in the position's own units one update takes
+at most `SLOPE`, and all of the position's millionths together at most `MOST`: the open contracts are worth at most
+100 billion dollars and the price moves by at most 15%. A side's factor is at least a thousandth, which bounds the
+rounding. No other step moves an index (`Lend.pricesMoveOnlyInAPriceUpdate`). So 1229 updates take less than one
+booking can hold.
 -/
 set_option autoImplicit false
 
@@ -52,7 +53,8 @@ theorem within_add {l : Rec.Leg} {n m d e f : Nat} (first : Within l n d) (rest 
     exact Nat.add_le_add first.2 rest.2
 
 /-- What one update takes from a side with factor `side`, given the sizes of the position. -/
-theorem within_one {l : Rec.Leg} {side oi price step d : Nat} (fell : d * Audit.FACTOR_ONE ≤ side * step + Audit.FACTOR_ONE)
+theorem within_one {l : Rec.Leg} {side oi price step d : Nat}
+    (fell : d * Audit.FACTOR_ONE ≤ side * step + Audit.FACTOR_ONE)
     (kept : Audit.FACTOR_ONE ≤ Audit.Positions.FACTOR_FLOOR * side) (written : side ≤ l.factor.toNat)
     (inside : l.qty.toNat * side ≤ oi * (l.factor.toNat * Audit.PARTS))
     (notional : oi * price ≤ MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat) (count : oi ≤ MAX_OI.toNat)
@@ -96,7 +98,8 @@ theorem exact_fall (d : Price) (wins : Bool) (factor k rem : UInt64) (small : re
       omega
     · simp only [↓reduceIte, Int.one_mul]
       omega
-  have none_ : factor.toNat = 0 → d.exact wins factor k rem = ((Audit.FACTOR_ONE * k.toNat + rem.toNat : Nat) : Int) := by
+  have none_ : factor.toNat = 0 →
+      d.exact wins factor k rem = ((Audit.FACTOR_ONE * k.toNat + rem.toNat : Nat) : Int) := by
     intro zero
     unfold Price.exact
     rw [zero, Nat.zero_mul, Int.natCast_zero, Int.mul_zero, Int.add_zero]
