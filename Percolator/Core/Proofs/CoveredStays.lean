@@ -21,10 +21,10 @@ open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.Pos
 open Percolator.Core.Audit.Headline (booked sided NoGainWaits marginNow worthNow money result)
 open Percolator.Core.Proofs.Never
 
-/-- Every live position of `p` is there afterwards, on the same side, with the same units. -/
+/-- Every live position of `p` is there afterwards, on the same side, with the same size and factor. -/
 def Stays (c c' : Chain) (p : Pubkey) : Prop :=
   ∀ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE → contracts l (marketAt c l.market) ≠ 0 →
-    ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty
+    ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty ∧ l'.factor = l.factor
 
 /-- What one attempt shows about every portfolio whose owner did not sign. Only Op 23 asks that it has no matcher. -/
 def Keeps {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) : Prop :=
@@ -41,7 +41,7 @@ def QuietStep (op : UInt8) : Prop := ∃ run : Ptr → SolanaM Unit,
     ∀ dex p, Sane d.c d.pid dex → PortfolioOf d.c d.pid dex p → (portfolioAt d.c p).owner ∉ d.sg → Stays d.c d.after p
 
 theorem Stays.same {c c' : Chain} {p : Pubkey} (same : positions c' p = positions c p) : Stays c c' p :=
-  fun l mem _ _ => ⟨l, by rw [same]; exact (List.mem_filter.mp mem).1, rfl, rfl, rfl⟩
+  fun l mem _ _ => ⟨l, by rw [same]; exact (List.mem_filter.mp mem).1, rfl, rfl, rfl, rfl⟩
 
 theorem Stays.data {c c' : Chain} {p : Pubkey} (same : (c'.acctOrEmpty p).data = (c.acctOrEmpty p).data) :
     Stays c c' p := .same (by unfold positions; rw [same])
@@ -312,7 +312,7 @@ theorem portfolio_stays {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
       (not_spent r which h free covered member)
     obtain ⟨l', now, eq⟩ := stays.2 fun done => by
       simp only [done.1, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true] at side
-    refine ⟨l', now, ?_, ?_, ?_⟩ <;> rw [eq]
+    refine ⟨l', now, ?_, ?_, ?_, ?_⟩ <;> rw [eq]
   · refine of_keys (r.portfolio.key :: r.markets.map (·.key))
       (fun k out => r.after_of_onlyChanges ok only out) fun m => ?_
     rcases List.mem_cons.mp m with first | listed

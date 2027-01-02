@@ -236,7 +236,7 @@ theorem clear_quiet : QuietStep IxOp.clearDeadLeg :=
     obtain ⟨⟨gone, dead, free, -⟩, -⟩ := Proofs.ClearPosition.closesOnePosition r ⟨ok, sameDex ▸ sane⟩
     intro l listed active live
     obtain ⟨member, -⟩ := List.mem_filter.mp listed
-    refine ⟨l, (free.2.2 l).mpr (.inl ⟨member, fun id => ?_⟩), rfl, rfl, rfl⟩
+    refine ⟨l, (free.2.2 l).mpr (.inl ⟨member, fun id => ?_⟩), rfl, rfl, rfl, rfl⟩
     obtain ⟨-, -, held, at_, -, -, state⟩ := dead
     obtain rfl : l = gone := one_of (sane.2.1 _ is).2.2.1 member held id
     have market : marketAt d.c l.market = r.m := by
@@ -265,7 +265,7 @@ theorem claim_quiet : QuietStep IxOp.claimResolved :=
     unfold positions at member ⊢
     obtain ⟨has, used⟩ := List.mem_filter.mp member
     obtain ⟨j, within, rfl⟩ := List.mem_map.mp has
-    refine ⟨_, List.mem_filter.mpr ⟨List.mem_map.mpr ⟨j, within, ?_⟩, used⟩, rfl, rfl, rfl⟩
+    refine ⟨_, List.mem_filter.mpr ⟨List.mem_map.mpr ⟨j, within, ?_⟩, used⟩, rfl, rfl, rfl, rfl⟩
     refine others j (List.mem_range.mp within) fun claimed => ?_
     have here : (positionIn (d.c.acctOrEmpty call.pfl.key).data j).market = call.mkt.key := by
       rw [claimed]
