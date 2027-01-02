@@ -83,7 +83,8 @@ theorem cash_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
 
 /-- What the offer of a fill makes and loses: both traders and the market together keep their money. -/
 theorem run_conserves {d : Deal} {f : Fill} (who : f.buyer = d.a ∧ f.seller = d.b ∨ f.buyer = d.b ∧ f.seller = d.a)
-    (two : d.a ≠ d.b) {r : Result} (run : (offerOf d f).run.eval = .ok r) :
+    (two : d.a ≠ d.b) (so : Proofs.TradeEffects.Sound (bookOf (f.m d.before)) (read d.before f.buyer f.market)
+      (read d.before f.seller f.market)) {r : Result} (run : (offerOf d f).run.eval = .ok r) :
     pots r.book + r.x.lock.toNat + r.taker.freed.toNat + r.taker.gets.toNat + r.y.lock.toNat + r.lp.freed.toNat +
         r.lp.gets.toNat =
       pots (bookOf (f.m d.before)) + (read d.before d.a f.market).lock.toNat + r.taker.debt.toNat +
@@ -92,18 +93,29 @@ theorem run_conserves {d : Deal} {f : Fill} (who : f.buyer = d.a ∧ f.seller = 
   unfold Offer.run offerOf at run
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure, Proofs.TradeFill.fillTaker_eq] at run
   obtain ⟨_, ⟨⟨m', u, v⟩, run_, e1⟩, e2⟩ := run
-  have kept := Proofs.TradeEffects.fill_conserves run_
-  have locks := (Proofs.TradeEffects.fill_settled run_).choose_spec.choose_spec.choose_spec
-  obtain ⟨-, -, -, -, -, l1, l2⟩ := locks
-  unfold Proofs.TradeEffects.Conserved at kept
+  obtain ⟨l1, l2⟩ := Proofs.TradeEffects.fill_locks run_
+  rw [← UInt64.le_iff_toNat_le] at l1 l2
+  have wa := so.written.1
+  have wb := so.written.2
   subst e1
   rw [← e2]
   unfold pots
   rcases who with ⟨hb, hs⟩ | ⟨hb, hs⟩
   · have buys : (decide (f.buyer = d.a)) = true := decide_eq_true hb
+    rw [hb] at wa
+    rw [hs] at wb
+    have kept := Proofs.TradeEffects.fill_conserves run_ (by simpa only [buys, ite_true] using wa)
+      (by simpa only [buys, ite_true] using wb)
+    unfold Proofs.TradeEffects.Conserved at kept
     simp only [buys, ite_true] at kept l1 l2 ⊢
     exact ⟨by omega, l1, l2⟩
   · have buys : (decide (f.buyer = d.a)) = false := decide_eq_false (hb ▸ two.symm)
+    rw [hb] at wa
+    rw [hs] at wb
+    have kept := Proofs.TradeEffects.fill_conserves run_
+      (by simpa only [buys, Bool.false_eq_true, ite_false] using wa)
+      (by simpa only [buys, Bool.false_eq_true, ite_false] using wb)
+    unfold Proofs.TradeEffects.Conserved at kept
     simp only [buys, Bool.false_eq_true, ite_false] at kept l1 l2 ⊢
     exact ⟨by omega, l2, l1⟩
 
@@ -154,7 +166,7 @@ theorem records_kept {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
           x.2.2.lp.pays.toNat ∧
       x.2.2.x.lock ≤ x.2.2.x.mm ∧ x.2.2.y.lock ≤ x.2.2.y.mm := by
     intro x hx
-    exact run_conserves (done.markets x.1 (at_ x hx).1).2 done.two (run_ x hx)
+    exact run_conserves (done.markets x.1 (at_ x hx).1).2 done.two (sound done sane (at_ x hx).1) (run_ x hx)
   -- a list of one trader's fills, taken along the fills
   have along (side : Offer × Result → Proofs.TradePurse.Fill) :
       ∀ g : Proofs.TradePurse.Fill → UInt64, total (rs.map side) g =
