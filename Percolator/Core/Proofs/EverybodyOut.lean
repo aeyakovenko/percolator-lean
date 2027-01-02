@@ -141,7 +141,9 @@ theorem everybodyCanLeave_of_payable {pid dex vault : Pubkey} (leavers : Leavers
         rw [same d.dex.key differ.1.1 differ.1.2.2.1 differ.1.2.2.2.2.1]
       have plain := (ready.named ▸ ready.usable.2.2.2.2.2 : (d.c.acctOrEmpty vault).splIsNative = 0)
       have vaultIs : d.vault.key = vault :=
-        (Withdraw.allowed_of_ok d ok).1.2.2.2.2.2.2.2.2.2.2.1.trans ready.named
+        (Withdraw.allowed_of_ok d (by
+          rw [show d.pfl.before.dex = _ from is.2.2.2]
+          exact ready.sane) ok).1.2.2.2.2.2.2.2.2.2.2.1.trans ready.named
       have lives := ready.lives
       rw [← vaultIs] at plain lives
       have funded_ : FundedTransfer d.vault.old d.dest.old d.amount :=

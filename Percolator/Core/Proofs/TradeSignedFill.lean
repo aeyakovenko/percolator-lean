@@ -29,8 +29,10 @@ structure FilledWell (buyerOnly sellerOnly size price slot : UInt64) (w : TradeR
   /-- The market has a price, and it is active (0) or winds down (1). -/
   market : w.mark ≠ 0 ∧ (w.word0 >>> 32) &&& 0xFF ≤ 1
   price_le : price ≤ MAX_PRICE
-  buyer : ∃ held, (worth (bookOf w).short x.short).eval = .ok held ∧ (buyerOnly = 0 ∨ size ≤ held)
-  seller : ∃ held, (worth (bookOf w).long y.long).eval = .ok held ∧ (sellerOnly = 0 ∨ size ≤ held)
+  buyer : ∃ held, (Settle.contractsDown (bookOf w).short.factor x.short x.factor).eval = .ok held ∧
+    (buyerOnly = 0 ∨ size ≤ held)
+  seller : ∃ held, (Settle.contractsDown (bookOf w).long.factor y.long y.factor).eval = .ok held ∧
+    (sellerOnly = 0 ∨ size ≤ held)
   run : (offerOf price size slot w x y).run.eval = .ok (resultOf v)
   creditA : ((resultOf v).credit (offerOf price size slot w x y) v.a).eval = .ok v.creditA
   creditB : ((resultOf v).credit (offerOf price size slot w x y) v.b).eval = .ok v.creditB

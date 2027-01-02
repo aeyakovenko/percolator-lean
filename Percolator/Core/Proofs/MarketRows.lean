@@ -43,8 +43,11 @@ private theorem market_of {c : Chain} {pid k : Pubkey}
 /-- A payment changes a pot and nothing else of a market. -/
 private theorem counters {c c' : Chain} {pid dex k : Pubkey} (statuses : Statuses c pid) (was : MarketOf c pid dex k)
     (owner : (c'.acctOrEmpty k).owner = pid) (size : (c'.acctOrEmpty k).data.size = Rec.Market.size.toNat)
-    (marker : byteArrayReadU32 (c'.acctOrEmpty k).data 0 = Rec.Market.marker) {p i r : UInt64}
-    (now : marketAt c' k = { marketAt c k with bankruptcyBuffer := p, crossMarginBuffer := i, rewardAccrued := r }) :
+    (marker : byteArrayReadU32 (c'.acctOrEmpty k).data 0 = Rec.Market.marker) {p i r n1 n2 n3 : UInt64}
+    (now : marketAt c' k =
+      { marketAt c k with
+        bankruptcyBuffer := p, crossMarginBuffer := i, rewardAccrued := r, newMoney := n1, newNow := n2,
+        newWindow := n3 }) :
     Last c c' pid k :=
   .market statuses was owner size marker (by rw [now]; rfl) (.inl (by rw [now]; exact ⟨rfl, rfl⟩))
 
@@ -134,9 +137,11 @@ theorem deposit_market (kind : Audit.PayIn.Goal) :
         exact .none (not_market (.inr (.inr (.inl takes.1.2.2.1))))
           (not_market (.inr (.inr (.inl after.1.2.2.1))))
       | crossMarginBuffer =>
-        have gained : marketAt call.after call.goal.key = { marketAt call.c call.goal.key with
-            crossMarginBuffer := (marketAt call.c call.goal.key).crossMarginBuffer + call.amount } := got
-        exact counters statuses (market_of takes.1) after.1.2.1 after.1.2.2.1 after.1.2.2.2 gained
+        have gained : Rec.Market.readBytes call.goal.new.data = Audit.PayIn.intoBuffer
+            (rolled (Rec.Market.readBytes call.goal.old.data) (hourOf call.c)) call.amount := got
+        obtain ⟨_, _, _, _, only_⟩ :=
+          Audit.PayIn.into_only (Rec.Market.readBytes call.goal.old.data) (hourOf call.c) call.amount
+        exact counters statuses (market_of takes.1) after.1.2.1 after.1.2.2.1 after.1.2.2.2 (gained.trans only_)
       | bankruptcyBuffer =>
         have gained : marketAt call.after call.goal.key = { marketAt call.c call.goal.key with
             bankruptcyBuffer := (marketAt call.c call.goal.key).bankruptcyBuffer + call.amount } := got
@@ -177,9 +182,9 @@ theorem potPayout_market (pot : Audit.PotPayout.Pot) : MarketOpStep pot.op :=
       (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl
-    · have moved : marketAt call.after call.mkt.key = pot.take (marketAt call.c call.mkt.key) call.amount := now
-      cases pot
-      all_goals exact counters statuses (market_of isMkt) after.2.1 after.2.2.1 after.2.2.2 moved
+    · have moved : marketAt call.after call.mkt.key = pot.take call.market call.amount := now
+      obtain ⟨_, _, _, _, _, _, only_⟩ := Audit.PotPayout.take_only call
+      exact counters statuses (market_of isMkt) after.2.1 after.2.2.1 after.2.2.2 (moved.trans only_)
     · exact token_none done moves.destination.2.1 (moves.destinationBytes.2.1.trans moves.destination.2.1)
     · exact token_none done moves.source.2.1 (moves.sourceBytes.2.1.trans moves.source.2.1)
 

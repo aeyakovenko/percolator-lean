@@ -345,7 +345,7 @@ theorem Ready.works {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tall
       ∃ v, (comp s (seenAt (tableOf d) e.key e.acct) (placeAt (tableOf d) (recordOf (tableOf d) e.key))).eval =
         .ok v) : d.ok := by
   have once := h.once
-  have size : (tableOf d).size = 904 := h.pfl.2.1
+  have size : (tableOf d).size = 968 := h.pfl.2.1
   have keys : ((seenBy d).rest.map (·.key)).Nodup := rest_keys (d := d) ▸ h.keysOnce
   -- the first pass
   obtain ⟨s1, looked⟩ := looks_fit (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words)
@@ -358,7 +358,12 @@ theorem Ready.works {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tall
   have list := mine_eq (d := d)
   unfold entryPosition at list
   rw [list] at settled
-  obtain ⟨free, same, each⟩ := settleAll_exact settled
+  have written_ : ∀ q ∈ mine d, Proofs.Settle.Written q.trader.qty q.trader.factor := by
+    intro q m
+    rw [← mine_eq] at m
+    obtain ⟨e, me, rfl⟩ := List.mem_map.mp m
+    exact (room e me _).written
+  obtain ⟨free, same, each⟩ := settleAll_exact written_ settled
   have debt := settleAll_debts settled
   have all : debts r = total debtOf (mine d) := by
     have := total_eq (f := (·.debt.toNat)) (g := debtOf) same (fun i hi => (each i hi).1) (mine d).length
@@ -368,7 +373,8 @@ theorem Ready.works {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tall
   -- the decision and the second pass
   obtain ⟨s2, decided, sameA, sameD⟩ := decides s1 now free debt
   obtain ⟨g, written⟩ := writes_fit (len := len) (chk := chk) (dec := dec) (words := words) one once (seenBy d).rest
-    ⟨s2, tableOf d, [], []⟩ size (sameD.trans now) (fun k _ used => ⟨used, rfl, rfl⟩) keys
+    (fun e m => (room e m _).written) ⟨s2, tableOf d, [], []⟩ size (sameD.trans now) (fun k _ used => ⟨used,
+        rfl, rfl⟩) keys
     (fun e m => ⟨h.names m, rfl⟩) (fun pre e post split s isNow isFree => computes pre e post split s isNow (by
       rw [isFree]
       dsimp only

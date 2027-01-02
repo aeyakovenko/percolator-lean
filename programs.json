@@ -1,20 +1,20 @@
 [
-  {"entry": "Percolator.Core.program", "file": "percolator.so", "size": 260608,
-   "sha256": "1c5840cd5428aad17eadea6dc330c897bf655125bdcfa628acbbe32855333eca"},
+  {"entry": "Percolator.Core.program", "file": "percolator.so", "size": 279376,
+   "sha256": "17a3bbf84248d6e411e3cca3a27508e8336ef7d54e0439effd6cd6dac4482d07"},
   {"entry": "Percolator.BufferPoolsModule.dispatch", "file": "buffer_pools.so", "size": 43896,
-   "sha256": "d9d058d4784737d45e5eb10c2b94d60023d8e66030ca537f3c65c87c4f6e0d07"},
+   "sha256": "a56d7216b96771b914eb6dff54d8ab763f9b0b6447221f3f88c4abb5fd530d3c"},
   {"entry": "Percolator.Reward.Handlers.dispatch", "file": "reward_module.so", "size": 37392,
-   "sha256": "462e34d25c069ad7a338e073c6edc5eb65887bb2f3376452bdc6d9cc336780ae"},
+   "sha256": "4609d8f52095b85cfbcdc4d38342ef1c99295fa844cbfa151f08d982e7f99b0b"},
   {"entry": "Percolator.GovernanceModule.dispatch", "file": "governance_module.so", "size": 32184,
    "sha256": "dff393de2e28376272adf35031517b2316ccbefcc9abc7e200ffb6c6c15f7490"},
   {"entry": "Percolator.Incentives.entry", "file": "incentives_module.so", "size": 62704,
    "sha256": "08fd37f4f6b436fb036b80053dc9fe07b9f132fa5a42f324b2f5289b4ce19b48"},
   {"entry": "Percolator.Oracle.Adapter.dispatch", "file": "oracle_adapter.so", "size": 64632,
-   "sha256": "cdd0779d57116a6e77a456a21163ba52361b1d3a5cf339850deac3d8096a9bc5"},
-  {"entry": "Percolator.EwmaOracle.dispatch", "file": "ewma_oracle.so", "size": 53960,
-   "sha256": "947ebeb4b4f3cee686c415e2ae483d7e2a4ea8d46ee77c57b8a61ddbbd34b9c2"},
+   "sha256": "042d52777d7b8d6852a9beab1bb04a4c4a31a05ac5a26058a33b094aacd6de03"},
+  {"entry": "Percolator.EwmaOracle.dispatch", "file": "ewma_oracle.so", "size": 61632,
+   "sha256": "c51a859225f794e4ad53106dec56309d48bfd5dd055ed4a1293ddc0c3dab8906"},
   {"entry": "Percolator.PropAmm.entry", "file": "propamm.so", "size": 19752,
    "sha256": "dde739a1096c411a77dd72f76f1bd60b74d51747775d8f74b83e65b80a17d41c"},
   {"entry": "Percolator.LimitBook.entry", "file": "limit_book.so", "size": 25176,
-   "sha256": "2049ff51ad0c473104816fd7b67ec74b1b57060b9cfc1ed46daafd1dab34c35a"}
+   "sha256": "7e7980fb56a81271e2461ccfcf705014ff11e6e0eaa50428aeb3e5d66e7a91db"}
 ]

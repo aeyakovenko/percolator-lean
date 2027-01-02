@@ -38,10 +38,11 @@ abbrev core : Deployment := Percolator.Core.Proofs.Story.dep
 def body : Percolator.Core.Proofs.Story.Body :=
   ⟨coreId, 10000000, Percolator.Core.Proofs.Story.words Percolator.Rec.Market.size.toNat ([
     (0, 1407374884900981581), (8, 1), (16, 10), (48, 13557861415675470086), (56, 3939858686899586268),
-    (64, 4158163783651364889), (72, 14698329174620338418), (80, 27), (176, 28), (208, 6000), (216, 5000), (224, 50),
+    (64, 4158163783651364889), (72, 14698329174620338418), (80, 27), (176, 28), (208, 6200), (216, 5000), (224, 50),
     (232, 10), (240, 800), (248, 1000000000000), (256, 1), (264, 100), (288, 1000), (296, 4611686018427387904),
     (304, 4611686018427387904), (312, 4611686018427387904),
-    (448, 4611686018427387904)] ++ Percolator.Core.Proofs.Story.poolWords)⟩
+    (448, 4611686018427387904), (472, 10 ^ 18), (480, 10 ^ 18),
+    (488, 4611686018427387904)] ++ Percolator.Core.Proofs.Story.poolWords)⟩
 
 def created : World :=
   { withDex with dex := Percolator.Core.Proofs.Story.dexOf Percolator.Core.Proofs.Story.vaultWords 2, market := body }

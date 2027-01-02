@@ -51,29 +51,40 @@ def positionIn (data : ByteArray) (j : Nat) : Rec.Leg :=
   Rec.Leg.readBytes (sliceBytes data (Rec.Portfolio.size.toNat + j * Rec.Leg.size.toNat) Rec.Leg.size.toNat)
 
 /-- An empty place. Opening a position there may rely on the zeros. -/
-def noPosition : Rec.Leg := ⟨0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0⟩
+def noPosition : Rec.Leg := ⟨0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0, 0⟩
 
-/-- The contracts, and the units, that the market counts on the side of this position. -/
+/-- The factor of a side that no bankruptcy has cut: one, in 18 decimal places. -/
+def FACTOR_ONE : Nat := 1_000_000_000_000_000_000
+
+/-- The contracts that the market counts on the side of this position, and the side's factor. A bankruptcy on the other
+    side lowers the factor by the share that the side gives up. Nothing else does. -/
 def sideContracts (l : Rec.Leg) (m : Rec.Market) : UInt64 := if l.side == SIDE_LONG then m.oiLong else m.oiShort
-def sideUnits (l : Rec.Leg) (m : Rec.Market) : UInt64 :=
-  if l.side == SIDE_LONG then m.rawBasisLong else m.rawBasisShort
+def sideFactor (l : Rec.Leg) (m : Rec.Market) : UInt64 := if l.side == SIDE_LONG then m.factorLong else m.factorShort
+
+/-- A position's size is written in millionths of a contract. -/
+def PARTS : Nat := 1_000_000
 
 /-- `a / d`, rounded up. -/
 def divUp (a d : Nat) : Nat := if a = 0 ∨ d = 0 then 0 else (a + d - 1) / d
 
-/-- Contracts that the units of a position stand for, rounded up. -/
+/-- **The exact size** of a position, in contracts, is `qty * sideFactor / (factor * PARTS)`: `qty` (in millionths of a
+    contract) and `factor` are written when the position is traded or taken over, and only then. Here rounded up. -/
 def contractsUp (l : Rec.Leg) (m : Rec.Market) : Nat :=
-  let all := (sideContracts l m).toNat; let units := (sideUnits l m).toNat
-  if units = 0 then 0 else if units ≤ all then l.rawBasis.toNat else divUp (l.rawBasis.toNat * all) units
+  divUp (l.qty.toNat * (sideFactor l m).toNat) (l.factor.toNat * PARTS)
+
+/-- What one written contract of a position stands for in index units since it was last settled: the change of the
+    index, divided by the position's factor. Rounded down, so a gain is never too large and a loss never too small.
+    The program works with this in 64 bits. A gain beyond about 1.8 billion dollars a coin is cut there. A loss that
+    big takes everything the trader has: it is never made smaller. Prices end at 1 million dollars a coin. -/
+def moved (l : Rec.Leg) (index : UInt64) : Int :=
+  let exact := ((index.toNat : Int) - l.entryK.toNat) * FACTOR_ONE / l.factor.toNat
+  if exact ≤ -(2 ^ 64 - 1) then -(2 ^ 128) else min exact (2 ^ 64 - 1)
 
 /-- The margin that a position needs at the market's price: `bps` of its value, rounded up, and at least the market's
-    `minMm`. On a side that was cut, one more for every started 2,000,000 contracts (2 coins), for the
-    rounding. -/
+    `minMm`. -/
 def marginNeeded (l : Rec.Leg) (m : Rec.Market) (bps : UInt64) : Nat :=
-  let n := contractsUp l m
-  let cushion := if sideUnits l m ≤ sideContracts l m then 0 else divUp n 2_000_000
-  let byValue := divUp (divUp (n * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat
-  if l.rawBasis = 0 then 0 else max (byValue + cushion) m.minMm.toNat
+  let byValue := divUp (divUp (contractsUp l m * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat
+  if l.qty = 0 then 0 else max byValue m.minMm.toNat
 
 /-- Sum of a number over the taken places of a portfolio. -/
 def sumOf (f : Rec.Leg → UInt64) (data : ByteArray) : Nat :=

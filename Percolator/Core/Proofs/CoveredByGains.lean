@@ -25,23 +25,23 @@ theorem premises : ∃ dep dex p c c' metas sg, Reached Percolator.Core.program 
     (marginNow c p : Int) ≤ money c p + resultsThatCount c p ∧
     ∃ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE ∧ contracts l (marketAt c l.market) ≠ 0 := by
   open Percolator.Core.Proofs.Story in
-  have mine : positions (chain bobFresh) ann = [annSettled] := by
-    rw [bobFresh_ann]
+  have mine : positions (chain annAgain) ann = [annHigher] := by
+    rw [annAgain_ann]
   open Percolator.Core.Proofs.Story in
   obtain ⟨entry, sane, data, calls, step⟩ := shown4c.1
   open Percolator.Core.Proofs.Story in
-  refine ⟨_, _, ann, _, _, _, _, reached_from way_bobFresh,
+  refine ⟨_, _, ann, _, _, _, _, reached_from way_annAgain,
     ⟨entry, sane, by decide +kernel, data, calls, step, fun _ => by decide +kernel⟩, by decide +kernel,
-    ?_, annSettled, ?_, ?_, by decide +kernel⟩
-  · have gain : 0 ≤ booked (chain bobFresh) annSettled := by
+    ?_, annHigher, ?_, ?_, by decide +kernel⟩
+  · have gain : 0 ≤ booked (chain annAgain) annHigher := by
       unfold booked result
-      rw [show annSettled.market = market by decide +kernel, bobFresh_market]
+      rw [show annHigher.market = market by decide +kernel, annAgain_market]
       decide +kernel
-    have covered : marginNow (chain bobFresh) ann ≤ money (chain bobFresh) ann := by
+    have covered : marginNow (chain annAgain) ann ≤ money (chain annAgain) ann := by
       unfold marginNow sided
       rw [mine]
       decide +kernel
-    have zero : 0 ≤ resultsThatCount (chain bobFresh) ann := by
+    have zero : 0 ≤ resultsThatCount (chain annAgain) ann := by
       unfold resultsThatCount
       rw [mine]
       simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Int.add_zero]
@@ -50,7 +50,7 @@ theorem premises : ∃ dep dex p c c' metas sg, Reached Percolator.Core.program 
   · unfold sided
     rw [mine]
     decide +kernel
-  · rw [show annSettled.market = market by decide +kernel, bobFresh_market]
+  · rw [show annHigher.market = market by decide +kernel, annAgain_market]
     decide +kernel
 
 /-! ### A broke position has nothing left that pays for it -/
@@ -95,7 +95,7 @@ private theorem spent_below {op : UInt8} (r : PortfolioText.Call op) (h : r.Happ
     subst is
     exact (Proofs.PortfolioMoney.close_each h close).1
   have facts := (h.2.2.1 _ isP).2.2.2 l member
-  obtain ⟨-, -, -, -, -, -, -, -, ⟨-, -, least, rule⟩, -⟩ := (h.2.2.2.1 l.market facts.1).1
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, ⟨-, -, least, rule⟩, -⟩ := (h.2.2.2.1 l.market facts.1).1
   have low := Proofs.Thin.thin_is_below_three_fifths (marketAt r.c l.market) l (r.kept l) rule
     (UInt64.lt_iff_toNat_lt.mp least) (fun none => live (facts.2.2.2.2.1.mpr none)) thin
   change r.kept l * 5 < mm l (marketAt r.c l.market) * 3 at low
@@ -207,7 +207,7 @@ private theorem taken_is_below {h : TakeoverText.Hit} (done : TakeoverDone.Done 
 
 private def Held (c c' : Chain) (p : Pubkey) : Prop :=
   ∀ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE → contracts l (marketAt c l.market) ≠ 0 →
-    (∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis) ∨
+    (∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty ∧ l'.factor = l.factor) ∨
     ownMoney c p l * 5 < mm l (marketAt c l.market) * 3
 
 private def Keeps {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) : Prop :=
@@ -259,7 +259,7 @@ private theorem portfolio_keeps {op : UInt8} (r : PortfolioText.Call op) (which 
     · have stays := (Proofs.PortfolioThen.positionsStay r which h).1 l member broke spent
       obtain ⟨l', now, eq⟩ := stays.2 fun done => by
         simp only [done.1, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true] at side
-      refine .inl ⟨l', now, ?_, ?_, ?_⟩ <;> rw [eq]
+      refine .inl ⟨l', now, ?_, ?_, ?_, ?_⟩ <;> rw [eq]
   · refine held_of_stays (of_keys (r.portfolio.key :: r.markets.map (·.key))
       (fun k out => r.after_of_onlyChanges ok only out) fun m => ?_)
     rcases List.mem_cons.mp m with first | listed
@@ -315,8 +315,8 @@ private theorem takeover_good : GoodStep IxOp.takeover := by
   obtain ⟨member, -⟩ := List.mem_filter.mp listed
   by_cases market : l.market = h.market
   rotate_left
-  · have keep := (TakeoverDone.onlyThisPositionMoves done sane).2.2.2.2.2.2 h.loser List.mem_cons_self l market
-    exact .inl ⟨l, keep.mp member, rfl, rfl, rfl⟩
+  · have keep := (TakeoverDone.onlyThisPositionMoves done sane).2.2.2.2 h.loser List.mem_cons_self l market
+    exact .inl ⟨l, keep.mp member, rfl, rfl, rfl, rfl⟩
   -- the position of this market is the one that is taken
   have x : h.x = l := by
     unfold TakeoverText.Hit.x TakeoverText.positionAt

@@ -13,7 +13,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.TradeWithMatcherWorks
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core
-open Percolator.Core.Impl.TradeFill (Position pick worth)
+open Percolator.Core.Impl.TradeFill (Position pick)
 open Percolator.Core.Impl.TradeRecords (Filled St)
 open Percolator.Core.Impl.TradeWithMatcher (accept fillCalc stepCalc Order Quote)
 open Percolator.Core.Proofs.TradeBatch (Offer)

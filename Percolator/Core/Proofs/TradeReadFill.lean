@@ -40,37 +40,75 @@ abbrev sellerHas (c : Chain) (f : Fill) : Position := holding (legAt c f.seller 
 abbrev parts (c : Chain) (f : Fill) : Impl.TradeMoney.Split :=
   splitOf (orderOf f) (bookOf (f.m c)) (buyerHas c f) (sellerHas c f)
 /-- What the buyer, and the seller, can close, in contracts. -/
-abbrev shortHeld (c : Chain) (f : Fill) : Nat := heldOf (bookOf (f.m c)).short (buyerHas c f).short
-abbrev longHeld (c : Chain) (f : Fill) : Nat := heldOf (bookOf (f.m c)).long (sellerHas c f).long
+abbrev shortHeld (c : Chain) (f : Fill) : Nat :=
+  heldOf (bookOf (f.m c)).short (buyerHas c f).short (buyerHas c f).factor
+abbrev longHeld (c : Chain) (f : Fill) : Nat :=
+  heldOf (bookOf (f.m c)).long (sellerHas c f).long (sellerHas c f).factor
 /-- The price of the fill: 0 means the mark. -/
 abbrev priceOf (c : Chain) (f : Fill) : UInt64 := pick (orderOf f).price (orderOf f).price (termsOf (f.m c)).mark
 
-theorem heldOf_le (s : Impl.Settle.Side) (u : UInt64) : heldOf s u ≤ u.toNat := by
-  unfold heldOf TradeSides.worth
-  split
-  · exact Nat.le_refl _
-  · refine Nat.div_le_of_le_mul ?_
-    rw [Nat.mul_comm s.units.toNat]
-    exact Nat.mul_le_mul_left _ (by omega)
+/-- The accounts of a fill, without what the market allows: what the losses can be read with. -/
+structure Two (c : Chain) (pid dex : Pubkey) (f : Fill) : Prop where
+  sane : Sane c pid dex
+  buyer : PortfolioOf c pid dex f.buyer
+  seller : PortfolioOf c pid dex f.seller
+  two : f.buyer ≠ f.seller
+  market : MarketOf c pid dex f.market
 
-/-- What two hold together on a side is at most its contracts. -/
-theorem heldOf_two {s : Impl.Settle.Side} {u v : UInt64} (le : s.contracts.toNat ≤ s.units.toNat)
-    (within : u.toNat + v.toNat ≤ s.units.toNat) : heldOf s u + heldOf s v ≤ s.contracts.toNat := by
-  unfold heldOf TradeSides.worth
-  split
-  · omega
-  · refine Nat.le_of_mul_le_mul_right ?_ (show 0 < s.units.toNat by omega)
-    have a := Nat.div_mul_le_self (u.toNat * s.contracts.toNat) s.units.toNat
-    have b := Nat.div_mul_le_self (v.toNat * s.contracts.toNat) s.units.toNat
-    have c := Nat.mul_le_mul_right s.contracts.toNat within
-    rw [Nat.add_mul] at c ⊢
-    rw [Nat.mul_comm s.contracts.toNat s.units.toNat]
-    omega
+theorem Real.accounts (r : Real c pid dex f) : Two c pid dex f := ⟨r.sane, r.buyer, r.seller, r.two, r.market⟩
+
+theorem Two.inside (r : Two c pid dex f) : Inside c f.buyer f.seller f.market :=
+  two_inside r.sane r.buyer r.seller r.two r.market
+
+attribute [local irreducible] marketAt legAt in
+/-- The two positions are within what their sides count, and together they are too. -/
+theorem Two.sides (r : Two c pid dex f) :
+    Proofs.TradeEffects.Sound (bookOf (f.m c)) (buyerHas c f) (sellerHas c f) ∧
+    (TradeSides.partsNat (bookOf (f.m c)).long.factor (buyerHas c f).long (buyerHas c f).factor +
+      TradeSides.partsNat (bookOf (f.m c)).long.factor (sellerHas c f).long (sellerHas c f).factor ≤
+      (bookOf (f.m c)).long.contracts.toNat * PARTS.toNat) ∧
+    (TradeSides.partsNat (bookOf (f.m c)).short.factor (buyerHas c f).short (buyerHas c f).factor +
+      TradeSides.partsNat (bookOf (f.m c)).short.factor (sellerHas c f).short (sellerHas c f).factor ≤
+      (bookOf (f.m c)).short.contracts.toNat * PARTS.toNat) := by
+  have inside := r.inside
+  have a := written_leg r.sane r.buyer f.market
+  have b := written_leg r.sane r.seller f.market
+  have long : Proofs.TradeDone.size (bookOf (f.m c)).long.factor (buyerHas c f).long (buyerHas c f).factor +
+      Proofs.TradeDone.size (bookOf (f.m c)).long.factor (sellerHas c f).long (sellerHas c f).factor ≤
+      ((bookOf (f.m c)).long.contracts.toNat : Rat) := inside.exactLong
+  have short : Proofs.TradeDone.size (bookOf (f.m c)).short.factor (buyerHas c f).short (buyerHas c f).factor +
+      Proofs.TradeDone.size (bookOf (f.m c)).short.factor (sellerHas c f).short (sellerHas c f).factor ≤
+      ((bookOf (f.m c)).short.contracts.toNat : Rat) := inside.exactShort
+  have nonneg (s q g : UInt64) : 0 ≤ Proofs.TradeDone.size s q g := by
+    unfold Proofs.TradeDone.size
+    rw [Rat.div_def]
+    refine Rat.mul_nonneg Rat.natCast_nonneg ?_
+    rcases Nat.eq_zero_or_pos (g.toNat * Audit.PARTS) with zero | pos
+    · rw [zero]
+      decide +kernel
+    · exact Rat.le_of_lt (Rat.inv_pos.mpr (Rat.natCast_pos.mpr pos))
+  have part : ∀ {x y z : Rat}, x + y ≤ z → 0 ≤ x → 0 ≤ y → x ≤ z ∧ y ≤ z := by grind
+  have l := part long (nonneg ..) (nonneg ..)
+  have s := part short (nonneg ..) (nonneg ..)
+  exact ⟨⟨⟨one_side _, one_side _⟩, within_of a.1 l.1, within_of a.2 s.1, within_of b.1 l.2, within_of b.2 s.2⟩,
+    pair_of a.1 b.1 long, pair_of a.2 b.2 short⟩
+
+theorem Real.sound (r : Real c pid dex f) :
+    Proofs.TradeEffects.Sound (bookOf (f.m c)) (buyerHas c f) (sellerHas c f) := r.accounts.sides.1
+
+/-- What the two hold together on the side where they take off is at most its contracts. -/
+theorem heldOf_two {s : Impl.Settle.Side} {u v g h : UInt64} (one : Proofs.Settle.Written u g)
+    (two : Proofs.Settle.Written v h)
+    (pair : TradeSides.partsNat s.factor u g + TradeSides.partsNat s.factor v h ≤ s.contracts.toNat * PARTS.toNat) :
+    heldOf s u g + heldOf s v h ≤ s.contracts.toNat := by
+  rw [← Proofs.TradeEffects.heldOf_parts s one, ← Proofs.TradeEffects.heldOf_parts s two,
+    show PARTS.toNat = 1000000 from rfl] at *
+  omega
 
 theorem Real.held (r : Real c pid dex f) :
     (-position c f.buyer f.market).toNat = shortHeld c f ∧ (position c f.seller f.market).toNat = longHeld c f := by
   rw [position_eq r.sane r.buyer, position_eq r.sane r.seller]
-  have zero (s : Impl.Settle.Side) := Proofs.TradeEffects.heldOf_zero s
+  have zero (s : Impl.Settle.Side) (g : UInt64) := Proofs.TradeEffects.heldOf_zero s g
   dsimp only [shortHeld, longHeld, buyerHas, sellerHas, Fill.m]
   unfold Proofs.TradeEffects.position
   constructor
@@ -87,16 +125,19 @@ theorem Real.held (r : Real c pid dex f) :
 
 theorem Real.limits (r : Real c pid dex f) : Limits (f.m c) := r.sane.limits _ r.market
 
+attribute [local irreducible] marketAt legAt in
 /-- Neither trader holds more contracts than a market may have. -/
 theorem Real.small (r : Real c pid dex f) : longHeld c f ≤ 10 ^ 13 ∧ shortHeld c f ≤ 10 ^ 13 := by
-  obtain ⟨h1, h2, -, -⟩ := two_inside r.sane r.buyer r.seller r.two r.market
-  obtain ⟨-, long, short, l1, l2, -⟩ := r.limits
-  have a := heldOf_two (s := (bookOf (f.m c)).long) (UInt64.le_iff_toNat_le.mp l1) h1
-  have b := heldOf_two (s := (bookOf (f.m c)).short) (UInt64.le_iff_toNat_le.mp l2) h2
+  obtain ⟨-, longs, shorts⟩ := r.accounts.sides
+  have a := written_leg r.sane r.buyer f.market
+  have b := written_leg r.sane r.seller f.market
+  obtain ⟨-, long, short, -⟩ := r.limits
+  have l := heldOf_two a.1 b.1 longs
+  have s := heldOf_two a.2 b.2 shorts
   have long : (bookOf (f.m c)).long.contracts.toNat ≤ 10 ^ 13 := UInt64.le_iff_toNat_le.mp long
   have short : (bookOf (f.m c)).short.contracts.toNat ≤ 10 ^ 13 := UInt64.le_iff_toNat_le.mp short
-  exact ⟨Nat.le_trans (Nat.le_trans (Nat.le_add_left ..) a) long,
-    Nat.le_trans (Nat.le_trans (Nat.le_add_right ..) b) short⟩
+  exact ⟨Nat.le_trans (Nat.le_trans (Nat.le_add_left ..) l) long,
+    Nat.le_trans (Nat.le_trans (Nat.le_add_right ..) s) short⟩
 
 /-- So an order that the market allows is small too: what opens has to fit into the market. -/
 theorem Real.qty_le (r : Real c pid dex f) : f.qty ≤ 4 * 10 ^ 13 := by
@@ -121,8 +162,9 @@ theorem Real.split (r : Real c pid dex f) : (parts c f).closes.toNat = f.bothClo
     (parts c f).over.toNat = f.handedOver c ∧ (parts c f).opens.toNat = f.bothOpen c ∧
     f.bothClose c + f.handedOver c + f.bothOpen c = f.qty := by
   obtain ⟨h1, h2, h3⟩ := split_ok (orderOf f).qty (.ofNat (shortHeld c f)) (.ofNat (longHeld c f))
-  rw [ofNat_toNat (Nat.lt_of_le_of_lt (heldOf_le _ _) (UInt64.toNat_lt _)),
-    ofNat_toNat (Nat.lt_of_le_of_lt (heldOf_le _ _) (UInt64.toNat_lt _))] at h1 h2
+  have small := r.small
+  rw [ofNat_toNat (Nat.lt_of_le_of_lt small.2 (by decide)), ofNat_toNat (Nat.lt_of_le_of_lt small.1 (by decide))]
+    at h1 h2
   have q : (orderOf f).qty.toNat = f.qty := ofNat_toNat r.qty
   obtain ⟨a, b⟩ := r.held
   unfold Fill.bothOpen Fill.handedOver Fill.bothClose
@@ -139,7 +181,7 @@ theorem Real.adds (r : Real c pid dex f) : ((parts c f).charged true).toNat = f.
   have takes : (parts c f).buyerTakes = decide (f.bothClose c < (position c f.seller f.market).toNat) := by
     rw [r.held.2, ← h1]
     refine decide_eq_decide.mpr (UInt64.lt_iff_toNat_lt.trans ?_)
-    rw [ofNat_toNat (Nat.lt_of_le_of_lt (heldOf_le _ _) (UInt64.toNat_lt _))]
+    rw [ofNat_toNat (Nat.lt_of_le_of_lt r.small.1 (by decide))]
     rfl
   have z : (0 : UInt64).toNat = 0 := rfl
   have no : ¬ f.seller = f.buyer := fun e => r.two e.symm
@@ -195,7 +237,7 @@ theorem Real.cost (r : Real c pid dex f) :
 
 theorem Real.outside (r : Real c pid dex f) : Far (termsOf (f.m c)) (priceOf c f) ↔ f.Outside c := by
   have limits := r.sane.limits _ r.market
-  have order := UInt64.le_iff_toNat_le.mp limits.2.2.2.2.2.2.2.2.1.2.1
+  have order := UInt64.le_iff_toNat_le.mp limits.2.2.2.2.2.2.2.2.2.2.2.1.2.1
   have d : ((termsOf (f.m c)).imBps - (termsOf (f.m c)).mmBps).toNat = (f.m c).imBps.toNat - (f.m c).mmBps.toNat :=
     sub_toNat order
   have e : (termsOf (f.m c)).mark.toNat = f.mark c := rfl
@@ -208,7 +250,7 @@ theorem Real.outside (r : Real c pid dex f) : Far (termsOf (f.m c)) (priceOf c f
 /-! ### What the price did since the last settling -/
 
 theorem booked_leg (m : Rec.Market) (l : Rec.Leg) (owed : UInt64) (pool : Impl.Settle.Pool) (h : pool.owed = owed)
-    (kind : (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧ (l.side = SIDE_FLAT ↔ l.rawBasis = 0)) :
+    (kind : (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧ (l.side = SIDE_FLAT ↔ l.qty = 0)) :
     booked (pick (holding l).long (bookOf m).long.k (bookOf m).short.k) pool (asTrader (holding l)) =
       resultOf m owed.toNat l := by
   subst h
@@ -218,7 +260,7 @@ theorem booked_leg (m : Rec.Market) (l : Rec.Leg) (owed : UInt64) (pool : Impl.S
   unfold resultOf booked accrued Positions.most
   rcases side with s | s | s
   · have none := zero.mp s
-    have e : (asTrader (holding l)).units.toNat = 0 := by
+    have e : (asTrader (holding l)).qty.toNat = 0 := by
       unfold asTrader holding
       rw [none]
       simp
@@ -226,49 +268,29 @@ theorem booked_leg (m : Rec.Market) (l : Rec.Leg) (owed : UInt64) (pool : Impl.S
     rw [Int.natCast_zero, Int.zero_mul, Int.zero_ediv]
     change max _ (min _ (2 ^ 64 - 1 - ((max pool.owed.toNat l.posPnl.toNat : Nat) : Int))) = _
     omega
-  · have some : ¬ l.rawBasis = 0 := fun h => absurd (zero.mpr h) (s ▸ by decide)
+  all_goals
+    have some : ¬ l.qty = 0 := fun h => absurd (zero.mpr h) (s ▸ by decide)
+    have ls : ¬ SIDE_LONG = SIDE_SHORT := by decide
+    have sl : ¬ SIDE_SHORT = SIDE_LONG := by decide
     have k : pick (holding l).long (bookOf m).long.k (bookOf m).short.k = index m l.side := by
       unfold pick holding index
-      simp [s, some, bookOf]
-    have u : (asTrader (holding l)).units = l.rawBasis := by
+      simp [s, some, bookOf, sl]
+    have u : (asTrader (holding l)).qty = l.qty := by
       unfold asTrader holding
-      have : ¬ SIDE_LONG = SIDE_SHORT := by decide
-      simp [s, this]
+      simp [s, ls, sl]
     rw [k, u, ite_eq_right (s ▸ by decide)]
-    change max _ (min ((l.rawBasis.toNat : Int) * (_ - l.entryK.toNat) / _)
+    change max _ (min ((l.qty.toNat : Int) * Proofs.Settle.movedBy _ l.entryK l.factor / _)
       (_ - max pool.owed.toNat l.posPnl.toNat)) = _
+    have same : Proofs.Settle.movedBy (index m l.side) l.entryK l.factor = moved l (index m l.side) := rfl
+    rw [same, show Percolator.PARTS.toNat = Audit.PARTS from rfl]
     dsimp only
-    generalize (l.rawBasis.toNat : Int) * _ / _ = x
-    omega
-  · have k : pick (holding l).long (bookOf m).long.k (bookOf m).short.k = index m l.side := by
-      have : ¬ SIDE_SHORT = SIDE_LONG := by decide
-      unfold pick holding index
-      simp [s, this, bookOf]
-    have u : (asTrader (holding l)).units = l.rawBasis := by
-      unfold asTrader holding
-      have : ¬ SIDE_SHORT = SIDE_LONG := by decide
-      simp [s, this]
-    rw [k, u, ite_eq_right (s ▸ by decide)]
-    change max _ (min ((l.rawBasis.toNat : Int) * (_ - l.entryK.toNat) / _)
-      (_ - max pool.owed.toNat l.posPnl.toNat)) = _
-    dsimp only
-    generalize (l.rawBasis.toNat : Int) * _ / _ = x
+    generalize (l.qty.toNat : Int) * moved l _ / _ = x
     omega
 
 theorem unpaid_leg (l : Rec.Leg) : l.posPnl = (holding l).unpaid := rfl
 theorem unpaid_trader (x : Position) : (asTrader x).unpaid = x.unpaid := rfl
 theorem owed_pool (m : Rec.Market) : (bookOf m).pool.owed = m.totalPosPnl := rfl
 theorem result_none (m : Rec.Market) (owed : Nat) : resultOf m owed noPosition = 0 := ite_eq_left rfl
-
-/-- The accounts of a fill, without what the market allows: what the losses can be read with. -/
-structure Two (c : Chain) (pid dex : Pubkey) (f : Fill) : Prop where
-  sane : Sane c pid dex
-  buyer : PortfolioOf c pid dex f.buyer
-  seller : PortfolioOf c pid dex f.seller
-  two : f.buyer ≠ f.seller
-  market : MarketOf c pid dex f.market
-
-theorem Real.accounts (r : Real c pid dex f) : Two c pid dex f := ⟨r.sane, r.buyer, r.seller, r.two, r.market⟩
 
 /-- What `book` finds in the pool for the buyer, and for the seller, who is booked second. -/
 abbrev poolOf (c : Chain) (f : Fill) : Impl.Settle.Pool := (bookOf (f.m c)).pool
@@ -298,7 +320,7 @@ theorem loss_pool (k : UInt64) (p p' : Impl.Settle.Pool) (x : Impl.Settle.Trader
 
 theorem Two.owed (r : Two c pid dex f) :
     (buyerHas c f).unpaid.toNat + (sellerHas c f).unpaid.toNat ≤ (f.m c).totalPosPnl.toNat := by
-  have h := (two_inside r.sane r.buyer r.seller r.two r.market).2.2.1
+  have h := r.inside.owed
   rw [unpaid_leg, unpaid_leg] at h
   exact h
 

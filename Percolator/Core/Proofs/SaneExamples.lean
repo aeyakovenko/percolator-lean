@@ -119,11 +119,14 @@ open Percolator.Core.Proofs.ClearPosition.Examples (key bytes fast)
 def resolved : ChainAcct :=
   ⟨key 11, key 1, 1, bytes Rec.Market.size.toNat [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, STATUS_RESOLVED),
       (8, 7), (16, 10),
-    (112, 9), (280, 100), (303, 0x40), (455, 0x40), (360, 4), (376, 5), (408, 4), (416, 5), (256, 1)], false⟩
+    (112, 9), (280, 100), (303, 0x40), (455, 0x40), (495, 0x40), (360, 4), (376, 5), (408, 4), (416, 5), (256, 1),
+    -- both factors are one: nobody has a position
+    (474, 0x64), (475, 0xA7), (476, 0xB3), (477, 0xB6), (478, 0xE0), (479, 0x0D),
+    (482, 0x64), (483, 0xA7), (484, 0xB3), (485, 0xB6), (486, 0xE0), (487, 0x0D)], false⟩
 
 /-- A closed position in that market, with a gain of 5 that is not paid yet. -/
 def owed : ChainAcct :=
-  ⟨key 12, key 1, 1, bytes 904 [(0, 0x50), (1, 0x46), (2, 0x4C), (3, 0x4F), (8, 10), (136, 1), (144, 7), (152, 11),
+  ⟨key 12, key 1, 1, bytes 968 [(0, 0x50), (1, 0x46), (2, 0x4C), (3, 0x4F), (8, 10), (136, 1), (144, 7), (152, 11),
     (200, 5)], false⟩
 
 def resolvedChain : Chain := WitnessAuto.mkChain 1 [resolved, owed]
@@ -184,8 +187,10 @@ theorem rich {k : Pubkey} {n : Nat} (h : (resolvedChain.acctOrEmpty k).data.size
 
 theorem sane_resolved : Sane resolvedChain (key 1) (key 10) := by
   have sums : let m := marketAt resolvedChain (key 11)
-      heldIn resolvedChain [key 12] (key 11) (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-      heldIn resolvedChain [key 12] (key 11) (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+      heldIn resolvedChain [key 12] (key 11) (Positions.holds SIDE_LONG) ≤ m.holdersLong.toNat ∧
+      heldIn resolvedChain [key 12] (key 11) (Positions.holds SIDE_SHORT) ≤ m.holdersShort.toNat ∧
+      0 ≤ withoutHolder resolvedChain [key 12] (key 11) SIDE_LONG ∧
+      0 ≤ withoutHolder resolvedChain [key 12] (key 11) SIDE_SHORT ∧
       heldIn resolvedChain [key 12] (key 11) (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
       heldIn resolvedChain [key 12] (key 11) (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
     fast!
@@ -195,14 +200,15 @@ theorem sane_resolved : Sane resolvedChain (key 1) (key 10) := by
   have one : positions resolvedChain (key 12) = [positionIn (resolvedChain.acctOrEmpty (key 12)).data 0] := by fast!
   have leg : let l := positionIn (resolvedChain.acctOrEmpty (key 12)).data 0
       l.market = key 11 ∧ l.marketId = (marketAt resolvedChain (key 11)).marketId ∧ l.side = SIDE_FLAT ∧
-      0 < l.posPnl ∧ l.rawBasis = 0 ∧ l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by fast!
+      0 < l.posPnl ∧ l.qty = 0 ∧ l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by fast!
   have limits : Limits (marketAt resolvedChain (key 11)) := by
     unfold Limits
     decide +kernel
   refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => ?_, fun k hk => ?_⟩
   · obtain rfl := only_market hk
     match ps, once, all with
-    | [], _, _ => exact ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
+    | [], _, _ =>
+      exact ⟨Nat.zero_le _, Nat.zero_le _, by decide +kernel, by decide +kernel, Nat.zero_le _, Nat.zero_le _⟩
     | [p], _, all =>
       obtain rfl := only_portfolio (all p List.mem_cons_self)
       exact sums
@@ -216,13 +222,13 @@ theorem sane_resolved : Sane resolvedChain (key 1) (key 10) := by
     rw [one] at hl
     obtain rfl := List.mem_singleton.mp hl
     rw [l1, l2, l3]
-    exact ⟨isMarket, rfl, .inr l4, .inl rfl, ⟨fun _ => l5, fun _ => rfl⟩, fun h => absurd rfl h, l6, l7⟩
+    exact ⟨isMarket, rfl, .inr l4, .inl rfl, ⟨fun _ => l5, fun _ => rfl⟩, fun h => absurd rfl h, fun h => absurd rfl h, l6, l7⟩
   · obtain rfl := only_market hk
     exact ⟨limits, by decide +kernel⟩
   · rcases hk with ⟨-, hk⟩ | hk | hk
     · exact rich (n := 79) hk.2.1
-    · exact rich (n := 471) hk.2.1
-    · exact rich (n := 903) hk.2.1
+    · exact rich (n := 519) hk.2.1
+    · exact rich (n := 967) hk.2.1
 
 def claim : Resolve.ClaimCall where
   c := resolvedChain
@@ -252,7 +258,7 @@ theorem claim_paid : claim.ok ∧ Sane claim.c claim.pid claim.mkt.before.dex �
     decide +kernel
   have rest : claim.pfl.before.dex = claim.mkt.before.dex ∧ claim.mkt.before.status = STATUS_RESOLVED ∧
       claim.index < MAX_LEGS.toNat ∧ claim.leg.active ≠ 0 ∧ claim.leg.market = claim.mkt.key ∧
-      claim.leg.side = SIDE_FLAT ∧ claim.leg.rawBasis = 0 ∧ claim.leg.lockedMm = 0 ∧
+      claim.leg.side = SIDE_FLAT ∧ claim.leg.qty = 0 ∧ claim.leg.lockedMm = 0 ∧
       claim.pay ≤ claim.mkt.before.realizedPool.toNat ∧ claim.leg.posPnl ≤ claim.mkt.before.totalPosPnl := by
     decide +kernel
   have fits : Audit.Fits (claim.pfl.before.capital.toNat + claim.pay) := by

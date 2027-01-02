@@ -21,10 +21,10 @@ def examplePortfolio (isOpen : Bool) : ChainAcct :=
       u64ToLeBytes 280_000 ++ u64ToLeBytes 280_000 ++ u64ToLeBytes 500_000 ++
       -- the position: its place is taken, long, its market
       [1, SIDE_LONG] ++ List.replicate 14 0 ++ pubkeyToBytes abiWMktKey ++
-      -- units, value index, unpaid gain, both margins, lock
-      u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ u64ToLeBytes 0 ++ u64ToLeBytes 280_000 ++
-      u64ToLeBytes 500_000 ++ u64ToLeBytes 280_000 ++ List.replicate 672 0
-    else List.replicate 792 0)⟩⟩, false⟩
+      -- size, value index, unpaid gain, both margins, lock, the side's factor when written
+      u64ToLeBytes 1_000_000_000_000 ++ u64ToLeBytes 1_000_000 ++ u64ToLeBytes 0 ++ u64ToLeBytes 280_000 ++
+      u64ToLeBytes 500_000 ++ u64ToLeBytes 280_000 ++ u64ToLeBytes FACTOR_ONE ++ List.replicate 728 0
+    else List.replicate 856 0)⟩⟩, false⟩
 
 /-- An active market with one contract on each side, at a price of $1, 50% initial and 28% maintenance margin. -/
 def exampleMarket : ChainAcct :=
@@ -34,11 +34,12 @@ def exampleMarket : ChainAcct :=
     -- the price, its slot, the premium average, and the value index of both sides
     u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1 ++ u64ToLeBytes PREM_ZERO ++ u64ToLeBytes 1_000_000 ++
     u64ToLeBytes 1_000_000 ++
-    -- contracts and units, long and short, and two positions
-    u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++
+    -- contracts and holders, long and short, and two positions
+    u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1 ++ u64ToLeBytes 1 ++
     u64ToLeBytes 2 ++ List.replicate 80 0 ++
-    -- the slot of the premium, and no funding owed
-    u64ToLeBytes 0 ++ u64ToLeBytes PREM_ZERO ++ List.replicate 16 0⟩⟩, false⟩
+    -- the slot of the premium, no funding owed, and both factors: one
+    u64ToLeBytes 0 ++ u64ToLeBytes PREM_ZERO ++ List.replicate 16 0 ++ u64ToLeBytes FACTOR_ONE ++
+    u64ToLeBytes FACTOR_ONE ++ List.replicate 32 0⟩⟩, false⟩
 
 /-- 300,000 of free money, alone or with an open position. -/
 def exampleChain (isOpen : Bool) : Chain :=
@@ -125,10 +126,14 @@ theorem example_allowed : (example_ true).Allowed := by
     refine ⟨⟨?_, ?_, ?_, ?_⟩, (example_ true).metas.take 7, ⟨abiWMktKey, false⟩, [], rfl, ?_, rfl, ?_⟩
     all_goals decide +kernel
 
+theorem example_factors : ∀ l ∈ (example_ true).positions, 0 < l.factor.toNat ∧
+    (Audit.sideFactor l (marketAt (example_ true).c l.market)).toNat ≤ l.factor.toNat := by
+  decide +kernel
+
 theorem examples : Examples :=
   ⟨⟨example_ false, example_basic false, example_tokens false, example_funded false, example_flat, by decide +kernel,
       worksWithoutPositions _ (example_basic false) (example_tokens false) example_flat (by decide +kernel)⟩,
     ⟨example_ true, example_allowed, example_tokens true, example_funded true, by decide +kernel, by decide +kernel,
-      works _ example_allowed (example_tokens true)⟩⟩
+      works_of _ example_allowed (example_tokens true) fun _ => sound_of_factors _ example_factors⟩⟩
 
 end Percolator.Core.Proofs.Withdraw

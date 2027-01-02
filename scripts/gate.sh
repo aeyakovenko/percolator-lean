@@ -2,6 +2,7 @@
 # Gate before a push: rebase, then build what you changed and every file that imports it directly. Modules that use a
 # changed definition or statement only indirectly are counted, not built: the full build after the push checks them.
 # The #impl_check of every program that contains a changed file is built too.
+# scripts/AxiomAudit.lean (every sentence of an Audit page has a proof) runs only when every module is built.
 #   scripts/gate.sh          rebase on origin/main and build; if main moved, one small second pass; it never pushes
 #   scripts/gate.sh --many   also when more than 40 modules are changed or import a change directly
 #   scripts/gate.sh --far    also build the modules that use a changed definition indirectly; that can be hundreds
@@ -11,7 +12,7 @@
 # The second pass builds only the modules that use both the branch and what main got meanwhile. There is never a third:
 # the last line names the commits of main that were not built with the branch, and the full build checks them.
 set -euo pipefail
-help=$(sed -n 2,12p "$0")
+help=$(sed -n 2,13p "$0")
 cd "$(git rev-parse --show-toplevel)"
 many=0 list=0 same=0 build_far=0 base=origin/main far=()
 while [ $# -gt 0 ]; do
@@ -132,12 +133,27 @@ report() {
   fi
 }
 
+# The axioms of every module and a proof for every sentence of the pages. It imports all of Percolator, so it can only
+# run when every module is up to date. It is never left out without a line that says so.
+sentences() {
+  local why="a proof may have gone"
+  if lake build --no-build Percolator >/dev/null 2>&1; then
+    lake env lean -DwarningAsError=true scripts/AxiomAudit.lean ||
+      { echo "scripts/AxiomAudit.lean refuses: a sentence has no proof, or a proof uses another axiom"; exit 1; }
+    return
+  fi
+  ! git diff --name-only "$base" -- | grep -qE '(^|/)Audit(/|\.lean$)' || why="AN AUDIT PAGE CHANGED"
+  echo "NOTE the sentence check (scripts/AxiomAudit.lean) did NOT run, not all modules are built ($why):" \
+    "the full build must run it"
+}
+
 run_build() {
   if [ ${#build[@]} -gt 40 ] && [ $many = 0 ]; then echo "more than 40 modules: go on with --many"; exit 3; fi
   local targets=("${build[@]}")
   [ $build_far = 0 ] || targets+=("${far[@]}")
   [ ${#targets[@]} = 0 ] || nice -n 10 lake build --wfail "${targets[@]}"
   audit
+  sentences
 }
 
 if [ $list = 1 ]; then collect; report; exit 0; fi

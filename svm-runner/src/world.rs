@@ -6,6 +6,10 @@ use crate::new_market::{market_at, Terms};
 
 /// One contract, and one dollar.
 pub(crate) const U: u64 = POS_SCALE;
+/// A position's size is written in millionths of a contract.
+pub(crate) const PARTS: u128 = 1_000_000;
+/// The factor of a side that no bankruptcy has cut.
+pub(crate) const FACTOR_ONE: u64 = 1_000_000_000_000_000_000;
 /// The first price of a market here.
 pub(crate) const PRICE: u64 = 100 * U;
 pub(crate) const MAX_MOVE_BPS: u64 = 75;
@@ -77,15 +81,15 @@ pub(crate) struct Owner {
 #[derive(Clone, Copy)]
 pub(crate) struct Order {
     pub mkt: Address,
-    pub units: u64,
+    pub qty: u64,
     pub price: u64,
     pub buyer_only_reduces: bool,
     pub seller_only_reduces: bool,
 }
 
 impl Order {
-    pub fn of(mkt: Address, units: u64) -> Self {
-        Order { mkt, units, price: 0, buyer_only_reduces: false, seller_only_reduces: false }
+    pub fn of(mkt: Address, qty: u64) -> Self {
+        Order { mkt, qty, price: 0, buyer_only_reduces: false, seller_only_reduces: false }
     }
 }
 
@@ -295,9 +299,12 @@ impl World {
         self.data(pfl)[size("Portfolio")..].chunks(size("Leg")).map(|p| p.to_vec()).collect()
     }
 
-    /// Contracts in the position, before cuts of its side.
-    pub fn units(&self, o: &Owner, mkt: Address) -> u64 {
-        self.of_position(o, mkt, "rawBasis")
+    /// Whole contracts of the position: `qty * side factor / (factor * PARTS)`, rounded down. 0 without one.
+    pub fn contracts(&self, o: &Owner, mkt: Address) -> u64 {
+        let Some(p) = self.position(o.pfl, mkt) else { return 0 };
+        let of = |name| number(&p, 0, "Leg", name) as u128;
+        let side = if of("side") == 1 { "factorLong" } else { "factorShort" };
+        (of("qty") * self.of_market(mkt, side) as u128 / (of("factor").max(1) * PARTS)) as u64
     }
 
     /// A number of the position in this market, 0 without one.
@@ -373,9 +380,9 @@ impl World {
         self.ix(data, accounts)
     }
 
-    /// Op 11: `buyer` buys `units` from `seller`. Price 0 is the mark.
-    pub fn trade_ix(&self, mkt: Address, buyer: &Owner, seller: &Owner, units: u64, price: u64) -> Instruction {
-        self.trades_ix(buyer, seller, &[Order { price, ..Order::of(mkt, units) }])
+    /// Op 11: `buyer` buys `qty` from `seller`. Price 0 is the mark.
+    pub fn trade_ix(&self, mkt: Address, buyer: &Owner, seller: &Owner, qty: u64, price: u64) -> Instruction {
+        self.trades_ix(buyer, seller, &[Order { price, ..Order::of(mkt, qty) }])
     }
 
     /// Op 11 in several markets at once. All markets that are traded or that one of the two holds are passed, in
@@ -396,16 +403,16 @@ impl World {
         for m in &markets {
             let o = order(m).copied().unwrap_or(Order::of(*m, 0));
             data.extend([o.buyer_only_reduces as u8, o.seller_only_reduces as u8]);
-            data.extend(o.units.to_le_bytes());
+            data.extend(o.qty.to_le_bytes());
             data.extend(o.price.to_le_bytes());
         }
         accounts.extend(markets.iter().map(|m| AccountMeta::new(*m, false)));
         self.ix(data, accounts)
     }
 
-    /// `buyer` buys `units` from `seller` at the mark.
-    pub fn trade(&mut self, mkt: Address, buyer: &Owner, seller: &Owner, units: u64) -> Sent {
-        self.send(self.trade_ix(mkt, buyer, seller, units, 0), &[&buyer.kp, &seller.kp])
+    /// `buyer` buys `qty` from `seller` at the mark.
+    pub fn trade(&mut self, mkt: Address, buyer: &Owner, seller: &Owner, qty: u64) -> Sent {
+        self.send(self.trade_ix(mkt, buyer, seller, qty, 0), &[&buyer.kp, &seller.kp])
     }
 
     /// Op 15: `taker` takes up to `contracts` of the loser's position. All markets that one of the two holds are
@@ -532,6 +539,15 @@ impl World {
             self.price(mkt, new);
         }
         there
+    }
+
+    /// Solana's clock goes on, and the slot stays: what a deposit into a cross-margin buffer adds counts after an hour
+    /// has passed and the next one too, from the next price on.
+    pub fn hours(&mut self, hours: i64) {
+        let mut clock: solana_clock::Clock = self.svm.get_sysvar();
+        clock.unix_timestamp += 3_600 * hours;
+        self.svm.set_sysvar(&clock);
+        self.svm.expire_blockhash();
     }
 
     pub fn wait(&mut self, slots: u64) {

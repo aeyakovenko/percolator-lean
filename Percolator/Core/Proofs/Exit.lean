@@ -220,7 +220,7 @@ theorem one_here {c : Chain} {pid dex mkt p : Pubkey} (sane : Sane c pid dex) (_
 /-- What a portfolio has as an unpaid gain in a market is part of what the market owes. -/
 theorem gainKept_le {c : Chain} {pid dex mkt p : Pubkey} (sane : Sane c pid dex) (is : MarketOf c pid dex mkt)
     (isP : PortfolioOf c pid dex p) : gainKept c mkt p ≤ (marketAt c mkt).totalPosPnl.toNat := by
-  have sum := (sane.1 [p] (by simp) (fun q m => List.mem_singleton.mp m ▸ isP) mkt is).2.2.1
+  have sum := (sane.1 [p] (by simp) (fun q m => List.mem_singleton.mp m ▸ isP) mkt is).2.2.2.2.1
   simpa [heldIn, gainKept] using sum
 
 /-- A loss does not depend on what the market owes. -/
@@ -231,7 +231,7 @@ theorem loss_of_price (m m' : Rec.Market) (owed owed' : Nat) (l : Rec.Leg) (same
   split
   · rfl
   dsimp only
-  generalize (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+  generalize (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
     (POS_SCALE.toNat * K_SCALE.toNat) = x
   omega
 
@@ -257,7 +257,7 @@ theorem uncut (m : Rec.Market) (owed : Nat) (l : Rec.Leg) (room : owed + (rawRes
     refine .inl ?_
     dsimp only
     revert room
-    generalize (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+    generalize (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
       (POS_SCALE.toNat * K_SCALE.toNat) = x
     intro room
     omega
@@ -268,7 +268,7 @@ theorem result_le_raw (m : Rec.Market) (owed : Nat) (l : Rec.Leg) :
   split
   · exact Nat.le_refl _
   dsimp only
-  generalize (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+  generalize (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
     (POS_SCALE.toNat * K_SCALE.toNat) = x
   omega
 
@@ -347,7 +347,7 @@ theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex va
     opcode := by decide, policy := defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked := unlinked_nil }
   -- nothing is left to count
   obtain ⟨ps, once, are, all, counted⟩ := r.exact.1
-  have zero : ∀ f : Rec.Leg → Nat, (∀ l : Rec.Leg, l.side = SIDE_FLAT → l.rawBasis = 0 → f l = 0) →
+  have zero : ∀ f : Rec.Leg → Nat, (∀ l : Rec.Leg, l.side = SIDE_FLAT → l.qty = 0 → f l = 0) →
       heldIn c ps mkt f = 0 := by
     intro f none
     refine sum_zero fun p mem x mx => ?_
@@ -359,24 +359,17 @@ theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex va
   have old := counted mkt is
   unfold Counted at old
   obtain ⟨long, short, count⟩ := old
-  have longZ : (marketAt c mkt).rawBasisLong = 0 := by
-    refine UInt64.toNat_inj.mp (long.symm.trans (zero _ fun l _ raw => ?_))
-    simp [units, raw]
-  have shortZ : (marketAt c mkt).rawBasisShort = 0 := by
-    refine UInt64.toNat_inj.mp (short.symm.trans (zero _ fun l _ raw => ?_))
-    simp [units, raw]
+  have longZ : (marketAt c mkt).holdersLong = 0 := by
+    refine UInt64.toNat_inj.mp (long.symm.trans (zero _ fun l side _ => ?_))
+    simp [holds, side, show SIDE_FLAT ≠ SIDE_LONG from by decide]
+  have shortZ : (marketAt c mkt).holdersShort = 0 := by
+    refine UInt64.toNat_inj.mp (short.symm.trans (zero _ fun l side _ => ?_))
+    simp [holds, side, show SIDE_FLAT ≠ SIDE_SHORT from by decide]
   have countZ : (marketAt c mkt).activeLegs = 0 := by
     refine UInt64.toNat_inj.mp (count.symm.trans (zero _ fun l side _ => ?_))
     simp [side]
   have limits := (r.sane.2.2.1 mkt is).1
-  have oiL : (marketAt c mkt).oiLong = 0 := by
-    have le := UInt64.le_iff_toNat_le.mp limits.2.2.2.1
-    rw [longZ] at le
-    exact UInt64.toNat_inj.mp (Nat.le_zero.mp le)
-  have oiS : (marketAt c mkt).oiShort = 0 := by
-    have le := UInt64.le_iff_toNat_le.mp limits.2.2.2.2.1
-    rw [shortZ] at le
-    exact UInt64.toNat_inj.mp (Nat.le_zero.mp le)
+  obtain ⟨oiL, oiS⟩ := limits.2.2.2.2.2.2.2.2.2.1 ⟨longZ, shortZ⟩
   have lives := r.sane.2.2.2 mkt (.inr (.inl is))
   have record : Audit.MarketAt d.mkt.old d.pid := ⟨lives, is.1, is.2.1, is.2.2.1⟩
   have up : d.mkt.writable := by
@@ -457,7 +450,7 @@ theorem claim {c : Chain} {pid dex vault mkt p : Pubkey} (r : Ready c pid dex va
     change positionIn (c.acctOrEmpty p).data d.index = _
     rw [index]
   have gain : (positionIn (c.acctOrEmpty p).data j).posPnl ≤ (marketAt c mkt).totalPosPnl := by
-    have sum := (r.sane.1 [p] (by simp) (fun q m => List.mem_singleton.mp m ▸ isP) mkt is).2.2.1
+    have sum := (r.sane.1 [p] (by simp) (fun q m => List.mem_singleton.mp m ▸ isP) mkt is).2.2.2.2.1
     refine UInt64.le_iff_toNat_le.mpr (Nat.le_trans ?_ sum)
     have mem : positionIn (c.acctOrEmpty p).data j ∈ (positions c p).filter (·.market = mkt) :=
       List.mem_filter.mpr ⟨has, by simpa using here⟩
@@ -527,7 +520,7 @@ theorem claim {c : Chain} {pid dex vault mkt p : Pubkey} (r : Ready c pid dex va
   have legFlat : d.leg.side = SIDE_FLAT := by
     rw [leg]
     exact flat
-  have legEmpty : d.leg.rawBasis = 0 := by
+  have legEmpty : d.leg.qty = 0 := by
     rw [leg]
     exact (own.2.2.2.2.1).mp flat
   have legFree : d.leg.lockedMm = 0 := by

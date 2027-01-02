@@ -41,11 +41,11 @@ theorem collect_flows {p p' : Pool} {money : UInt64} (h : (collect p money).eval
 
 /-- Settling: the gain stays unpaid, the loss is paid from the position's own money. -/
 theorem settle_exact {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
-    (h : (settle k p x).eval = .ok (p', x', debt)) :
+    (written : Written x.qty x.factor) (h : (settle k p x).eval = .ok (p', x', debt)) :
     x'.unpaid.toNat = gain k p x ∧ x'.cash.toNat = x.cash.toNat - loss k p x ∧
     debt.toNat = loss k p x - x.cash.toNat ∧ Flows p p' (min (loss k p x) x.cash.toNat) 0 ∧
-    p'.owed.toNat + x.unpaid.toNat = p.owed.toNat + gain k p x ∧ x'.units = x.units ∧ x'.entryK = k := by
-  obtain ⟨got, lost, owed, hBooked, hOther, r1, r2, h3, h4, rfl, rfl⟩ := settle_split h
+    p'.owed.toNat + x.unpaid.toNat = p.owed.toNat + gain k p x ∧ (x'.qty = x.qty ∧ x'.factor = x.factor) ∧ x'.entryK = k := by
+  obtain ⟨got, lost, owed, hBooked, hOther, r1, r2, h3, h4, rfl, rfl⟩ := settle_split written h
   clear h
   obtain ⟨flows, same⟩ := collect_flows h4
   unfold gain loss
@@ -63,7 +63,7 @@ theorem settle_exact {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
   generalize least (lost - fromGains) x.cash = fromCash at *
   have amount : min (-((x.unpaid.toNat : Int) + (got.toNat - lost.toNat))).toNat x.cash.toNat = fromCash.toNat := by
     omega
-  refine ⟨?_, ?_, ?_, amount ▸ ⟨flows.1, flows.2, flows.3⟩, ?_, rfl, rfl⟩
+  refine ⟨?_, ?_, ?_, amount ▸ ⟨flows.1, flows.2, flows.3⟩, ?_, ⟨rfl, rfl⟩, rfl⟩
   · dsimp only
     omega
   · dsimp only
@@ -75,7 +75,7 @@ theorem settle_exact {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
 
 /-- What the market can pay now: its pool, and cross-margin buffer up to the limit. -/
 def fundsOf (t : Terms) (p : Pool) : Nat := p.cash.toNat +
-  min p.crossMarginBuffer.toNat (min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 -
+  min p.crossMarginBuffer.toNat ((min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat) * t.lendBps.toNat / 10000 -
       p.lent.toNat)
 
 /-- Paying gains: all of the gain, a part of it, or nothing. -/
@@ -92,8 +92,8 @@ theorem payGains_exact {inPart : Bool} {t : Terms} {p p' : Pool} {x x' : Trader}
   rw [most_toNat] at m
   have l := least_toNat p.lent (most - p.crossMarginBuffer)
   have a := add_toNat (a := p.crossMarginBuffer) (b := least p.lent (most - p.crossMarginBuffer)) (by omega)
-  have full : (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)).toNat =
-      min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) := by omega
+  have full : (excess (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)) t.newMoney).toNat =
+      min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat := by rw [excess_toNat]; omega
   have e1 := (bpsFloor_exact h1).2.1
   rw [full] at e1
   have e2 := (checkedAdd_exact h2).2.2
@@ -158,8 +158,8 @@ theorem Flows.trans {p p1 p2 : Pool} {a b c d : Nat} (h : Flows p p1 a b) (h' : 
 def gainOf (q : Position) : Nat := gain q.side.k q.pool q.trader
 def lossOf (q : Position) : Nat := loss q.side.k q.pool q.trader
 /-- The maintenance margin that the market asks for now, and the initial margin. -/
-def needOf (q : Position) : Nat := marginNat q.terms q.side q.trader.units q.terms.mmBps
-def openOf (q : Position) : Nat := marginNat q.terms q.side q.trader.units q.terms.imBps
+def needOf (q : Position) : Nat := marginNat q.terms q.side q.trader.qty q.trader.factor q.terms.mmBps
+def openOf (q : Position) : Nat := marginNat q.terms q.side q.trader.qty q.trader.factor q.terms.imBps
 /-- What stays locked of the position's own money, and what the loss needs from the free money. -/
 def keptOf (q : Position) : Nat := min (q.trader.cash.toNat - lossOf q) (needOf q)
 def debtOf (q : Position) : Nat := lossOf q - q.trader.cash.toNat
@@ -182,7 +182,7 @@ structure BookedTo (q q' : Position) (paidIn lock : Nat) : Prop where
   mm : q'.trader.mm.toNat = needOf q
   im : q'.trader.im.toNat = openOf q
   index : q'.trader.entryK = q.side.k
-  same : q'.terms = q.terms ∧ q'.side = q.side ∧ q'.rest = q.rest ∧ q'.trader.units = q.trader.units
+  same : q'.terms = q.terms ∧ q'.side = q.side ∧ q'.rest = q.rest ∧ q'.trader.qty = q.trader.qty ∧ q'.trader.factor = q.trader.factor
 
 theorem gain_or_loss (q : Position) : gainOf q = 0 ∨ lossOf q = 0 := by
   unfold gainOf lossOf gain loss
@@ -201,14 +201,15 @@ theorem paid_le (q : Position) : paidOf q ≤ gainOf q := by
     omega
   · omega
 
-theorem settleOne_exact {w w' : Purse} {q q' : Position} (h : (settleOne w q).eval = .ok (w', q')) :
+theorem settleOne_exact {w w' : Purse} {q q' : Position} (written : Written q.trader.qty q.trader.factor)
+    (h : (settleOne w q).eval = .ok (w', q')) :
     w'.free.toNat = w.free.toNat + freedOf q ∧ q'.debt.toNat = debtOf q ∧
     BookedTo q q' (min (lossOf q) q.trader.cash.toNat) (keptOf q) := by
   simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨⟨p1, x1, debt⟩, h1, x2, h2, ⟨p2, x3⟩, h3, f1, h4, f2, h5, rfl, rfl⟩ := h
   dsimp only at *
-  obtain ⟨unpaid, cash, isDebt, flows, owed, units, index⟩ := settle_exact h1
-  obtain ⟨x2Is, mm, im⟩ := setMargins_ok h2
+  obtain ⟨unpaid, cash, isDebt, flows, owed, size, index⟩ := settle_exact written h1
+  obtain ⟨x2Is, mm, im⟩ := setMargins_ok (x := x1) (size.1 ▸ size.2 ▸ written) h2
   obtain ⟨x3Is, got, left, flows', owed'⟩ := payGains_exact h3
   have sameCash : x2.cash = x1.cash := by rw [x2Is]
   have sameUnpaid : x2.unpaid = x1.unpaid := by rw [x2Is]
@@ -250,7 +251,7 @@ theorem settleOne_exact {w w' : Purse} {q q' : Position} (h : (settleOne w q).ev
       rfl
   dsimp only at got left flows' owed'
   rw [paid] at got left flows' owed'
-  have need : x2.mm.toNat = needOf q := mm.trans (by rw [units]; rfl)
+  have need : x2.mm.toNat = needOf q := mm.trans (by rw [size.1, size.2]; rfl)
   have l := least_toNat x2.cash x2.mm
   have s := sub_toNat (a := x2.cash) (b := least x2.cash x2.mm) (by omega)
   have a4 := (checkedAdd_exact h4).2.2
@@ -261,7 +262,7 @@ theorem settleOne_exact {w w' : Purse} {q q' : Position} (h : (settleOne w q).ev
     rfl
   have p := paid_le q
   change _ = _ - lossOf q at cash
-  refine ⟨?_, isDebt, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, rfl, rfl, ?_⟩ <;> try dsimp only
+  refine ⟨?_, isDebt, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, rfl, rfl, ?_, ?_⟩ <;> try dsimp only
   · unfold freedOf
     rw [kept, ← cash, ← sameCash]
     omega
@@ -278,11 +279,13 @@ theorem settleOne_exact {w w' : Purse} {q q' : Position} (h : (settleOne w q).ev
   · rw [x3Is]
     exact need
   · rw [x3Is]
-    exact im.trans (by rw [units]; rfl)
+    exact im.trans (by rw [size.1, size.2]; rfl)
   · rw [x3Is, x2Is]
     exact index
   · rw [x3Is, x2Is]
-    exact units
+    exact size.1
+  · rw [x3Is, x2Is]
+    exact size.2
 
 /-- Paying `money` of the debt of a position that was booked. -/
 theorem payOne_exact {free free' : UInt64} {q0 q q' : Position} {lock : Nat}
@@ -315,21 +318,21 @@ def total (f : Position → Nat) (l : List Position) : Nat := (l.map f).sum
 theorem total_cons (f : Position → Nat) (q : Position) (l : List Position) : total f (q :: l) = f q + total f l := rfl
 
 theorem settleAll_exact {l : List Position} : ∀ {w w' : Purse} {s : List Position},
-    (settleAll w l).eval = .ok (w', s) → w'.free.toNat = w.free.toNat + total freedOf l ∧
+    (∀ q ∈ l, Written q.trader.qty q.trader.factor) → (settleAll w l).eval = .ok (w', s) → w'.free.toNat = w.free.toNat + total freedOf l ∧
     ∃ same : s.length = l.length, ∀ (i : Nat) (hi : i < l.length), s[i].debt.toNat = debtOf l[i] ∧
       BookedTo l[i] s[i] (min (lossOf l[i]) l[i].trader.cash.toNat) (keptOf l[i]) := by
   induction l with
   | nil =>
-    intro w w' s h
+    intro w w' s _ h
     simp only [settleAll] at h
     obtain ⟨rfl, rfl⟩ := h
     exact ⟨rfl, rfl, fun i hi => absurd hi (Nat.not_lt_zero i)⟩
   | cons q l ih =>
-    intro w w' s h
+    intro w w' s written h
     simp only [settleAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
     obtain ⟨⟨w1, q1⟩, h1, ⟨w2, r⟩, h2, rfl, rfl⟩ := h
-    obtain ⟨free, debt, booked⟩ := settleOne_exact h1
-    obtain ⟨frees, same, each⟩ := ih h2
+    obtain ⟨free, debt, booked⟩ := settleOne_exact (written q List.mem_cons_self) h1
+    obtain ⟨frees, same, each⟩ := ih (fun x m => written x (List.mem_cons_of_mem _ m)) h2
     refine ⟨?_, congrArg (· + 1) same, fun i hi => ?_⟩
     · rw [total_cons]
       dsimp only at *
@@ -443,11 +446,11 @@ theorem missing_some {free : UInt64} {l : List Position} (short : freeOf free l 
 
 /-- After settling and paying, for every position. -/
 theorem paid_exact {free free' : UInt64} {l s t : List Position} {w : Purse}
-    (h1 : (settleAll ⟨free, 0⟩ l).eval = .ok (w, s)) (h2 : (payAll w.free s).eval = .ok (free', t)) :
+    (written : ∀ q ∈ l, Written q.trader.qty q.trader.factor) (h1 : (settleAll ⟨free, 0⟩ l).eval = .ok (w, s)) (h2 : (payAll w.free s).eval = .ok (free', t)) :
     w.free.toNat = freeOf free l ∧ debts s = total debtOf l ∧ free'.toNat = freeOf free l - total debtOf l ∧
     ∃ same : t.length = l.length, ∀ (i : Nat) (hi : i < l.length), t[i].debt.toNat = missingOf free l i hi ∧
       BookedTo l[i] t[i] (lossOf l[i] - missingOf free l i hi) (keptOf l[i]) := by
-  obtain ⟨isFree, len1, settled⟩ := settleAll_exact h1
+  obtain ⟨isFree, len1, settled⟩ := settleAll_exact written h1
   obtain ⟨left, len2, paid⟩ := payAll_exact h2
   have owes (n : Nat) : debts (s.take n) = total debtOf (l.take n) :=
     total_eq (f := (·.debt.toNat)) len1 (fun i hi => (settled i hi).1) n
@@ -486,7 +489,8 @@ theorem close_exact {q q' : Position} (h : (close q).eval = .ok q') :
   omega
 
 /-- **The refresh in plain numbers.** All debts are paid. What is left fills the locks in the order of the list. -/
-theorem refreshAll_exact {free free' : UInt64} {l r : List Position} (h : (refreshAll free l).eval = .ok (free', r)) :
+theorem refreshAll_exact {free free' : UInt64} {l r : List Position}
+    (written : ∀ q ∈ l, Written q.trader.qty q.trader.factor) (h : (refreshAll free l).eval = .ok (free', r)) :
     let spare := freeOf free l - total debtOf l
     total debtOf l ≤ freeOf free l ∧ free'.toNat = spare - total lacksOf l ∧
     ∃ same : r.length = l.length, ∀ (i : Nat) (hi : i < l.length), r[i].debt.toNat = 0 ∧
@@ -499,7 +503,7 @@ theorem refreshAll_exact {free free' : UInt64} {l r : List Position} (h : (refre
   have limit := (covered h2).2
   have z := zero_toNat
   dsimp only at *
-  obtain ⟨isFree, owes, left, len, each⟩ := paid_exact h1 h3
+  obtain ⟨isFree, owes, left, len, each⟩ := paid_exact written h1 h3
   have enough : total debtOf l ≤ freeOf free l := by omega
   have fits : ∀ q ∈ t, q.trader.cash.toNat ≤ q.trader.mm.toNat := fun q hq => by
     obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hq

@@ -12,11 +12,11 @@ namespace Percolator.Core.Proofs.PortfolioLegs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Impl.Settle
 open Percolator.Core.Impl.Portfolio
-open Percolator.Core.Audit (positionIn sideContracts sideUnits marginNeeded)
+open Percolator.Core.Audit (positionIn sideContracts sideFactor marginNeeded moved)
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open Percolator.Core.Proofs.Portfolio Percolator.Core.Proofs.PortfolioBooked Percolator.Core.Proofs.PortfolioWritten
 open Percolator.Core.Impl.PortfolioWalk (Seen Place Written place seen)
-open Percolator.Core.Proofs.Settle (marginNat contractsNat accrued)
+open Percolator.Core.Proofs.Settle (marginNat contractsNat)
 
 theorem extract_byte {t : ByteArray} {a n i : Nat} (lt : i < n) :
     byteArrayRead (t.extract a (a + n)) i = byteArrayRead t (a + i) := by
@@ -38,18 +38,19 @@ theorem extract_u64 {t : ByteArray} {a n i : Nat} (h : i + 8 ≤ n) :
   rw [extract_byte (by omega), extract_byte (by omega), extract_byte (by omega), extract_byte (by omega),
     extract_byte (by omega), extract_byte (by omega), extract_byte (by omega), extract_byte (by omega)]
 
-/-- The call reads the five numbers of the record. -/
+/-- The call reads the six numbers of the record. -/
 theorem placeAt_leg (t : ByteArray) (j : Nat) :
-    placeAt t j = ⟨(positionIn t j).side, (positionIn t j).rawBasis, (positionIn t j).entryK, (positionIn t j).posPnl,
-      (positionIn t j).lockedMm⟩ := by
+    placeAt t j = ⟨(positionIn t j).side, (positionIn t j).qty, (positionIn t j).factor, (positionIn t j).entryK,
+      (positionIn t j).posPnl, (positionIn t j).lockedMm⟩ := by
   rw [Words.positionIn_eq]
-  change Place.mk (byteArrayRead (t.extract (136 + j * 96) (136 + j * 96 + 96)) 1)
-    (byteArrayReadU64 (t.extract (136 + j * 96) (136 + j * 96 + 96)) 48)
-    (byteArrayReadU64 (t.extract (136 + j * 96) (136 + j * 96 + 96)) 56)
-    (byteArrayReadU64 (t.extract (136 + j * 96) (136 + j * 96 + 96)) 64)
-    (byteArrayReadU64 (t.extract (136 + j * 96) (136 + j * 96 + 96)) 88) = _
+  change Place.mk (byteArrayRead (t.extract (136 + j * 104) (136 + j * 104 + 104)) 1)
+    (byteArrayReadU64 (t.extract (136 + j * 104) (136 + j * 104 + 104)) 48)
+    (byteArrayReadU64 (t.extract (136 + j * 104) (136 + j * 104 + 104)) 96)
+    (byteArrayReadU64 (t.extract (136 + j * 104) (136 + j * 104 + 104)) 56)
+    (byteArrayReadU64 (t.extract (136 + j * 104) (136 + j * 104 + 104)) 64)
+    (byteArrayReadU64 (t.extract (136 + j * 104) (136 + j * 104 + 104)) 88) = _
   rw [extract_byte (by omega), extract_u64 (by omega), extract_u64 (by omega), extract_u64 (by omega),
-    extract_u64 (by omega)]
+    extract_u64 (by omega), extract_u64 (by omega)]
   rfl
 
 theorem young_iff {c : Chain} {m : Rec.Market} : young m.markPrice c.slot m.lastOracleSlot m.maxStaleness = true ↔
@@ -61,14 +62,16 @@ theorem young_iff {c : Chain} {m : Rec.Market} : young m.markPrice c.slot m.last
 
 /-- The position made of a record of the portfolio and its market, in this slot. -/
 def positionOf (l : Rec.Leg) (m : Rec.Market) (slot : UInt64) : Position where
-  terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩
-  side := ⟨if l.side = SIDE_FLAT then l.entryK else index m l.side, sideContracts l m, sideUnits l m⟩
+  terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.newMoney, m.status == STATUS_ACTIVE⟩
+  side := ⟨if l.side = SIDE_FLAT then l.entryK else index m l.side, sideContracts l m, sideFactor l m⟩
   pool := ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩
-  rest := ⟨if l.side = SIDE_LONG then m.oiShort else m.oiLong, if l.side = SIDE_LONG then m.rawBasisShort
-      else m.rawBasisLong, m.bankruptcyBuffer, m.activeLegs,
+  rest := ⟨if l.side = SIDE_LONG then m.oiShort else m.oiLong,
+    if l.side = SIDE_LONG then m.factorShort else m.factorLong,
+    if l.side = SIDE_LONG then m.holdersShort else m.holdersLong,
+    if l.side = SIDE_LONG then m.holdersLong else m.holdersShort, m.bankruptcyBuffer, m.activeLegs,
     m.status == STATUS_WINDDOWN ||
       (m.status == STATUS_ACTIVE && young m.markPrice slot m.lastOracleSlot m.maxStaleness)⟩
-  trader := ⟨l.lockedMm, l.rawBasis, l.entryK, l.posPnl, 0, 0⟩
+  trader := ⟨l.lockedMm, l.qty, l.factor, l.entryK, l.posPnl, 0, 0⟩
   debt := 0
 
 /-- One of two numbers that stand side by side in the market `d`, as the call reads it. -/
@@ -78,15 +81,16 @@ theorem whole_eq (l : Place) (d : ByteArray) (slot : UInt64) :
     let m := Rec.Market.readBytes d
     let short := l.side != SIDE_LONG
     whole ((seen l).eval d) slot =
-      { terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩
+      { terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.newMoney, m.status == STATUS_ACTIVE⟩
         side := ⟨if l.side == SIDE_FLAT then l.entryK else pairAt d short Rec.Market.kLongOff.toNat,
-          pairAt d short Rec.Market.oiLongOff.toNat, pairAt d short Rec.Market.rawBasisLongOff.toNat⟩
+          pairAt d short Rec.Market.oiLongOff.toNat, pairAt d short Rec.Market.factorLongOff.toNat⟩
         pool := ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩
-        rest := ⟨pairAt d (!short) Rec.Market.oiLongOff.toNat, pairAt d (!short) Rec.Market.rawBasisLongOff.toNat,
+        rest := ⟨pairAt d (!short) Rec.Market.oiLongOff.toNat, pairAt d (!short) Rec.Market.factorLongOff.toNat,
+          pairAt d (!short) Rec.Market.holdersLongOff.toNat, pairAt d short Rec.Market.holdersLongOff.toNat,
           m.bankruptcyBuffer, m.activeLegs,
           m.status == STATUS_WINDDOWN ||
       (m.status == STATUS_ACTIVE && young m.markPrice slot m.lastOracleSlot m.maxStaleness)⟩
-        trader := ⟨l.lock, l.units, l.entryK, l.unpaid, 0, 0⟩
+        trader := ⟨l.lock, l.qty, l.factor, l.entryK, l.unpaid, 0, 0⟩
         debt := 0 } := rfl
 
 theorem positionAt_eq {t : ByteArray} {slot : UInt64} {k : Pubkey} {a : ChainAcct} :
@@ -95,7 +99,7 @@ theorem positionAt_eq {t : ByteArray} {slot : UInt64} {k : Pubkey} {a : ChainAcc
   rw [placeAt_leg]
   generalize positionIn t (recordOf t k) = l
   rw [whole_eq]
-  unfold positionOf sideContracts sideUnits index
+  unfold positionOf sideContracts sideFactor index
   by_cases long : l.side = SIDE_LONG
   · simp only [long]
     rfl
@@ -105,35 +109,19 @@ theorem positionAt_eq {t : ByteArray} {slot : UInt64} {k : Pubkey} {a : ChainAcc
 
 /-! ### The same amounts -/
 
-theorem ceil_same {a d : Nat} (h : 0 < d) : divUp a d = Proofs.Settle.ceilDiv a d := by
-  unfold divUp
-  simp only [Proofs.Settle.ceilDiv_eq]
-  split
-  · next none =>
-    have : a = 0 := by omega
-    rw [this, Nat.zero_add, Nat.div_eq_of_lt (by omega)]
-  · rfl
+theorem ceil_same {a d : Nat} (_ : 0 < d) : divUp a d = Proofs.Settle.ceilDiv a d := rfl
 
-/-- Units of an open position are among the units of its side, so the side has some. -/
-theorem margin_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} {bps : UInt64}
-    (held : l.rawBasis.toNat = 0 ∨ (sideUnits l m).toNat ≠ 0) :
-    marginNat (positionOf l m slot).terms (positionOf l m slot).side l.rawBasis bps = marginNeeded l m bps := by
+theorem margin_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} {bps : UInt64} :
+    marginNat (positionOf l m slot).terms (positionOf l m slot).side l.qty l.factor bps = marginNeeded l m bps := by
   unfold marginNat marginNeeded
-  by_cases none : l.rawBasis = 0
+  by_cases none : l.qty = 0
   · rw [ite_eq_left none, ite_eq_left none]
   rw [ite_eq_right none, ite_eq_right none, Nat.max_comm]
-  have some : (sideUnits l m).toNat ≠ 0 := held.resolve_left fun h => none (UInt64.toNat_inj.mp h)
-  have n : contractsNat (positionOf l m slot).side l.rawBasis = contractsUp l m := by
-    unfold contractsNat contractsUp
-    rw [ite_eq_right some, ceil_same (Nat.pos_of_ne_zero some)]
-    simp only [UInt64.le_iff_toNat_le]
-    rfl
-  rw [n, ceil_same (by decide), ceil_same (by decide), ceil_same (by decide)]
   rfl
 
 theorem funds_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} :
     fundsOf (positionOf l m slot).terms (positionOf l m slot).pool = funds m := by
-  unfold fundsOf funds positionOf Positions.most
+  unfold fundsOf funds counted inBuffer positionOf Positions.most
   dsimp only
   rw [UInt16.toNat_toUInt64]
   rfl
@@ -142,17 +130,25 @@ theorem funds_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} :
 theorem booked_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} :
     Proofs.Settle.booked (positionOf l m slot).side.k (positionOf l m slot).pool (positionOf l m slot).trader =
       if l.side = SIDE_FLAT then 0 else
-        max (-(Positions.most : Int)) (min ((l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
-          (POS_SCALE.toNat * K_SCALE.toNat)) (Positions.most - max m.totalPosPnl.toNat l.posPnl.toNat : Nat)) := by
+        max (-(Positions.most : Int)) (min ((l.qty.toNat : Int) * moved l (index m l.side) /
+          (POS_SCALE.toNat * K_SCALE.toNat * Audit.PARTS))
+          (Positions.most - max m.totalPosPnl.toNat l.posPnl.toNat : Nat)) := by
   have b1 := m.totalPosPnl.toNat_lt
   have b2 := l.posPnl.toNat_lt
-  unfold Proofs.Settle.booked accrued positionOf Positions.most
+  unfold Proofs.Settle.booked Proofs.Settle.accrued positionOf Positions.most
   dsimp only
   by_cases flat : l.side = SIDE_FLAT
-  · rw [ite_eq_left flat, ite_eq_left flat, Int.sub_self, Int.mul_zero, Int.zero_ediv]
+  · rw [ite_eq_left flat, ite_eq_left flat]
+    have still : Proofs.Settle.movedBy l.entryK l.entryK l.factor = 0 := by
+      unfold Proofs.Settle.movedBy
+      simp only [Int.sub_self, Int.zero_mul, Int.zero_ediv]
+      decide
+    rw [still, Int.mul_zero, Int.zero_ediv]
     omega
   · rw [ite_eq_right flat, ite_eq_right flat]
-    generalize (l.rawBasis.toNat : Int) * _ / _ = x
+    change max _ (min ((l.qty.toNat : Int) * moved l (index m l.side) /
+      (POS_SCALE.toNat * K_SCALE.toNat * Audit.PARTS)) _) = _
+    generalize (l.qty.toNat : Int) * moved l (index m l.side) / _ = x
     omega
 
 /-! ### The list -/

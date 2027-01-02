@@ -59,13 +59,14 @@ example : True := by
   trivial
 
 /-- 4b -/
-example : (marketAt (chain bobFresh) market).crossMarginLent = 0 :=
-  let ⟨_, way, is, active, _, _, settled⟩ := shown4b
-  Lent.lentCrossMarginBufferComesBack_holds _ _ _ _ way is active settled
+example : True := by
+  obtain ⟨_, ⟨_, _, history⟩, is, active, _, _, settled⟩ := shown4b
+  have := Lent.lentCrossMarginBufferComesBack_holds _ _ _ _ _ _ history is active settled
+  trivial
 
 /-- 4c -/
 example := let ⟨call, is, mem, mem', market, side, _⟩ := shown4c
-  Lock.lockStaysWithUnits_holds _ _ _ _ _ _ _ call is _ mem _ mem' market side
+  Lock.lockStaysWithSize_holds _ _ _ _ _ _ _ call is _ mem _ mem' market side
 
 /-- 4d -/
 example := (Margin.marginCoversMoves _).1 shown4d.1
@@ -103,7 +104,7 @@ example : True := by
 example : True := by
   obtain ⟨_, next, is, now, more⟩ := shown7
   have := MarketEach.aMarketStaysUntilItHasEnded _ _ _ _ _ _ next is
-  have := Lend.lendsOnlyUpToTheLimit _ _ _ _ _ _ next is now more
+  have := Lend.lendsOnlyOnOldMoney _ _ _ _ _ _ next is now more
   trivial
 
 /-- 3 -/

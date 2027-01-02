@@ -24,7 +24,7 @@ open Percolator.Core.Proofs.TakeoverMoney (Holds Fine Facts facts)
 theorem holds_of {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)
     (up : UpToDate c p) (k : Pubkey) : Holds (purseOf c p) (read c p k) := by
   have split (field : Rec.Leg → UInt64) (got : Position → UInt64) (same : ∀ q, got (positionOf q) = field q)
-      (none : got ⟨0, 0, 0, 0, 0, 0, 0⟩ = 0) : sumOf field (c.acctOrEmpty p).data = (got (read c p k)).toNat +
+      (none : got ⟨0, 0, 0, 0, 0, 0, 0, 0⟩ = 0) : sumOf field (c.acctOrEmpty p).data = (got (read c p k)).toNat +
         (((positions c p).filter (·.market ∉ [k])).map fun q => (field q).toNat).sum := by
     rw [Proofs.PortfolioThen.active_sum]
     unfold Audit.PortfolioText.Call.sum

@@ -24,9 +24,9 @@ fn not_taken(w: &mut World, loser: &Owner, taker: &Owner, mkt: Address, asks: u6
     w.refused(ix, &[&taker.kp], why);
 }
 
-/// The market's share of the value of `units`.
-fn market_fee(w: &World, mkt: Address, units: u64) -> u64 {
-    let value = units as u128 * w.of_market(mkt, "markPrice") as u128 / U as u128;
+/// The market's share of the value of `qty`.
+fn market_fee(w: &World, mkt: Address, qty: u64) -> u64 {
+    let value = qty as u128 * w.of_market(mkt, "markPrice") as u128 / U as u128;
     (value * w.terms().liq_fee_bps as u128 / 10_000) as u64
 }
 
@@ -51,15 +51,15 @@ fn in_pieces() {
     let first = w.takeover_ix(btc, ann.pfl, &cat, U);
     let (cu, bytes) = w.send(first, &[&cat.kp]).unwrap();
     println!("       [core] a takeover, one market: {cu} CU, {bytes} bytes");
-    assert_eq!((w.units(&ann, btc), w.units(&cat, btc)), (9 * U, U));
+    assert_eq!((w.contracts(&ann, btc), w.contracts(&cat, btc)), (9 * U, U));
     let fee1 = market_fee(&w, btc, U);
     assert_eq!((w.money(&ann), w.money(&cat)), (30 * U - fee1, 1_000 * U + fee1));
     assert!(w.of_position(&ann, btc, "lockedMm") < w.of_position(&ann, btc, "cachedMm"), "more is needed");
 
     take(&mut w, &ann, &cat, btc, ALL).unwrap();
-    let left = w.units(&ann, btc);
+    let left = w.contracts(&ann, btc);
     assert!(0 < left && left < 9 * U, "not everything was needed");
-    assert_eq!(w.units(&cat, btc), 10 * U - left);
+    assert_eq!(w.contracts(&cat, btc), 10 * U - left);
     assert_eq!(w.of_position(&ann, btc, "lockedMm"), w.of_position(&ann, btc, "cachedMm"));
     let fees = 30 * U - w.money(&ann);
     assert!(fee1 < fees && fees <= market_fee(&w, btc, 10 * U - left), "{fees}");
@@ -79,7 +79,7 @@ fn a_too_small_piece() {
     // $20 are 0.215 contracts here
     not_taken(&mut w, &ann, &cat, btc, U / 5, "smaller than the smallest piece");
     take(&mut w, &ann, &cat, btc, U / 4).unwrap();
-    assert_eq!(w.units(&cat, btc), U / 4);
+    assert_eq!(w.contracts(&cat, btc), U / 4);
     w.check();
 }
 
@@ -101,7 +101,7 @@ fn a_payable_gain_is_paid_first() {
     w.refused(alone.clone(), &[&cat.kp], "a gain that the market can pay");
     let refresh = w.whole_portfolio_ix(vec![10], ann.pfl);
     w.send_all(&[refresh, alone], &[&cat.kp]).unwrap();
-    assert!(w.units(&ann, btc) < 10 * U);
+    assert!(w.contracts(&ann, btc) < 10 * U);
     assert!(w.money(&ann) > 47 * U, "the $8 of gain, less the fee");
     w.check();
 }
@@ -140,7 +140,7 @@ fn exactly_one_quantity() {
     two.data[9..17].copy_from_slice(&ALL.to_le_bytes());
     w.refused(two, &[&cat.kp], "two quantities");
     take(&mut w, &ann, &cat, btc, ALL).unwrap();
-    assert_eq!(w.units(&ann, eth), U / 10);
+    assert_eq!(w.contracts(&ann, eth), U / 10);
     w.check();
 }
 
@@ -153,7 +153,7 @@ fn sixteen_markets_are_too_many() {
         w.refresh(ann.pfl);
         w.refresh(cat.pfl);
         // Cat does not hold `mkt` if nothing is the same
-        assert_eq!(w.units(&cat, mkt) > 0, works);
+        assert_eq!(w.contracts(&cat, mkt) > 0, works);
         let ix = w.takeover_ix(mkt, ann.pfl, &cat, u64::MAX);
         let sent = w.send(ix, &[&cat.kp]);
         assert_eq!(sent.is_ok(), works, "{sent:?}");

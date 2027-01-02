@@ -65,8 +65,13 @@ def credits (side : Result → Position) (other : UInt64) : List (Offer × Resul
 def Counted (w : Share) (x y : Position) (n : Tally) (c : UInt64) : Prop :=
   w.credit + x.lock.toNat + n.debt.toNat ≤ n.freed.toNat + y.lock.toNat + w.loss + c.toNat
 
+/-- Both positions of the offer are written on a side that is there. -/
+def Offer.Written (f : Offer) : Prop :=
+  Settle.Written (f.x.long + f.x.short) f.x.factor ∧ Settle.Written (f.y.long + f.y.short) f.y.factor
+
 /-- **This fill works by itself**, in its own market, and does what was known before. -/
 structure Deal.Works (d : Deal) : Prop where
+  written : d.offer.Written
   taker : d.taker.old = d.offer.x ∧ d.taker.loss = d.offer.lossOf d.offer.x
   lp : d.lp.old = d.offer.y ∧ d.lp.loss = d.offer.lossOf d.offer.y
   runs : ∃ r c k, d.offer.run.eval = .ok r ∧ AsKnown d.taker r.x r.taker ∧ AsKnown d.lp r.y r.lp ∧
@@ -239,7 +244,7 @@ def allMoney (p q : Purse) (l : List Deal) : Nat :=
     p.free.toNat + p.locked.toNat + q.free.toNat + q.locked.toNat +
     sumOf (l.map (·.taker)) (·.gets) + sumOf (l.map (·.lp)) (·.gets)
 
-theorem run_keeps {f : Offer} {r : Result} (h : f.run.eval = .ok r) :
+theorem run_keeps {f : Offer} {r : Result} (written : f.Written) (h : f.run.eval = .ok r) :
     Kept (f.lossOf f.x) f.x r.x r.taker ∧ Kept (f.lossOf f.y) f.y r.y r.lp ∧
     r.taker.freed.toNat + r.x.lock.toNat + r.lp.freed.toNat + r.y.lock.toNat ≤
       f.book.pool.crossMarginBuffer.toNat + f.book.pool.cash.toNat + f.x.lock.toNat + r.taker.debt.toNat +
@@ -247,13 +252,13 @@ theorem run_keeps {f : Offer} {r : Result} (h : f.run.eval = .ok r) :
   have done := run_ok h
   cases e : f.buys
   · rw [e] at done
-    obtain ⟨a, b, c⟩ := fill_keeps done
+    obtain ⟨a, b, c⟩ := fill_keeps written.2 written.1 done
     exact ⟨b, a, by omega⟩
   · rw [e] at done
-    exact fill_keeps done
+    exact fill_keeps written.1 written.2 done
 
 /-- One fill makes no money: what the market and the two traders have is what they had. -/
-theorem run_conserves {f : Offer} {r : Result} (h : f.run.eval = .ok r) :
+theorem run_conserves {f : Offer} {r : Result} (written : f.Written) (h : f.run.eval = .ok r) :
     r.book.pool.cash.toNat + r.book.pool.crossMarginBuffer.toNat + r.book.fees.toNat + r.x.lock.toNat +
         r.taker.freed.toNat +
         r.taker.gets.toNat + r.y.lock.toNat + r.lp.freed.toNat + r.lp.gets.toNat =
@@ -263,14 +268,16 @@ theorem run_conserves {f : Offer} {r : Result} (h : f.run.eval = .ok r) :
   unfold Offer.run at h
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure, Proofs.TradeFill.fillTaker_eq] at h
   obtain ⟨_, ⟨⟨m', u, v⟩, run_, e1⟩, e2⟩ := h
-  have kept := Proofs.TradeEffects.fill_conserves run_
-  unfold Proofs.TradeEffects.Conserved at kept
   subst e1
   rw [← e2]
   cases buys : f.buys
-  · simp only [buys, Bool.false_eq_true, ite_false] at kept ⊢
+  · simp only [buys, Bool.false_eq_true, ite_false] at run_ ⊢
+    have kept := Proofs.TradeEffects.fill_conserves run_ written.2 written.1
+    unfold Proofs.TradeEffects.Conserved at kept
     omega
-  · simp only [buys, ite_true] at kept ⊢
+  · simp only [buys, ite_true] at run_ ⊢
+    have kept := Proofs.TradeEffects.fill_conserves run_ written.1 written.2
+    unfold Proofs.TradeEffects.Conserved at kept
     omega
 
 /-- The money of a call: that of the traded markets, with the fees waiting there, and of both traders. -/
@@ -280,7 +287,7 @@ def held (p q : Purse) (l : List Deal) : Nat :=
     p.free.toNat + p.locked.toNat + q.free.toNat + q.locked.toNat
 
 /-- What the markets hold after all fills comes from what they held and from what the two traders had and paid. -/
-theorem money_after : ∀ (rs : List (Offer × Result)), (∀ r ∈ rs, r.1.run.eval = .ok r.2) →
+theorem money_after : ∀ (rs : List (Offer × Result)), (∀ r ∈ rs, r.1.Written ∧ r.1.run.eval = .ok r.2) →
     (rs.map fun r => r.2.book.pool.cash.toNat + r.2.book.pool.crossMarginBuffer.toNat).sum +
         total (takers rs) (·.tally.freed) + total (takers rs) (·.tally.gets) +
         total (lps rs) (·.tally.freed) + total (lps rs) (·.tally.gets) ≤
@@ -290,7 +297,7 @@ theorem money_after : ∀ (rs : List (Offer × Result)), (∀ r ∈ rs, r.1.run.
   | [], _ => Nat.le_refl _
   | r :: rs, h => by
     have h1 := money_after rs fun x hx => h x (List.mem_cons_of_mem _ hx)
-    have h2 := run_conserves (h r List.mem_cons_self)
+    have h2 := run_conserves (h r List.mem_cons_self).1 (h r List.mem_cons_self).2
     simp only [takers, lps, List.map_cons, total_cons, List.sum_cons] at h1 ⊢
     omega
 
@@ -339,7 +346,7 @@ theorem batch_works {youngTaker youngLp : Bool} {otherTaker otherLp : UInt64} {p
     refine ⟨w.taker.1.symm, ?_, known⟩
     dsimp only [Function.comp, sideT]
     rw [w.taker.2]
-    exact (run_keeps run).1
+    exact (run_keeps w.written run).1
   have sL : Sums ((rs.map (·.1)).map (·.lp)) (rs.map sideL) := by
     rw [List.map_map]
     refine sums fun r hr => ?_
@@ -347,7 +354,7 @@ theorem batch_works {youngTaker youngLp : Bool} {otherTaker otherLp : UInt64} {p
     refine ⟨w.lp.1.symm, ?_, known⟩
     dsimp only [Function.comp, sideL]
     rw [w.lp.2]
-    exact (run_keeps run).2.1
+    exact (run_keeps w.written run).2.1
   -- no market pays more than it has
   have room : total (rs.map sideT) (·.tally.freed) + total (rs.map sideT) (·.new.lock) +
       total (rs.map sideL) (·.tally.freed) + total (rs.map sideL) (·.new.lock) ≤
@@ -359,7 +366,7 @@ theorem batch_works {youngTaker youngLp : Bool} {otherTaker otherLp : UInt64} {p
     | nil => exact Nat.le_refl _
     | cons r rs ih =>
       have h1 := ih fun x hx => all x (List.mem_cons_of_mem _ hx)
-      have h2 := (run_keeps (all r List.mem_cons_self).2.1).2.2
+      have h2 := (run_keeps (all r List.mem_cons_self).1.written (all r List.mem_cons_self).2.1).2.2
       simp only [List.map_cons, total_cons, List.sum_cons] at h1 ⊢
       dsimp only [sideT, sideL] at h1 ⊢
       omega
@@ -383,7 +390,7 @@ theorem batch_works {youngTaker youngLp : Bool} {otherTaker otherLp : UInt64} {p
   -- what the markets hold afterwards, all together
   have after := money_after (rs.map result) fun r hr => by
     obtain ⟨r', hr', rfl⟩ := List.mem_map.mp hr
-    exact (all r' hr').2.1
+    exact ⟨(all r' hr').1.written, (all r' hr').2.1⟩
   have m1 : ((rs.map result).map fun r => r.2.book.pool.cash.toNat + r.2.book.pool.crossMarginBuffer.toNat).sum =
       (rs.map fun r => r.2.1.book.pool.cash.toNat + r.2.1.book.pool.crossMarginBuffer.toNat).sum := by
     rw [List.map_map]

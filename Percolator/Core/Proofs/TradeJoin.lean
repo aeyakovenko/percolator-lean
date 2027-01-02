@@ -368,7 +368,8 @@ theorem canTrade_works (g : Ground c pid dex a b fills) (can : CanTrade c a b fi
     · rw [x, y]
       exact r.allowed
     · rw [x, y]
-      refine r.sums (count f m) ?_
+      refine r.sums (Nat.le_of_lt (count f m).1)
+        ⟨Nat.le_of_lt (count f m).2.1, Nat.le_of_lt (count f m).2.2⟩ ?_
       have := PortfolioMoney.le_sum (f := fun f : Fill => (f.m c).crossMarginBuffer.toNat + (f.m c).realizedPool.toNat +
         (f.m c).rewardAccrued.toNat + (f.priceDiff c).natAbs + (f.fee c f.buyer + f.fee c f.seller)) m
       omega

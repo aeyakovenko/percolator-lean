@@ -23,9 +23,9 @@ open Percolator.Core.Proofs.CreditSafe (fundsNat shareNat)
 
 /-- What the first pass loads of a market. -/
 theorem ask_eval (d : ByteArray) : let m := Rec.Market.readBytes d
-    marketAsk.eval d = ⟨m.marketId, ⟨m.kLong, m.oiLong, m.rawBasisLong⟩, ⟨m.kShort, m.oiShort, m.rawBasisShort⟩,
+    marketAsk.eval d = ⟨m.marketId, ⟨m.kLong, m.oiLong, m.factorLong⟩, ⟨m.kShort, m.oiShort, m.factorShort⟩,
       m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent, m.markPrice, m.imBps, m.mmBps, m.minMm,
-      byteArrayReadU64 d 0, m.lastOracleSlot, m.maxStaleness⟩ := rfl
+      byteArrayReadU64 d 0, m.lastOracleSlot, m.maxStaleness, m.newMoney⟩ := rfl
 
 /-! ### Up to date -/
 
@@ -34,14 +34,14 @@ def FreshIn (m : Rec.Market) (l : Rec.Leg) (capital : UInt64) : Prop :=
   (l.side ≠ SIDE_FLAT → l.entryK = index m l.side ∧ l.cachedMm.toNat = mm l m ∧ l.cachedIm.toNat = im l m) ∧
     l.lockedMm ≤ l.cachedMm ∧ (capital = 0 ∨ l.lockedMm = l.cachedMm)
 
-/-- The side and the units of a record belong together, and the units are among those of the side. -/
-structure Kind (m : Rec.Market) (l : Rec.Leg) : Prop where
+/-- The side and the size of a record belong together. -/
+structure Kind (l : Rec.Leg) : Prop where
   side : l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT
-  flat : l.side = SIDE_FLAT ↔ l.rawBasis = 0
-  inside : l.side ≠ SIDE_FLAT → l.rawBasis.toNat ≤ (sideUnits l m).toNat
+  flat : l.side = SIDE_FLAT ↔ l.qty = 0
+  written : l.side ≠ SIDE_FLAT → 0 < l.factor.toNat
 
-theorem units_of {m : Rec.Market} {l : Rec.Leg} (kind : Kind m l) :
-    (positionOf l).long + (positionOf l).short = l.rawBasis := by
+theorem units_of {l : Rec.Leg} (kind : Kind l) :
+    (positionOf l).long + (positionOf l).short = l.qty := by
   have z := kind.flat
   unfold positionOf
   dsimp only
@@ -52,13 +52,13 @@ theorem units_of {m : Rec.Market} {l : Rec.Leg} (kind : Kind m l) :
   · rw [h, ite_eq_left rfl, ite_eq_right (by decide), UInt64.zero_add]
 
 /-- The side that the program picks for a position with units. -/
-theorem side_of (d : ByteArray) {l : Rec.Leg} (kind : Kind (Rec.Market.readBytes d) l) (some : l.side ≠ SIDE_FLAT) :
+theorem side_of (d : ByteArray) {l : Rec.Leg} (kind : Kind l) (some : l.side ≠ SIDE_FLAT) :
     let m := Rec.Market.readBytes d
-    sideOf (marketAsk.eval d) (positionOf l) = ⟨index m l.side, sideContracts l m, sideUnits l m⟩ := by
-  have units : l.rawBasis ≠ 0 := fun h => some (kind.flat.mpr h)
+    sideOf (marketAsk.eval d) (positionOf l) = ⟨index m l.side, sideContracts l m, sideFactor l m⟩ := by
+  have units : l.qty ≠ 0 := fun h => some (kind.flat.mpr h)
   dsimp only
   rw [ask_eval]
-  unfold sideOf positionOf sideContracts sideUnits index
+  unfold sideOf positionOf sideContracts sideFactor index
   simp only [Proofs.TradeFill.pick_eq]
   rcases (kind.side.resolve_left some) with h | h
   · simp only [h, ite_true, units, ite_false, BEq.rfl]
@@ -66,33 +66,30 @@ theorem side_of (d : ByteArray) {l : Rec.Leg} (kind : Kind (Rec.Market.readBytes
     have no' : (SIDE_SHORT == SIDE_LONG) = false := rfl
     simp only [h, no, no', ite_true, units, ite_false, Bool.false_eq_true]
 
-theorem fresh_ok {d : ByteArray} {l : Rec.Leg} {capital : UInt64} (kind : Kind (Rec.Market.readBytes d) l)
+theorem fresh_ok {d : ByteArray} {l : Rec.Leg} {capital : UInt64} (kind : Kind l)
     (ok : (upToDate (marketAsk.eval d) (positionOf l) capital).eval = .ok ()) :
     FreshIn (Rec.Market.readBytes d) l capital := by
   simp only [upToDate, Scalar.eval_ok_bind, Scalar.eval_ok_require] at ok
   obtain ⟨units, h1, contracts, h2, mm_, h3, im_, h4, _, h5, _, h6, _, h7, _, h8, h9⟩ := ok
-  have u : units = l.rawBasis := (checkedAdd_exact h1).2.1.trans (units_of kind)
+  have u : units = l.qty := (checkedAdd_exact h1).2.1.trans (units_of kind)
   subst u
   rw [Bool.or_eq_true, beq_iff_eq, beq_iff_eq] at h5
   rw [beq_iff_eq] at h6 h7
   rw [decide_eq_true_eq] at h8
   refine ⟨fun some => ?_, h8, ?_⟩
-  · have units : l.rawBasis ≠ 0 := fun h => some (kind.flat.mpr h)
+  · have units : l.qty ≠ 0 := fun h => some (kind.flat.mpr h)
     have side := side_of d kind some
     dsimp only at side
-    rw [side] at h2 h3 h4 h5
-    have held : l.rawBasis.toNat = 0 ∨ (sideUnits l (Rec.Market.readBytes d)).toNat ≠ 0 := by
-      have := kind.inside some
-      have : l.rawBasis.toNat ≠ 0 := fun h => units (UInt64.toNat_inj.mp h)
-      omega
-    have same (bps : UInt64) := PortfolioLegs.margin_same (slot := 0) (bps := bps) held
+    rw [side] at h2 h5
+    have same (bps : UInt64) := PortfolioLegs.margin_same (l := l) (m := Rec.Market.readBytes d) (slot := 0)
+      (bps := bps)
     have pos : (PortfolioLegs.positionOf l (Rec.Market.readBytes d) 0).side =
         ⟨index (Rec.Market.readBytes d) l.side, sideContracts l (Rec.Market.readBytes d),
-          sideUnits l (Rec.Market.readBytes d)⟩ := by
+          sideFactor l (Rec.Market.readBytes d)⟩ := by
       unfold PortfolioLegs.positionOf
       rw [ite_eq_right some]
     rw [pos] at same
-    have n := Proofs.Settle.contractsOf_ok h2
+    have n := Proofs.Settle.contractsOf_ok (show Proofs.Settle.Written l.qty l.factor from .inr (kind.written some)) h2
     refine ⟨h5.resolve_left units, ?_, ?_⟩
     · have := Proofs.Settle.marginFor_ok n h3
       rw [← h6] at this
@@ -114,8 +111,8 @@ theorem funds_eq {t : Settle.Terms} {p : Settle.Pool} {money : UInt64}
   obtain ⟨-, -, e⟩ := (bpsFloor_eval_ok_iff ..).mp h1
   have sum := (checkedAdd_exact h2).2.2
   rw [sum, Proofs.Settle.least_toNat, Proofs.Settle.excess_toNat, e]
-  change _ + min _ ((Proofs.TradeBook.backing p).toNat * _ / _ - _) = _
-  rw [Proofs.TradeBook.backing_toNat]
+  change _ + min _ ((Settle.excess (Proofs.TradeBook.backing p) t.newMoney).toNat * _ / _ - _) = _
+  rw [Proofs.Settle.excess_toNat, Proofs.TradeBook.backing_toNat]
   rfl
 
 theorem credit_ok {d : ByteArray} {u c : UInt64} (ok : (creditOf (marketAsk.eval d) u).eval = .ok c) :
@@ -131,7 +128,7 @@ theorem credit_ok {d : ByteArray} {u c : UInt64} (ok : (creditOf (marketAsk.eval
   rw [e, ask_eval]
   dsimp only
   rw [active, top]
-  unfold share shareNat fundsNat funds Positions.most
+  unfold share shareNat fundsNat funds counted inBuffer Positions.most
   dsimp only
   rw [UInt16.toNat_toUInt64]
   by_cases a : (Rec.Market.readBytes d).status = STATUS_ACTIVE

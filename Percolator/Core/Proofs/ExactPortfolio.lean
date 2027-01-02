@@ -22,10 +22,10 @@ theorem of_moved {c c' : Chain} {pid dex : Pubkey} (was : ExactCounts c pid dex)
     (moved : ∀ k, MarketOf c pid dex k →
       let m := marketAt c k
       let m' := marketAt c' k
-      own c' p k (units SIDE_LONG) + m.rawBasisLong.toNat =
-        own c p k (units SIDE_LONG) + m'.rawBasisLong.toNat ∧
-      own c' p k (units SIDE_SHORT) + m.rawBasisShort.toNat =
-        own c p k (units SIDE_SHORT) + m'.rawBasisShort.toNat ∧
+      own c' p k (holds SIDE_LONG) + m.holdersLong.toNat =
+        own c p k (holds SIDE_LONG) + m'.holdersLong.toNat ∧
+      own c' p k (holds SIDE_SHORT) + m.holdersShort.toNat =
+        own c p k (holds SIDE_SHORT) + m'.holdersShort.toNat ∧
       own c' p k (fun l => if l.side = SIDE_FLAT then 0 else 1) + m.activeLegs.toNat =
         own c p k (fun l => if l.side = SIDE_FLAT then 0 else 1) + m'.activeLegs.toNat)
     (covered : ∀ k, MarketOf c pid dex k → (marketAt c' k).status = STATUS_RESOLVED → Covered (marketAt c' k)) :
@@ -79,15 +79,20 @@ open Percolator.Core.Audit.PortfolioText Percolator.Core.Proofs.PortfolioSane
 open Percolator.Core.Proofs.PortfolioThen Percolator.Core.Proofs.PortfolioMoney Percolator.Core.Proofs.PortfolioAfter
 open Percolator.Core.Proofs.PortfolioAgain
 
+private theorem own_filtered {c : Chain} {p k : Pubkey} {xs : List Rec.Leg}
+    (f : (positions c p).filter (·.market = k) = xs) (g : Rec.Leg → Nat) : own c p k g = (xs.map g).sum := by
+  unfold own
+  rw [f]
+
 /-- What one market of the DEX counts changes by what my portfolio holds there more or less. -/
 private theorem portfolio_moves {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose)
     (h : r.Happened) (k : Pubkey) (isM : MarketOf r.c r.pid r.dex.key k) :
     let m := marketAt r.c k
     let m' := marketAt r.after k
-    own r.after r.portfolio.key k (units SIDE_LONG) + m.rawBasisLong.toNat =
-      own r.c r.portfolio.key k (units SIDE_LONG) + m'.rawBasisLong.toNat ∧
-    own r.after r.portfolio.key k (units SIDE_SHORT) + m.rawBasisShort.toNat =
-      own r.c r.portfolio.key k (units SIDE_SHORT) + m'.rawBasisShort.toNat ∧
+    own r.after r.portfolio.key k (holds SIDE_LONG) + m.holdersLong.toNat =
+      own r.c r.portfolio.key k (holds SIDE_LONG) + m'.holdersLong.toNat ∧
+    own r.after r.portfolio.key k (holds SIDE_SHORT) + m.holdersShort.toNat =
+      own r.c r.portfolio.key k (holds SIDE_SHORT) + m'.holdersShort.toNat ∧
     own r.after r.portfolio.key k (fun l => if l.side = SIDE_FLAT then 0 else 1) + m.activeLegs.toNat =
       own r.c r.portfolio.key k (fun l => if l.side = SIDE_FLAT then 0 else 1) + m'.activeLegs.toNat := by
   have isP := is_portfolio which h
@@ -96,27 +101,27 @@ private theorem portfolio_moves {op : UInt8} (r : PortfolioText.Call op) (which 
   by_cases mineIs : ∃ l ∈ r.mine, l.market = k
   · obtain ⟨l, m, rfl⟩ := mineIs
     have sides := ((h.2.2.1 _ isP).2.2.2 l m).2.2.2.1
-    simp only [own_before which h m]
+    simp only [own_filtered (mine_here which h m), List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
     by_cases goes : r.Goes l
-    · simp only [own_gone which h t m (.inl goes)]
+    · simp only [own_filtered (gone_here which h t m (.inl goes)), List.map_nil, List.sum_nil]
       have isC : r.isClose := goes.elim (·.1) (·.1)
       obtain ⟨-, legs, -, -, -, long, short, -⟩ := othersInTheMarket r isC h l m goes
       change _ + 1 = (marketAt r.c l.market).activeLegs.toNat at legs
-      change _ = (marketAt r.c l.market).rawBasisLong.toNat - _ at long
-      change _ = (marketAt r.c l.market).rawBasisShort.toNat - _ at short
+      change _ = (marketAt r.c l.market).holdersLong.toNat - _ at long
+      change _ = (marketAt r.c l.market).holdersShort.toNat - _ at short
       have open_ := goes_open goes
       have differ : SIDE_SHORT ≠ SIDE_LONG := by decide
-      have held (s : UInt8) (bound : Nat) (le : heldIn r.c [r.portfolio.key] l.market (units s) ≤ bound) :
-          units s l ≤ bound := by
-        have one : own r.c r.portfolio.key l.market (units s) = units s l := own_before which h m _
-        have sum : heldIn r.c [r.portfolio.key] l.market (units s) = own r.c r.portfolio.key l.market (units s) := by
+      have held (s : UInt8) (bound : Nat) (le : heldIn r.c [r.portfolio.key] l.market (holds s) ≤ bound) :
+          holds s l ≤ bound := by
+        have one : own r.c r.portfolio.key l.market (holds s) = holds s l := mine_own which h m _
+        have sum : heldIn r.c [r.portfolio.key] l.market (holds s) = own r.c r.portfolio.key l.market (holds s) := by
           rw [SaneStep.heldIn_eq]
           exact Nat.add_zero _
         rwa [sum, one] at le
       have each := h.2.1 [r.portfolio.key] (by simp) (fun p mp => List.mem_singleton.mp mp ▸ isP) l.market isM
       have leLong := held SIDE_LONG _ each.1
       have leShort := held SIDE_SHORT _ each.2.1
-      unfold units at leLong leShort ⊢
+      unfold holds at leLong leShort ⊢
       rw [ite_eq_right open_]
       rcases sides with s | s | s
       · exact absurd s open_
@@ -126,23 +131,23 @@ private theorem portfolio_moves {op : UInt8} (r : PortfolioText.Call op) (which 
       · simp only [s, differ, ↓reduceIte] at long short leShort ⊢
         omega
     · have moved := onlyMoneyMoves which h m goes
-      have a : (marketAt r.after l.market).rawBasisLong = (marketAt r.c l.market).rawBasisLong := by
+      have a : (marketAt r.after l.market).holdersLong = (marketAt r.c l.market).holdersLong := by
         rw [moved]; rfl
-      have b : (marketAt r.after l.market).rawBasisShort = (marketAt r.c l.market).rawBasisShort := by
+      have b : (marketAt r.after l.market).holdersShort = (marketAt r.c l.market).holdersShort := by
         rw [moved]; rfl
       have c : (marketAt r.after l.market).activeLegs = (marketAt r.c l.market).activeLegs := by
         rw [moved]; rfl
       rw [a, b, c]
       by_cases done : r.Done l
-      · simp only [own_gone which h t m (.inr done)]
+      · simp only [own_filtered (gone_here which h t m (.inr done)), List.map_nil, List.sum_nil]
         have flat := done.1
         have differ : SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT := by decide
-        simp [units, flat, differ.1, differ.2]
+        simp [holds, flat, differ.1, differ.2]
       · obtain ⟨l', m', n⟩ := t.forth m goes done
-        simp only [own_stays which h t m m' n]
-        obtain ⟨-, -, side, raw⟩ := n.id
-        unfold units
-        rw [← side, ← raw]
+        simp only [own_filtered (stays_here which h t m m' n), List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+        obtain ⟨-, -, side, -⟩ := n.id
+        unfold holds
+        rw [← side]
         exact ⟨rfl, rfl, rfl⟩
   · have no : ∀ l ∈ r.mine, l.market ≠ k := fun l m e => mineIs ⟨l, m, e⟩
     have same : marketAt r.after k = marketAt r.c k := by
@@ -157,7 +162,7 @@ private theorem portfolio_moves {op : UInt8} (r : PortfolioText.Call op) (which 
       unfold own
       rw [none]
       rfl
-    simp only [own_none t no, before, same, and_self]
+    simp only [own_filtered (none_here t no).2, List.map_nil, List.sum_nil, before, same, and_self]
 
 /-- A resolved market still covers its gains. -/
 private theorem portfolio_covered {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose)
@@ -177,7 +182,7 @@ private theorem portfolio_covered {op : UInt8} (r : PortfolioText.Call op) (whic
       by_cases goes : r.Goes l
       · have isC : r.isClose := goes.elim (·.1) (·.1)
         have open_ : (marketAt r.c l.market).status ≠ STATUS_RESOLVED :=
-          ((h.2.2.1 _ isP).2.2.2 l m).2.2.2.2.2.1 (goes_open goes)
+          ((h.2.2.1 _ isP).2.2.2 l m).2.2.2.2.2.2.1 (goes_open goes)
         rcases (othersInTheMarket r isC h l m goes).2.2.1 with same | down
         · exact absurd (same.symm.trans resolved) open_
         · exact absurd (down.symm.trans resolved) differ
@@ -185,7 +190,7 @@ private theorem portfolio_covered {op : UInt8} (r : PortfolioText.Call op) (whic
         exact ⟨resolved, goes⟩
     obtain ⟨was_, fine⟩ := status
     have flat : l.side = SIDE_FLAT := Decidable.byContradiction fun not =>
-      ((h.2.2.1 _ isP).2.2.2 l m).2.2.2.2.2.1 not was_
+      ((h.2.2.1 _ isP).2.2.2 l m).2.2.2.2.2.2.1 not was_
     have nothing : r.result l = 0 := ite_eq_left flat
     have closed_ : STATUS_RESOLVED ≠ STATUS_ACTIVE := by decide
     have unpaid : r.paid l = 0 := by

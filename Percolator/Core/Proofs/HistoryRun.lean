@@ -42,7 +42,7 @@ private theorem along_sane (ops : OpsStep) {dep : Deployment} {Inv : Chain → P
       exact UInt64.le_zero_iff.mp up
     refine ⟨dex, fun d k is => ?_, fun d k is =>
       (step.dexes d ((step.portfolios d k is).elim (numbered.portfolios d k) id)).1⟩
-    rcases step.markets d k is with ⟨was, rules⟩ | ⟨live, above, below⟩
+    rcases step.markets d k is with ⟨was, rules⟩ | ⟨live, above, below, -⟩
     · obtain ⟨live, below, named⟩ := numbered.markets d k was
       obtain ⟨now, up⟩ := step.dexes d live
       rw [counters_number rules]
@@ -147,7 +147,7 @@ theorem numbersAreNew (ops : OpsStep) : NumbersAreNew := by
       have all := reached_sane ops reached
       exact (ops dep c c' metas sg data calls reached all.1 all.2 one).1
     | other p => exact other_step reached.2.1 one
-  rcases step.markets d k after with ⟨was, _⟩ | ⟨_, above, below⟩
+  rcases step.markets d k after with ⟨was, _⟩ | ⟨_, above, below, -⟩
   · exact absurd was before
   · exact ⟨above, below⟩
 

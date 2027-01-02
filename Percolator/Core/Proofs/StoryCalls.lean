@@ -20,9 +20,9 @@ open Percolator.Core.Audit.Positions
 variable {w w' : World}
 
 /-- No account is longer than a portfolio. -/
-def Small (w : World) : Prop := ∀ a ∈ allAccounts w, a.data.size ≤ 904
+def Small (w : World) : Prop := ∀ a ∈ allAccounts w, a.data.size ≤ 968
 
-theorem size_le (small : Small w) (k : Pubkey) : ((chain w).acctOrEmpty k).data.size ≤ 904 := by
+theorem size_le (small : Small w) (k : Pubkey) : ((chain w).acctOrEmpty k).data.size ≤ 968 := by
   by_cases in_ : k ∈ keys
   · obtain ⟨a, member, rfl⟩ := exists_of (w := w) in_
     rw [holds member]
@@ -224,9 +224,10 @@ theorem price_step (small : Small w) (x : Which) (b : Body) (will : IsBody b Rec
     (lim : Audit.Positions.Limits (priceCall small x new).mkt.before)
     (allowed : (priceCall small x new).Allowed)
     (result : let d := priceCall small x new
-      { d.mkt.before with
+      { Audit.Positions.rolled d.mkt.before (Audit.Positions.hourOf d.c) with
         markPrice := d.new, lastOracleSlot := d.c.slot
         fundingOwed := UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat
+        premiumStood := PREM_ZERO
         kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat
         remLong := UInt64.ofNat d.remLong.toNat, remShort := UInt64.ofNat d.remShort.toNat } =
       Rec.Market.readBytes b.data) :

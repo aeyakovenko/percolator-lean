@@ -38,7 +38,10 @@ def coreMarket : ChainAcct :=
     (Percolator.Rec.Market.kLongOff.toNat, u64 K_ZERO), (Percolator.Rec.Market.kShortOff.toNat, u64 K_ZERO),
     (Percolator.Rec.Market.crossMarginBufferAuthOff.toNat, key authority),
     (Percolator.Rec.Market.premiumEwmaOff.toNat, u64 PREM_ZERO),
-    (Percolator.Rec.Market.fundingOwedOff.toNat, u64 PREM_ZERO)], false⟩
+    (Percolator.Rec.Market.fundingOwedOff.toNat, u64 PREM_ZERO),
+    (Percolator.Rec.Market.premiumStoodOff.toNat, u64 PREM_ZERO),
+    (Percolator.Rec.Market.factorLongOff.toNat, u64 FACTOR_ONE),
+    (Percolator.Rec.Market.factorShortOff.toNat, u64 FACTOR_ONE)], false⟩
 
 def start : Chain :=
   { chain [adapterAccount data, coreMarket, ⟨core, systemProgId, 1, ⟨⟨[]⟩⟩, true⟩,
@@ -61,9 +64,11 @@ def priceCall : Price where
   policy := defaultCpiHandler_satisfies_cpiPolicyNested _
   unlinked := unlinked_nil
 
+instance (m : Percolator.Rec.Market) : Decidable (Percolator.Core.Audit.Positions.Limits m) := by
+  unfold Percolator.Core.Audit.Positions.Limits; infer_instance
+
 theorem marketLimits : Percolator.Core.Audit.Positions.Limits priceCall.mkt.before := by
   change Percolator.Core.Audit.Positions.Limits (Percolator.Rec.Market.readBytes coreMarket.data)
-  unfold Percolator.Core.Audit.Positions.Limits Percolator.Core.Audit.Positions.Lending
   decide +kernel
 
 theorem priceAllowed : priceCall.Allowed := by

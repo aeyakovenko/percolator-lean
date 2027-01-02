@@ -11,7 +11,7 @@ import Percolator.Core.Program
 
 Each market has three pots: the cross-margin buffer, the bankruptcy buffer, and the part of the trading fees that is
 kept for the reward recipient. The key that was chosen for a pot when the market was created takes money out of it,
-alone. The reward recipient is usually a program, which signs for itself (Reward `StartEpoch`).
+alone. The reward recipient is usually a program, which signs for itself (Reward `Collect`).
 Accounts, exactly these seven: dex, market, key holder (signs), receiving token account, mint, vault, token program.
 Data: `[9, 25 or 21, amount : u64]`. ONLY FOR THE REWARD POT AMOUNT 0 TAKES EVERYTHING; for the other two it is refused.
 The dex is only read, so it need not be writable.
@@ -20,7 +20,7 @@ THE BANKRUPTCY BUFFER STAYS UP TO THE MARKET'S SHARE. Its key cannot lower it be
 that was chosen when the market was created (`minBankruptcyBufferBps`, parts of 10,000) of what the open positions of
 the larger side are worth at the market's last price. All above that leaves at any time, also in parts. Nothing leaves a
 bankruptcy buffer that is already below it. Once no position is open, the positions ask nothing and all of it can leave
-(sentence 6). A MARKET WITH THE SHARE 0 DOES NOT PROTECT ITS BANKRUPTCY BUFFER. But WHILE A SIDE HAS UNITS AND NO
+(sentence 6). A MARKET WITH THE SHARE 0 DOES NOT PROTECT ITS BANKRUPTCY BUFFER. But WHILE A SIDE HAS POSITIONS AND NO
 CONTRACT, NOTHING LEAVES, whatever the share: the losses of those positions may not be booked yet. Anybody may clear
 them (`ClearPosition`), also in a market that winds down, where no price is needed; a resolved market has no position
 left. So the money is not stuck. The share is no guarantee: a price can move by more, the price can be old (in a market
@@ -28,8 +28,9 @@ that winds down it often is), and new positions are not refused while the bankru
 THE REWARD RECIPIENT CAN TAKE ITS WHOLE POT AT ANY TIME.
 CROSS-MARGIN BUFFER LEAVES ONLY WHEN NO GAIN NEEDS IT. While the market is not resolved, its key cannot lower what the
 market can pay toward the gains it owes: with O all gains owed and F what it can pay now (`funds`), it can still pay at
-least min(O, F) afterwards. All above that leaves at any time, so a smaller amount works where a large one is refused.
-Once the market is resolved, all of it can leave.
+least min(O, F) afterwards. New money leaves first, and does not count in F (`Never`, sentences 7 to 7c). All above that
+leaves at any time, so a smaller amount works where a large one is refused. Once the market is resolved, all of it can
+leave.
 How to read `Allowed`: AUDIT.md, part 3.
 -/
 set_option autoImplicit false
@@ -56,7 +57,10 @@ def Pot.held : Pot → Rec.Market → UInt64
   | .bankruptcyBuffer, m => m.bankruptcyBuffer
   | .reward, m => m.rewardAccrued
 def Pot.take : Pot → Rec.Market → UInt64 → Rec.Market
-  | .crossMarginBuffer, m, a => { m with crossMarginBuffer := m.crossMarginBuffer - a }
+  -- new money leaves first
+  | .crossMarginBuffer, m, a => { m with
+      crossMarginBuffer := m.crossMarginBuffer - a, newMoney := UInt64.ofNat (m.newMoney.toNat - a.toNat),
+      newNow := UInt64.ofNat (m.newNow.toNat - a.toNat) }
   | .bankruptcyBuffer, m, a => { m with bankruptcyBuffer := m.bankruptcyBuffer - a }
   | .reward, m, a => { m with rewardAccrued := m.rewardAccrued - a }
 
@@ -80,12 +84,18 @@ def Call.amount : {pot : Pot} → Call pot → UInt64
 /-! ### When it works -/
 
 /-- The market's sums fit their fields, so that what it can pay can be counted. Every market of the program meets this.
-    It is asked because the program's count of the funds is refused beyond that, on a market with impossible numbers. -/
-def Countable (m : Rec.Market) : Prop := funds m ≤ most ∧
-  min (m.crossMarginBuffer.toNat + m.crossMarginLent.toNat) most * m.maxFrontBps.toNat / BPS_DEN.toNat ≤ most
+    It is asked before and after, because the program's count of the funds is refused beyond that, on a market with
+    impossible numbers. -/
+def Countable (m : Rec.Market) : Prop := funds m ≤ most ∧ counted m * m.maxFrontBps.toNat / BPS_DEN.toNat ≤ most
+
+/-- The market as the call sees it: for cross-margin buffer, its new money moved on to the hour of the clock. -/
+def Call.market : {pot : Pot} → Call pot → Rec.Market
+  | .crossMarginBuffer, d => rolled d.mkt.before (hourOf d.c)
+  | .bankruptcyBuffer, d => d.mkt.before
+  | .reward, d => d.mkt.before
 
 def Call.Allowed {pot : Pot} (d : Call pot) : Prop :=
-  let m := d.mkt.before
+  let m := d.market
   d.metas.length = 7 ∧ d.Distinct ∧ 9 ≤ d.ix.size ∧
   d.mkt.writable ∧ d.dest.writable ∧ d.vault.writable ∧
   IsRecord d.dex.old d.pid Rec.Dex.size Rec.Dex.marker ∧ IsRecord d.mkt.old d.pid Rec.Market.size Rec.Market.marker ∧
@@ -99,7 +109,7 @@ def Call.Allowed {pot : Pot} (d : Call pot) : Prop :=
   -- until the market is resolved, what it can pay toward the gains it owes does not fall. A bankruptcy buffer
   -- or a reward that leaves changes nothing of that.
   (m.status ≠ STATUS_RESOLVED → min m.totalPosPnl.toNat (funds m) ≤ funds (pot.take m d.amount)) ∧
-  (pot = .crossMarginBuffer → Countable m) ∧
+  (pot = .crossMarginBuffer → Countable m ∧ Countable (pot.take m d.amount)) ∧
   -- what the open positions ask of the bankruptcy buffer stays. Their worth fits its field
   -- in every market of the program.
   (pot = .bankruptcyBuffer → bankruptcyBufferAsks m ≤ m.bankruptcyBuffer.toNat - d.amount.toNat ∧ openWorth m ≤ most)
@@ -124,7 +134,7 @@ def Works : Prop := ∀ (pot : Pot) (d : Call pot), d.Allowed → d.TokensReady 
 /-- 3. This one pot of this one market pays all of it. Nothing else in the market changes: no other money, no price, no
     position count, not the status. -/
 def OnlyThisPotPays : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
-  d.mkt.after = pot.take d.mkt.before d.amount ∧ d.mkt.OnlyDataChanges ∧
+  d.mkt.after = pot.take d.market d.amount ∧ d.mkt.OnlyDataChanges ∧
   IsRecord d.mkt.new d.pid Rec.Market.size Rec.Market.marker
 
 /-- 4. No other account changes, so no portfolio and not the dex, and the program calls only the token program, once. -/

@@ -218,11 +218,13 @@ theorem potPayout (pot : Audit.PotPayout.Pot) : OpMoney pot.op := by
   have done : call.ok := ok
   have allowed := Audit.PotPayout.onlyIf.1 pot call done
   obtain ⟨-, -, -, -, -, -, dexIs, isMkt, mine, -, -, -, vaultIs, -, -, destHas, vaultHas, -⟩ := allowed
+  rw [Audit.PotPayout.market_eq] at mine
+  replace mine := (Audit.PotPayout.view_dex ..).symm.trans mine
   have moved := Audit.PotPayout.tokensArrive pot call done
   have only := (Audit.PotPayout.nothingElseChanges pot call done).1
   obtain ⟨pays, -, is⟩ := Audit.PotPayout.onlyThisPotPays pot call done
   have dexNew : call.mkt.after.dex = call.dex.key := by
-    rw [pays]
+    rw [pays, Audit.PotPayout.market_eq]
     cases pot <;> exact mine
   have old : MarketOf call.c call.pid call.dex.key call.mkt.key := ⟨isMkt.2.1, isMkt.2.2.1, isMkt.2.2.2, mine⟩
   have new : MarketOf call.after call.pid call.dex.key call.mkt.key := ⟨is.2.1, is.2.2.1, is.2.2.2, dexNew⟩

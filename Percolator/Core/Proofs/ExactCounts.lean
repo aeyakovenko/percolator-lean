@@ -41,7 +41,7 @@ private theorem heldIn_shares {c c' : Chain} {ps : List Pubkey} {k : Pubkey} {f 
 
 /-- The three sums that `Counted` speaks of are the same. -/
 def SameShares (c c' : Chain) (p k : Pubkey) : Prop :=
-  ∀ f ∈ [units SIDE_LONG, units SIDE_SHORT, fun l => if l.side = SIDE_FLAT then 0 else 1],
+  ∀ f ∈ [holds SIDE_LONG, holds SIDE_SHORT, fun l => if l.side = SIDE_FLAT then 0 else 1],
     share c' p k f = share c p k f
 
 /-- **The counts stay.** No portfolio gets a first position, each one with a position adds the same to every market, and
@@ -53,9 +53,9 @@ theorem of_shares {c c' : Chain} {pid dex : Pubkey} (was : ExactCounts c pid dex
     (markets : ∀ k, MarketOf c' pid dex k →
       let m := marketAt c k
       let m' := marketAt c' k
-      (MarketOf c pid dex k ∧ m'.rawBasisLong = m.rawBasisLong ∧ m'.rawBasisShort = m.rawBasisShort ∧
+      (MarketOf c pid dex k ∧ m'.holdersLong = m.holdersLong ∧ m'.holdersShort = m.holdersShort ∧
         m'.activeLegs = m.activeLegs ∧ (m'.status = STATUS_RESOLVED → Covered m')) ∨
-      (¬ MarketOf c pid dex k ∧ m'.rawBasisLong = 0 ∧ m'.rawBasisShort = 0 ∧ m'.activeLegs = 0 ∧
+      (¬ MarketOf c pid dex k ∧ m'.holdersLong = 0 ∧ m'.holdersShort = 0 ∧ m'.activeLegs = 0 ∧
         m'.status ≠ STATUS_RESOLVED)) : ExactCounts c' pid dex := by
   obtain ⟨⟨ps, once, are, all, counted⟩, -⟩ := was
   have held : ∀ p ∈ ps.filter (fun p => !(positions c p).isEmpty), p ∈ ps ∧ positions c p ≠ [] := by
@@ -68,12 +68,12 @@ theorem of_shares {c c' : Chain} {pid dex : Pubkey} (was : ExactCounts c pid dex
   · obtain ⟨before, had⟩ := noNew p is full
     exact List.mem_filter.mpr ⟨all p before had, by simpa using had⟩
   · have same (f : Rec.Leg → Nat)
-        (listed : f ∈ [units SIDE_LONG, units SIDE_SHORT, fun l => if l.side = SIDE_FLAT then 0 else 1]) :
+        (listed : f ∈ [holds SIDE_LONG, holds SIDE_SHORT, fun l => if l.side = SIDE_FLAT then 0 else 1]) :
         heldIn c' (ps.filter fun p => !(positions c p).isEmpty) k f = heldIn c ps k f :=
       (heldIn_shares fun p m => (holders p (are p (held p m).1) (held p m).2).2 k f listed).trans
         (heldIn_filter c ps k f)
     unfold Counted
-    simp only [same (units SIDE_LONG) (by simp), same (units SIDE_SHORT) (by simp),
+    simp only [same (holds SIDE_LONG) (by simp), same (holds SIDE_SHORT) (by simp),
       same (fun l => if l.side = SIDE_FLAT then 0 else 1) (by simp)]
     rcases markets k is with ⟨old, long, short, count, -⟩ | ⟨new, long, short, count, -⟩
     · simp only [long, short, count]
@@ -96,9 +96,9 @@ theorem of_unchanged {c c' : Chain} {pid dex : Pubkey} (was : ExactCounts c pid 
     (markets : ∀ k, MarketOf c' pid dex k →
       let m := marketAt c k
       let m' := marketAt c' k
-      (MarketOf c pid dex k ∧ m'.rawBasisLong = m.rawBasisLong ∧ m'.rawBasisShort = m.rawBasisShort ∧
+      (MarketOf c pid dex k ∧ m'.holdersLong = m.holdersLong ∧ m'.holdersShort = m.holdersShort ∧
         m'.activeLegs = m.activeLegs ∧ (m'.status = STATUS_RESOLVED → Covered m')) ∨
-      (¬ MarketOf c pid dex k ∧ m'.rawBasisLong = 0 ∧ m'.rawBasisShort = 0 ∧ m'.activeLegs = 0 ∧
+      (¬ MarketOf c pid dex k ∧ m'.holdersLong = 0 ∧ m'.holdersShort = 0 ∧ m'.activeLegs = 0 ∧
         m'.status ≠ STATUS_RESOLVED)) : ExactCounts c' pid dex :=
   of_shares was sane
     (fun p is full => ⟨(holders p is full).1, fun k f _ => by unfold share; rw [(holders p is full).2]⟩)

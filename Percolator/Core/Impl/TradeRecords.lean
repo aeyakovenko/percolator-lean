@@ -48,7 +48,7 @@ structure St where
 
 /-- What the top-up reads of a record. -/
 structure Held where
-  (lock mm raw unpaid : UInt64)
+  (lock mm qty unpaid : UInt64)
 
 /-- What goes into the two portfolio headers. -/
 structure Sums where
@@ -56,12 +56,12 @@ structure Sums where
 
 /-- What a top-up writes, and the carried state after it. -/
 structure Top (σ : Type) where
-  (lock raw unpaid : UInt64)
+  (lock qty unpaid : UInt64)
   s : σ
 
 /-! ### The records on chain -/
 
-/-- Each portfolio has a table of 8 positions of 96 bytes. -/
+/-- Each portfolio has a table of 8 positions of 104 bytes. -/
 def holdings {n : Nat} (account : Fin n) : Table n :=
   { acc := account, first := Rec.Portfolio.size, size := Rec.Leg.size, count := MAX_LEGS, used := Rec.Leg.activeOff,
     id := Rec.Leg.marketIdOff, key := Rec.Leg.marketOff, accId := Rec.Market.marketIdOff }
@@ -70,28 +70,32 @@ def holdings {n : Nat} (account : Fin n) : Table n :=
 structure MarketAsk where
   (id : UInt64)
   (long short : Settle.Side)
-  (cash crossMarginBuffer owed lent mark imBps mmBps minMargin word0 lastSlot maxStale : UInt64)
+  (cash crossMarginBuffer owed lent mark imBps mmBps minMargin word0 lastSlot maxStale newMoney : UInt64)
 
 def marketAsk : View (Rec.Market.size.toNat) MarketAsk := do
   let long : Settle.Side := ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff,
-    ← View.u64 Rec.Market.rawBasisLongOff⟩
+    ← View.u64 Rec.Market.factorLongOff⟩
   let short : Settle.Side := ⟨← View.u64 Rec.Market.kShortOff, ← View.u64 Rec.Market.oiShortOff,
-    ← View.u64 Rec.Market.rawBasisShortOff⟩
+    ← View.u64 Rec.Market.factorShortOff⟩
   return ⟨← View.u64 Rec.Market.marketIdOff, long, short, ← View.u64 Rec.Market.realizedPoolOff,
     ← View.u64 Rec.Market.crossMarginBufferOff, ← View.u64 Rec.Market.totalPosPnlOff,
     ← View.u64 Rec.Market.crossMarginLentOff, ← View.u64 Rec.Market.markPriceOff,
     ← View.u64 Rec.Market.imBpsOff, ← View.u64 Rec.Market.mmBpsOff, ← View.u64 Rec.Market.minMmOff,
-    ← View.u64 MARKET_HEAD, ← View.u64 Rec.Market.lastOracleSlotOff, ← View.u64 Rec.Market.maxStalenessOff⟩
+    ← View.u64 MARKET_HEAD, ← View.u64 Rec.Market.lastOracleSlotOff, ← View.u64 Rec.Market.maxStalenessOff,
+    ← View.u64 Rec.Market.newMoneyOff⟩
 
 /-- What a fill reads of a market. -/
 structure Market where
-  (kL cL uL kS cS uS : UInt64)
+  (kL cL hL fL kS cS hS fS : UInt64)
   (cash crossMarginBuffer owed lent openLegs fees premium : UInt64)
-  (mark imBps mmBps minMargin word0 feeBps maxContracts maxMoveBps fundingCfg lastSlot premiumSlot fundingOwed : UInt64)
+  (mark imBps mmBps minMargin word0 feeBps maxContracts maxMoveBps fundingCfg lastSlot premiumSlot fundingOwed
+    premiumStood : UInt64)
+  (newMoney : UInt64)
 
 def market : View (Rec.Market.size.toNat) Market := do
-  return ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff, ← View.u64 Rec.Market.rawBasisLongOff,
-    ← View.u64 Rec.Market.kShortOff, ← View.u64 Rec.Market.oiShortOff, ← View.u64 Rec.Market.rawBasisShortOff,
+  return ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff, ← View.u64 Rec.Market.holdersLongOff,
+    ← View.u64 Rec.Market.factorLongOff, ← View.u64 Rec.Market.kShortOff, ← View.u64 Rec.Market.oiShortOff,
+    ← View.u64 Rec.Market.holdersShortOff, ← View.u64 Rec.Market.factorShortOff,
     ← View.u64 Rec.Market.realizedPoolOff, ← View.u64 Rec.Market.crossMarginBufferOff,
     ← View.u64 Rec.Market.totalPosPnlOff, ← View.u64 Rec.Market.crossMarginLentOff,
     ← View.u64 Rec.Market.activeLegsOff, ← View.u64 Rec.Market.rewardAccruedOff,
@@ -100,15 +104,17 @@ def market : View (Rec.Market.size.toNat) Market := do
     ← View.u64 Rec.Market.minMmOff, ← View.u64 MARKET_HEAD, ← View.u64 Rec.Market.tradeFeeBpsOff,
     ← View.u64 Rec.Market.maxOiOff,
     ← View.u64 Rec.Market.maxMoveBpsOff, ← View.u64 Rec.Market.fundingCfgOff, ← View.u64 Rec.Market.lastOracleSlotOff,
-    ← View.u64 Rec.Market.premiumSlotOff, ← View.u64 Rec.Market.fundingOwedOff⟩
+    ← View.u64 Rec.Market.premiumSlotOff, ← View.u64 Rec.Market.fundingOwedOff, ← View.u64 Rec.Market.premiumStoodOff,
+    ← View.u64 Rec.Market.newMoneyOff⟩
 
-/-- A position record. The second byte of its first word is the side (1 long, 2 short), the units are one number. -/
-@[inline] def positionOf (word0 units entryK unpaid mm im lock : UInt64) : Position :=
+/-- A position record. The second byte of its first word is the side (1 long, 2 short), the size is one number. -/
+@[inline] def positionOf (word0 qty factor entryK unpaid mm im lock : UInt64) : Position :=
   let side := (word0 >>> 8) &&& 0xFF
-  ⟨pick (side ^^^ 1) 0 units, pick (side ^^^ 2) 0 units, entryK, unpaid, mm, im, lock⟩
+  ⟨pick (side ^^^ 1) 0 qty, pick (side ^^^ 2) 0 qty, factor, entryK, unpaid, mm, im, lock⟩
 
-def position : View 96 Position := do
-  return positionOf (← View.u64 Rec.Leg.activeOff) (← View.u64 Rec.Leg.rawBasisOff) (← View.u64 Rec.Leg.entryKOff)
+def position : View Rec.Leg.size.toNat Position := do
+  return positionOf (← View.u64 Rec.Leg.activeOff) (← View.u64 Rec.Leg.qtyOff) (← View.u64 Rec.Leg.factorOff)
+    (← View.u64 Rec.Leg.entryKOff)
     (← View.u64 Rec.Leg.posPnlOff) (← View.u64 Rec.Leg.cachedMmOff) (← View.u64 Rec.Leg.cachedImOff)
     (← View.u64 Rec.Leg.lockedMmOff)
 
@@ -133,22 +139,23 @@ def marketSpec {ι : Type} : AccountSpec ι :=
 @[inline] def sideOf (m : MarketAsk) (p : Position) : Settle.Side :=
   ⟨pick p.long m.long.k (pick p.short m.short.k 0),
     pick p.long m.long.contracts (pick p.short m.short.contracts 0),
-    pick p.long m.long.units (pick p.short m.short.units 0)⟩
+    pick p.long m.long.factor (pick p.short m.short.factor 0)⟩
 
 @[inline] def isActive (word0 : UInt64) : Bool := (word0 >>> 32) &&& 0xFF == 0
 
 /-- The position is up to date in this market: its price counter and margins are those of now, and its lock is full
-if the trader has free money. An empty record passes. A record without units keeps the price counter it had: a flat
+if the trader has free money. An empty record passes. A record without contracts keeps the price counter it had: a flat
 record with a gain that is still to be paid must not stop the trader from trading elsewhere. -/
 @[inline] def upToDate (m : MarketAsk) (p : Position) (capital : UInt64) : Scalar Unit := do
   let side := sideOf m p
-  let units ← checkedAdd p.long p.short
-  let contracts ← Settle.contractsOf side units
+  let qty ← checkedAdd p.long p.short
+  let contracts ← Settle.contractsOf side qty p.factor
   let t : Settle.Terms :=
-    { mark := m.mark, imBps := m.imBps, mmBps := m.mmBps, minMargin := m.minMargin, lendBps := 0, active := true }
-  let mm ← Settle.marginFor t side units contracts m.mmBps
-  let im ← Settle.marginFor t side units contracts m.imBps
-  Scalar.require (units == 0 || p.entryK == side.k) Err.invalidAccountData
+    { mark := m.mark, imBps := m.imBps, mmBps := m.mmBps, minMargin := m.minMargin, lendBps := 0, newMoney := 0,
+      active := true }
+  let mm ← Settle.marginFor t qty contracts m.mmBps
+  let im ← Settle.marginFor t qty contracts m.imBps
+  Scalar.require (qty == 0 || p.entryK == side.k) Err.invalidAccountData
   Scalar.require (p.mm == mm) Err.invalidAccountData
   Scalar.require (p.im == im) Err.invalidAccountData
   Scalar.require (p.lock ≤ p.mm) Err.invalidAccountData
@@ -157,7 +164,7 @@ record with a gain that is still to be paid must not stop the trader from tradin
 /-- What an unpaid gain in this market counts towards the initial margin (`Settle.credit`). -/
 @[inline] def creditOf (m : MarketAsk) (unpaid : UInt64) : Scalar UInt64 :=
   Settle.credit { mark := 0, imBps := 0, mmBps := 0, minMargin := 0, lendBps := m.word0 >>> 48,
-                  active := isActive m.word0 }
+                  newMoney := m.newMoney, active := isActive m.word0 }
     ⟨m.cash, m.crossMarginBuffer, m.owed, m.lent⟩ unpaid
 
 /-- 1 if the market is active and has no young price. -/
@@ -169,6 +176,7 @@ record with a gain that is still to be paid must not stop the trader from tradin
 /-- The numbers of a market that decide a fill. -/
 @[inline] def termsOf (w : Market) : TradeStep.Terms :=
   { mark := w.mark, imBps := w.imBps, mmBps := w.mmBps, minMargin := w.minMargin, lendBps := w.word0 >>> 48
+    newMoney := w.newMoney
     active := isActive w.word0, feeBps := w.feeBps, maxContracts := w.maxContracts, lastSlot := w.lastSlot
     premTop := Funding.top w.fundingCfg w.maxMoveBps
     premSpeed := Funding.speed w.fundingCfg (Funding.top w.fundingCfg w.maxMoveBps)
@@ -176,8 +184,9 @@ record with a gain that is still to be paid must not stop the trader from tradin
 
 /-- The numbers of a market that a fill changes. -/
 @[inline] def bookOf (w : Market) : Book :=
-  ⟨⟨w.kL, w.cL, w.uL⟩, ⟨w.kS, w.cS, w.uS⟩, ⟨w.cash, w.crossMarginBuffer, w.owed, w.lent⟩, w.openLegs, w.fees, w.premium,
-    w.premiumSlot, w.fundingOwed⟩
+  ⟨⟨w.kL, w.cL, w.fL⟩, ⟨w.kS, w.cS, w.fS⟩, ⟨w.cash, w.crossMarginBuffer, w.owed, w.lent⟩, w.hL, w.hS,
+    w.openLegs, w.fees,
+    w.premium, w.premiumSlot, w.fundingOwed, w.premiumStood⟩
 
 /-- What a fill gives: the market, both positions, both tallies and the two credits. -/
 structure Filled where
@@ -204,26 +213,27 @@ def tally (s : St) (v : Filled) : Scalar Stepped := do
 
 /-! ### What is written back -/
 
-/-- A position record: in use, its side, the units and the numbers. -/
+/-- A position record: in use, its side, the size, its factor and the numbers. -/
 @[inline] def positionWords (x : Position) : LeanSVM.Writes :=
   .put Rec.Leg.activeOff (1 + pick x.long 256 (pick x.short 512 0)) <|
-    .put Rec.Leg.rawBasisOff (x.long + x.short) <|
+    .put Rec.Leg.qtyOff (x.long + x.short) <| .put Rec.Leg.factorOff x.factor <|
   .put Rec.Leg.entryKOff x.entryK <| .put Rec.Leg.posPnlOff x.unpaid <| .put Rec.Leg.cachedMmOff x.mm <|
     .put Rec.Leg.cachedImOff x.im <| .put Rec.Leg.lockedMmOff x.lock .nil
 
 @[inline] def bookWords (m : Book) : LeanSVM.Writes :=
-  .put Rec.Market.oiLongOff m.long.contracts <| .put Rec.Market.rawBasisLongOff m.long.units <|
-    .put Rec.Market.oiShortOff m.short.contracts <| .put Rec.Market.rawBasisShortOff m.short.units <|
+  .put Rec.Market.oiLongOff m.long.contracts <| .put Rec.Market.holdersLongOff m.holdersLong <|
+    .put Rec.Market.oiShortOff m.short.contracts <| .put Rec.Market.holdersShortOff m.holdersShort <|
+    .put Rec.Market.factorLongOff m.long.factor <| .put Rec.Market.factorShortOff m.short.factor <|
   .put Rec.Market.realizedPoolOff m.pool.cash <| .put Rec.Market.crossMarginBufferOff m.pool.crossMarginBuffer <|
     .put Rec.Market.totalPosPnlOff m.pool.owed <| .put Rec.Market.crossMarginLentOff m.pool.lent <|
   .put Rec.Market.activeLegsOff m.openLegs <| .put Rec.Market.rewardAccruedOff m.fees <|
     .put Rec.Market.premiumEwmaOff m.premium <| .put Rec.Market.premiumSlotOff m.premiumSlot <|
-    .put Rec.Market.fundingOwedOff m.fundingOwed .nil
+    .put Rec.Market.fundingOwedOff m.fundingOwed <| .put Rec.Market.premiumStoodOff m.premiumStood .nil
 
 /-! ### The end -/
 
-def held : View 96 Held := do
-  return ⟨← View.u64 Rec.Leg.lockedMmOff, ← View.u64 Rec.Leg.cachedMmOff, ← View.u64 Rec.Leg.rawBasisOff,
+def held : View Rec.Leg.size.toNat Held := do
+  return ⟨← View.u64 Rec.Leg.lockedMmOff, ← View.u64 Rec.Leg.cachedMmOff, ← View.u64 Rec.Leg.qtyOff,
     ← View.u64 Rec.Leg.posPnlOff⟩
 
 /-- The three words of a record that a portfolio's header sums. -/
@@ -241,16 +251,16 @@ def legSums : List Nat := [Rec.Leg.lockedMmOff.toNat, Rec.Leg.cachedMmOff.toNat,
 
 /-- Fill up the lock of one traded position from the free money (`TradeFill.topUp`). A record with nothing in it is
 erased. -/
-def topUp : TopUp 96 St Held (Top St) where
+def topUp : TopUp Rec.Leg.size.toNat St Held (Top St) where
   view := held
   compute maker s p := do
     let free := if maker then s.fM else s.fT
-    let (purse, x) := TradeFill.topUp ⟨free, 0, 0, 0, ⟨0, 0, 0, 0, false⟩⟩ ⟨0, 0, 0, 0, p.mm, 0, p.lock⟩
-    Scalar.pure ⟨x.lock, p.raw, p.unpaid, ⟨s.dT, if maker then s.fT else purse.free, s.gT, s.pT, s.counts, s.dM,
+    let (purse, x) := TradeFill.topUp ⟨free, 0, 0, 0, ⟨0, 0, 0, 0, false⟩⟩ ⟨0, 0, 0, 0, 0, p.mm, 0, p.lock⟩
+    Scalar.pure ⟨x.lock, p.qty, p.unpaid, ⟨s.dT, if maker then s.fT else purse.free, s.gT, s.pT, s.counts, s.dM,
       if maker then purse.free else s.fM, s.gM, s.pM, s.slot, s.credT, s.credM⟩⟩
   next t := t.s
   words t := .put Rec.Leg.lockedMmOff t.lock .nil
-  empty t := t.lock == 0 && t.raw == 0 && t.unpaid == 0
+  empty t := t.lock == 0 && t.qty == 0 && t.unpaid == 0
 
 /-- One side, after all fills (`TradeFill.Purse.check`). `need`: how many of its fills need initial margin. `stale`:
 1 if one of its markets has no young price. -/
@@ -259,7 +269,7 @@ def topUp : TopUp 96 St Held (Top St) where
 
 /-- Both sides are settled, the locks are filled up, both are checked, and the header of each portfolio gets its free
 money and its three sums over the records. -/
-def atEnd : AtEnd 96 Read Held Unit St (Top St) Sums where
+def atEnd : AtEnd Rec.Leg.size.toNat Read Held Unit St (Top St) Sums where
   settle s a _ := do
     let t ← settled a.capT s.dT s.fT s.gT s.pT
     let m ← settled a.capM s.dM s.fM s.gM s.pM

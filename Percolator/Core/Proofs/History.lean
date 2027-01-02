@@ -27,11 +27,12 @@ def LiveDex (c : Chain) (pid d : Pubkey) : Prop := DexOf c pid d ∧ (c.acctOrEm
 
 structure Step (pid : Pubkey) (c c' : Chain) : Prop where
   dexes : ∀ d, LiveDex c pid d → LiveDex c' pid d ∧ (dexAt c d).nextMarketId ≤ (dexAt c' d).nextMarketId
-  /-- A market afterwards is the one from before with its rules, or it got a new number. -/
+  /-- A market afterwards is the one from before with its rules, or it got a new number and the slot of now as the
+      slot of its price. -/
   markets : ∀ d k, MarketOf c' pid d k →
     (MarketOf c pid d k ∧ OnlyMarketCounters (marketAt c k) (marketAt c' k)) ∨
     (LiveDex c pid d ∧ (dexAt c d).nextMarketId ≤ (marketAt c' k).marketId ∧
-      (marketAt c' k).marketId < (dexAt c' d).nextMarketId)
+      (marketAt c' k).marketId < (dexAt c' d).nextMarketId ∧ (marketAt c' k).lastOracleSlot = c'.slot)
   /-- A portfolio afterwards named the same DEX before, or it names one that is there. -/
   portfolios : ∀ d k, PortfolioOf c' pid d k → PortfolioOf c pid d k ∨ LiveDex c pid d
   /-- A new DEX holds SOL, and its first market gets a number that is not 0. -/

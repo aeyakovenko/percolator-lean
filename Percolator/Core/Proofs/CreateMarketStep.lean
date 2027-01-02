@@ -87,7 +87,7 @@ theorem createMarket_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed :=
         rw [record] at named
         exact named
       subst mine
-      refine .inr ⟨was, ?_, ?_⟩
+      refine .inr ⟨was, ?_, ?_, ?_⟩
       · change _ ≤ (marketAt d.committed d.market.key).marketId
         rw [record]
         exact UInt64.le_refl _
@@ -96,6 +96,13 @@ theorem createMarket_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed :=
         refine UInt64.lt_iff_toNat_lt.mpr ?_
         change d.dex.before.nextMarketId.toNat < (d.dex.before.nextMarketId + 1).toNat
         omega
+      · have now : d.committed.slot = d.c.slot := by
+          unfold LeanSVM.Verify.Attempt.committed
+          obtain ⟨post, run, accepted⟩ := ok
+          rw [d.result_of_run run accepted]
+          rfl
+        rw [record, now]
+        rfl
     · have dex : k ≠ d.dex.key := fun e => by
         have size := is.2.1
         rw [e, committed_is d ok] at size

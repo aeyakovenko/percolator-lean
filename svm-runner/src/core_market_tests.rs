@@ -6,8 +6,8 @@ use crate::world::*;
 
 /// Contracts of the owner in this market: long is positive, short is negative.
 fn contracts(w: &World, o: &Owner, mkt: Address) -> i64 {
-    let units = w.units(o, mkt) as i64;
-    w.position(o.pfl, mkt).map_or(0, |p| if number(&p, 0, "Leg", "side") == 1 { units } else { -units })
+    let held = w.contracts(o, mkt) as i64;
+    w.position(o.pfl, mkt).map_or(0, |p| if number(&p, 0, "Leg", "side") == 1 { held } else { -held })
 }
 
 /// Who opens or takes over pays the fee, who closes or hands over does not. All fees go to the market's reward account.
@@ -132,6 +132,7 @@ fn cross_margin_buffer_lends_to_a_winner() {
     let mut w = World::new();
     let btc = w.market_with(&Terms { max_front_bps: 5_000, ..w.terms() });
     w.donate(DEPOSIT_CROSS_MARGIN_BUFFER, btc, 80 * U);
+    w.hours(2);
     w.donate(DEPOSIT_BANKRUPTCY_BUFFER, btc, 50 * U);
     let (ann, bob) = (w.owner(40 * U), w.owner(200 * U));
     w.trade(btc, &ann, &bob, 4 * U).unwrap();
@@ -162,6 +163,10 @@ fn cross_margin_buffer_stays_for_a_gain() {
     w.refresh(bob.pfl); // Ann has not paid: the market owes Bob $48
     assert_eq!(w.of_market(btc, "totalPosPnl"), 48 * U);
     w.donate(DEPOSIT_CROSS_MARGIN_BUFFER, btc, 200 * U);
+    // the money is old, and the next price moves the market's hours on
+    w.hours(2);
+    w.prices_without_keeper(&[(btc, 88 * U + 1_000)]);
+    w.prices_without_keeper(&[(btc, 88 * U)]);
     // half of the cross-margin buffer can be lent, so $96 stay for the $48
     let tok = create_tok_acc(&mut w.svm, &w.mint, &cross_margin_funder.pubkey(), 0);
     let take = |w: &World, amount| w.pay_ix(WITHDRAW_CROSS_MARGIN_BUFFER, btc, cross_margin_funder.pubkey(), tok,
@@ -217,7 +222,7 @@ fn a_share_of_nothing() {
 
 /// Ann is long 4 coins and broke, and Dan is long one unit beside her. The one unit that would be left is too few for
 /// Bob's side, so nobody keeps a contract, and the market stays open: the bankruptcy buffer is not empty (#481).
-/// Nothing leaves the bankruptcy buffer until the units are cleared. Then positions open again.
+/// Nothing leaves the bankruptcy buffer until the positions are cleared. Then positions open again.
 #[test]
 fn a_speck_does_not_end_the_market() {
     let mut w = World::new();
@@ -235,7 +240,7 @@ fn a_speck_does_not_end_the_market() {
     assert!(left > 0);
     let tok = create_tok_acc(&mut w.svm, &w.mint, &backer.pubkey(), 0);
     let take = |w: &World, amount| w.pay_ix(WITHDRAW_BANKRUPTCY_BUFFER, btc, backer.pubkey(), tok, amount);
-    w.refused(take(&w, 1), &[&backer], "units without a contract are not cleared");
+    w.refused(take(&w, 1), &[&backer], "positions without a contract are not cleared");
     for o in [&dan, &bob] {
         w.refresh(o.pfl);
         w.send(w.clear_ix(btc, o.pfl), &[]).unwrap();
@@ -346,8 +351,11 @@ fn dust_keeps_its_margin() {
     w.trade(btc, &eve, &cat, 2).unwrap(); // two of the three contracts that Eve has left
     w.trade(btc, &bob, &fay, 2).unwrap(); // Fay closes everything
     assert!(w.markets_of(fay.pfl).is_empty());
-    for o in [&dan, &eve] {
-        assert_eq!(w.units(o, btc), 1);
+    // Dan's one is now worth less than a contract; Eve has one whole contract left
+    assert_eq!(w.contracts(&eve, btc), 1);
+    w.refused(w.clear_ix(btc, eve.pfl), &[], "to clear a position that is worth something");
+    for o in [&dan] {
+        assert_eq!(w.contracts(o, btc), 0);
         assert_eq!(w.of_portfolio(o.pfl, "totalLockedMm"), U);
         let free = w.of_portfolio(o.pfl, "capital");
         w.withdraw(o, free + 1).expect_err("the least margin");

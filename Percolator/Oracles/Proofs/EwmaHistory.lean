@@ -207,7 +207,7 @@ def initCall : Init :=
   call EwmaOracle.dispatch ewoPid 0 5 start initMetas [ewoCfgKey] initIx (by decide)
     ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 
-/-- The record that `Init` writes: the authority has the bump 255, and the market's funding decays in 200 slots. -/
+/-- The record that `Init` writes: the authority has the bump 255. -/
 def oracle : ChainAcct :=
   let words := (Rec.Oracle.init (initCall.record ewoPdaBump)).words
   ⟨ewoCfgKey, ewoPid, 1, applyFast (mkZeroBytes Rec.Oracle.size.toNat) words, false⟩
@@ -220,11 +220,11 @@ def later : Chain := { made with slot := 220 }
 /-- Nobody's address is off the curve here, and everybody can sign. -/
 def dep : Deployment := Deployment.anyone ewoPid EwmaOracle.dispatch (fun _ => False) (fun _ => False)
 
-theorem init_plan : (initPlan initCall.args initCall.mkt).eval = .ok 200 := by decide +kernel
+theorem init_plan : (initPlan initCall.args initCall.mkt).eval = .ok () := by decide +kernel
 
 theorem init_ok : initCall.ok := by
   refine (EwmaInit.whoCan initCall).mpr
-    ⟨?_, ?_, ?_, (EwmaInit.accepted init_plan).1, ?_, ?_, canonical ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    ⟨?_, ?_, ?_, EwmaInit.accepted init_plan, ?_, ?_, canonical ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   all_goals facts!
 
 /-- What an `Init` leaves, once its bump is known. -/
@@ -254,7 +254,7 @@ theorem crank_fits : AgaveTxBounds later ewoCrankMetas [] ⟨#[1, FEED_CUSTOM]�
 
 def crankLater : Crank := EwmaRuns.crankCall later FEED_CUSTOM crank_fits
 
-def decision : CrankOut := ⟨110_000, 110_000, 220⟩
+def decision : CrankOut := ⟨110_000, 110_000, 220, 0⟩
 
 theorem crank_decides : crankLater.Decides decision :=
   ⟨⟨true, 110_000, 10⟩, by feeds! ⟨true, true, 210, 210, 110_000, 10, false⟩, by decide +kernel⟩

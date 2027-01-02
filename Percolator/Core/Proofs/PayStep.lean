@@ -31,7 +31,7 @@ private theorem payIn_step {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind)
     unfold marketAt
     rw [there]
     change OnlyMarketCounters (Rec.Market.readBytes d.goal.old.data) _
-    rw [show Rec.Market.readBytes d.goal.new.data = _ from got]
+    rw [show Rec.Market.readBytes d.goal.new.data = _ from got, Proofs.NewMoney.rolled_eq]
     rfl
   | bankruptcyBuffer =>
     refine sameRecord_market takes.1 (there ▸ after.1.2.2.1) ?_

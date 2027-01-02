@@ -20,7 +20,9 @@ def market : ChainAcct :=
   ⟨key 11, key 1, 1, bytes Rec.Market.size.toNat [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, STATUS_WINDDOWN),
       (8, 7), (16, 10), (112, 9), (256, 1),
     (280, 100), (303, 0x40), (455, 0x40), (320, 1), (328, 1), (336, 1), (344, 1), (352, 1),
-    (360, 1), (368, 1), (392, 1), (400, 1)], false⟩
+    (360, 1), (368, 1), (392, 1), (400, 1),
+    (474,0x64),(475,0xA7),(476,0xB3),(477,0xB6),(478,0xE0),(479,0x0D),
+    (482,0x64),(483,0xA7),(484,0xB3),(485,0xB6),(486,0xE0),(487,0x0D),(495,0x40)], false⟩
 
 def vault (tokens : UInt8) : ChainAcct := ⟨key 13, splTokenProgId, 1, bytes 165 [(64, tokens)], false⟩
 
@@ -47,7 +49,7 @@ theorem elsewhere {k : Pubkey} (a : k ≠ key 11) (b : k ≠ key 12) : ((chain t
     decide
 
 local macro "fast!" : tactic => `(tactic| (
-  simp only [SumsExact, sumOf, heldIn, positions, marketAt, List.map_cons, List.map_nil, market_data, portfolio_data,
+  simp only [SumsExact, sumOf, heldIn, withoutHolder, exactOn, sideFactor, positions, marketAt, List.map_cons, List.map_nil, market_data, portfolio_data,
     portfolio, fast]
   decide +kernel))
 
@@ -97,8 +99,10 @@ theorem rich_of {k : Pubkey} {n : Nat} (h : ((chain t).acctOrEmpty k).data.size 
 
 theorem sane (t : UInt8) (t12 : t = 12 ∨ t = 11) : Sane (chain t) (key 1) (key 10) := by
   have sums : let m := marketAt (chain t) (key 11)
-      heldIn (chain t) [key 12] (key 11) (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-      heldIn (chain t) [key 12] (key 11) (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+      heldIn (chain t) [key 12] (key 11) (holds SIDE_LONG) ≤ m.holdersLong.toNat ∧
+      heldIn (chain t) [key 12] (key 11) (holds SIDE_SHORT) ≤ m.holdersShort.toNat ∧
+      0 ≤ withoutHolder (chain t) [key 12] (key 11) SIDE_LONG ∧
+      0 ≤ withoutHolder (chain t) [key 12] (key 11) SIDE_SHORT ∧
       heldIn (chain t) [key 12] (key 11) (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
       heldIn (chain t) [key 12] (key 11) (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
     fast!
@@ -108,7 +112,8 @@ theorem sane (t : UInt8) (t12 : t = 12 ∨ t = 11) : Sane (chain t) (key 1) (key
   have one : positions (chain t) (key 12) = [positionIn ((chain t).acctOrEmpty (key 12)).data 0] := by fast!
   have leg : let l := positionIn ((chain t).acctOrEmpty (key 12)).data 0
       l.market = key 11 ∧ l.marketId = (marketAt (chain t) (key 11)).marketId ∧ l.side = SIDE_LONG ∧
-      l.rawBasis = 1 ∧ (marketAt (chain t) (key 11)).status ≠ STATUS_RESOLVED := by fast!
+      l.qty = 1000000 ∧ (0 < l.factor ∧ sideFactor l (marketAt (chain t) (key 11)) ≤ l.factor) ∧
+      (marketAt (chain t) (key 11)).status ≠ STATUS_RESOLVED := by fast!
   have small : let l := positionIn ((chain t).acctOrEmpty (key 12)).data 0
       l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by fast!
   have limits : Limits (marketAt (chain t) (key 11)) := by
@@ -118,7 +123,14 @@ theorem sane (t : UInt8) (t12 : t = 12 ∨ t = 11) : Sane (chain t) (key 1) (key
   refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => ?_, fun k hk => ?_⟩
   · obtain rfl := only_market t12 hk
     match ps, once, all with
-    | [], _, _ => exact ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
+    | [], _, _ =>
+      have none_ (side : UInt8) : 0 ≤ withoutHolder (chain t) [] (key 11) side := by
+        rw [ExactSums.withoutHolder_eq]
+        have : (0 : Rat) ≤ ((if side = SIDE_LONG then (marketAt (chain t) (key 11)).oiLong
+            else (marketAt (chain t) (key 11)).oiShort).toNat : Rat) := Rat.natCast_nonneg
+        change 0 ≤ _ - 0
+        grind
+      exact ⟨Nat.zero_le _, Nat.zero_le _, none_ _, none_ _, Nat.zero_le _, Nat.zero_le _⟩
     | [p], _, all =>
       obtain rfl := only_portfolio t12 (all p List.mem_cons_self)
       exact sums
@@ -127,20 +139,20 @@ theorem sane (t : UInt8) (t12 : t = 12 ∨ t = 11) : Sane (chain t) (key 1) (key
       have hq := only_portfolio t12 (all q (List.mem_cons_of_mem _ List.mem_cons_self))
       exact absurd (hp.trans hq.symm) fun e => (List.nodup_cons.mp once).1 (e ▸ List.mem_cons_self)
   · obtain rfl := only_portfolio t12 hp
-    obtain ⟨l1, l2, l3, l4, l5⟩ := leg
+    obtain ⟨l1, l2, l3, l4, l5, l6⟩ := leg
     refine ⟨totals, free, by rw [one]; simp, fun l hl => ?_⟩
     rw [one] at hl
     obtain rfl := List.mem_singleton.mp hl
     have open_ : SIDE_LONG ≠ SIDE_FLAT := by decide
     rw [l1, l2, l3, l4]
     exact ⟨isMarket t t12, rfl, .inl open_, .inr (.inl rfl), ⟨fun h => absurd h open_, fun h => absurd h (by decide)⟩,
-      fun _ => l5, small.1, small.2⟩
+      fun _ => l5, fun _ => l6, small.1, small.2⟩
   · obtain rfl := only_market t12 hk
     exact ⟨limits, started⟩
   · rcases hk with ⟨-, hk⟩ | hk | hk
     · exact rich_of (n := 79) hk.2.1
     · exact rich_of (n := Rec.Market.size.toNat - 1) hk.2.1
-    · exact rich_of (n := 903) hk.2.1
+    · exact rich_of (n := 967) hk.2.1
 
 /-- With 12 tokens the vault covers all that is recorded. -/
 theorem covered : Sane (chain 12) (key 1) (key 10) ∧ VaultCovers (chain 12) (key 1) (key 10) (key 13) := by

@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.HistoryOps
 import Percolator.Core.Proofs.StoryOthers
 import Percolator.Core.Proofs.StoryRest
 import Percolator.Core.Proofs.StorySecond
@@ -5,7 +6,8 @@ import Percolator.Core.Proofs.StorySecond
 /-!
 # One history of Core: all of it, from a chain where Core owns nothing
 
-`all` is the whole way. Before every step every loss in both markets still fits (`Headline.LossesFit`), so the way is one for the
+`all` is the whole way. Before every step every loss in both markets still fits (`Headline.LossesFit`),
+    so the way is one for the
 sentence about lent cross-margin buffer too.
 -/
 set_option autoImplicit false
@@ -19,7 +21,7 @@ open Percolator.Core.Audit.Headline (LossesFit)
 
 /-- Every account of the program with the size of a portfolio is one of the three. -/
 def OnlyThree (w : World) : Prop :=
-  ∀ a ∈ allAccounts w, a.owner = program → a.data.size = 904 → a.key ∈ [ann, bob, cleo]
+  ∀ a ∈ allAccounts w, a.owner = program → a.data.size = 968 → a.key ∈ [ann, bob, cleo]
 
 theorem who_of {w : World} (three : OnlyThree w) {p : Pubkey} (is : PortfolioOf (chain w) program dex p) :
     ∃ who : Who, p = who.place := by
@@ -38,32 +40,41 @@ theorem who_of {w : World} (three : OnlyThree w) {p : Pubkey} (is : PortfolioOf 
   · exact ⟨.three, h⟩
 
 /-- Every loss still fits, in both markets. -/
-def Fits (c : Chain) : Prop := LossesFit c program dex market ∧ LossesFit c program dex second
+def Fits (c : Chain) : Prop := LossesFit c program dex market ∧ LossesFit c program dex second ∧
+  ∀ p, PortfolioOf c program dex p → p ∈ [ann, bob, cleo]
 
-/-- A position of at most this size (10,000 units) never loses more than one booking takes, at whatever price. -/
+/-- A position of at most 10,000 coins, whose factor is one, never loses more than one booking takes, at whatever
+price. -/
 theorem fits_tiny {c : Chain} {k : Pubkey}
     (tiny : ∀ p, PortfolioOf c program dex p → ∀ l ∈ Headline.sided c p, l.market = k →
-      l.rawBasis.toNat ≤ POS_SCALE.toNat * K_SCALE.toNat) : LossesFit c program dex k := by
+      l.qty.toNat ≤ POS_SCALE.toNat * K_SCALE.toNat * PARTS.toNat ∧ l.factor = FACTOR_ONE ∧ l.entryK.toNat < 2 ^ 63) :
+    LossesFit c program dex k := by
   intro p is l member there
-  have small := tiny p is l member there
-  have scale : POS_SCALE.toNat * K_SCALE.toNat = 10000000000 := by decide
+  obtain ⟨small, one, entry⟩ := tiny p is l member there
+  have scale : POS_SCALE.toNat * K_SCALE.toNat * PARTS.toNat = 10000000000000000 := by decide
   have most_ : Impl.Settle.most.toNat = 18446744073709551615 := by decide
-  have cast : (POS_SCALE.toNat : Int) * (K_SCALE.toNat : Int) = 10000000000 := by decide
+  have cast : (POS_SCALE.toNat : Int) * (K_SCALE.toNat : Int) * (Audit.PARTS : Int) = 10000000000000000 := by decide
+  have factor : (l.factor.toNat : Int) = (Audit.FACTOR_ONE : Int) := by rw [one]; decide
+  have moved_ : -(9223372036854775808 : Int) ≤ Audit.moved l (index (marketAt c k) l.side) := by
+    unfold Audit.moved
+    dsimp only
+    rw [factor, Int.mul_ediv_cancel _ (show (Audit.FACTOR_ONE : Int) ≠ 0 by decide)]
+    have low : (0 : Int) ≤ (index (marketAt c k) l.side).toNat := Int.natCast_nonneg _
+    split <;> omega
   rw [scale] at small
   rw [most_, cast]
-  have entry := l.entryK.toNat_lt
   refine Int.le_ediv_of_mul_le (by decide) ?_
-  have step : (l.rawBasis.toNat : Int) * (-(18446744073709551615 : Int)) ≤
-      (l.rawBasis.toNat : Int) * (((index (marketAt c k) l.side).toNat : Int) - l.entryK.toNat) :=
-    Int.mul_le_mul_of_nonneg_left (by omega) (Int.natCast_nonneg _)
+  have step : (l.qty.toNat : Int) * (-(9223372036854775808 : Int)) ≤
+      (l.qty.toNat : Int) * Audit.moved l (index (marketAt c k) l.side) :=
+    Int.mul_le_mul_of_nonneg_left moved_ (Int.natCast_nonneg _)
   omega
 
 /-- No position has lost more than one booking can take. -/
 theorem fits_of {w : World} (three : OnlyThree w) {m : Rec.Market} (market_ : marketAt (chain w) market = m)
     (legs : Who → List Rec.Leg) (are : ∀ who : Who, positions (chain w) who.place = legs who)
-    (small : ∀ who, ∀ l ∈ legs who, (l.market = market → -(Impl.Settle.most.toNat : Int) ≤ (l.rawBasis.toNat : Int) *
-      ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)) ∧
-      l.rawBasis.toNat ≤ POS_SCALE.toNat * K_SCALE.toNat) :
+    (small : ∀ who, ∀ l ∈ legs who, (l.market = market → -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat : Int) *
+      Audit.moved l (index m l.side) / (POS_SCALE.toNat * K_SCALE.toNat * Audit.PARTS)) ∧
+      l.qty.toNat ≤ POS_SCALE.toNat * K_SCALE.toNat * PARTS.toNat ∧ l.factor = FACTOR_ONE ∧ l.entryK.toNat < 2 ^ 63) :
     Fits (chain w) := by
   have here : ∀ p, PortfolioOf (chain w) program dex p → ∀ l ∈ Headline.sided (chain w) p, ∃ who, l ∈ legs who := by
     intro p is l member
@@ -71,7 +82,10 @@ theorem fits_of {w : World} (three : OnlyThree w) {m : Rec.Market} (market_ : ma
     have member := (List.mem_filter.mp member).1
     rw [are who] at member
     exact ⟨who, member⟩
-  refine ⟨fun p is l member there => ?_, fits_tiny fun p is l member _ => ?_⟩
+  have three' : ∀ p, PortfolioOf (chain w) program dex p → p ∈ [ann, bob, cleo] := fun p is => by
+    obtain ⟨who, rfl⟩ := who_of three is
+    cases who <;> simp [Who.place]
+  refine ⟨fun p is l member there => ?_, fits_tiny fun p is l member _ => ?_, three'⟩
   · obtain ⟨who, inside⟩ := here p is l member
     rw [market_]
     exact (small who l inside).1 there
@@ -188,8 +202,8 @@ theorem given : EntryStep dep (chain nothingYet) (.other systemProgId) (chain bl
     ⟨rfl, .inl is, fun _ => .inr (all_zero size)⟩
   simp only [List.forall_mem_cons]
   exact ⟨new 80 _ _ rfl, new 80 _ _ rfl, new Rec.Market.size.toNat _ _ rfl, new Rec.Market.size.toNat _ _ rfl,
-      new 904 _ _ rfl, new 904 _ _ rfl,
-    new 904 _ _ rfl, fun _ no => absurd no List.not_mem_nil⟩
+      new 968 _ _ rfl, new 968 _ _ rfl,
+    new 968 _ _ rfl, fun _ no => absurd no List.not_mem_nil⟩
 
 theorem owns_nothing (k : Pubkey) : ((chain nothingYet).acctOrEmpty k).owner ≠ program := by
   by_cases in_ : k ∈ keys
@@ -303,31 +317,49 @@ theorem fits_moved : Fits (chain moved) :=
 theorem fits_annFresh : Fits (chain annFresh) :=
   fits_of (by decide +kernel) annFresh_market (legsOf [annSettled] [bobHeld] [])
     (three_are annFresh_ann annFresh_bob (no_cleo rfl)) (by each)
+theorem fits_afterAnn : Fits (chain afterAnn) :=
+  fits_of (by decide +kernel) ((market_of afterAnn).trans ((market_of annFresh).symm.trans annFresh_market))
+    (legsOf [annSettled] [bobHeld] []) (three_are
+      ((same_positions (w := afterAnn) (w' := annFresh) .one (show afterAnn.ann = annFresh.ann from rfl)).trans
+          annFresh_ann)
+      ((same_positions (w := afterAnn) (w' := annFresh) .two (show afterAnn.bob = annFresh.bob from rfl)).trans
+        annFresh_bob)
+      (no_cleo rfl)) (by each)
+theorem fits_higher : Fits (chain higher) :=
+  fits_of (by decide +kernel) higher_market (legsOf [annSettled] [bobHeld] []) (three_are
+      ((same_positions (w := higher) (w' := annFresh) .one (show higher.ann = annFresh.ann from rfl)).trans
+          annFresh_ann)
+      ((same_positions (w := higher) (w' := annFresh) .two (show higher.bob = annFresh.bob from rfl)).trans
+        annFresh_bob)
+      (no_cleo rfl)) (by each)
 theorem fits_bobFresh : Fits (chain bobFresh) :=
   fits_of (by decide +kernel) bobFresh_market (legsOf [annSettled] [bobSettled] [])
     (three_are bobFresh_ann bobFresh_bob (no_cleo rfl)) (by each)
+theorem fits_annAgain : Fits (chain annAgain) :=
+  fits_of (by decide +kernel) annAgain_market (legsOf [annHigher] [bobSettled] [])
+    (three_are annAgain_ann annAgain_bob (no_cleo rfl)) (by each)
 theorem fits_taken : Fits (chain taken) :=
-  fits_of (by decide +kernel) taken_market (legsOf [annSettled] [bobLess] [cleoHeld])
+  fits_of (by decide +kernel) taken_market (legsOf [annHigher] [bobLess] [cleoHeld])
     (three_are taken_ann taken_bob taken_cleo) (by each)
 theorem fits_helped : Fits (chain helped) :=
-  fits_of (by decide +kernel) (helped_market.trans taken_market) (legsOf [annSettled] [bobLess] [cleoHeld])
+  fits_of (by decide +kernel) (helped_market.trans taken_market) (legsOf [annHigher] [bobLess] [cleoHeld])
     (three_are helped_ann helped_bob helped_cleo) (by each)
 
 theorem fits_annOut : Fits (chain annOut) :=
-  fits_of (by decide +kernel) (still_market rfl) (legsOf [annSettled] [bobLess] [cleoHeld])
+  fits_of (by decide +kernel) (still_market rfl) (legsOf [annHigher] [bobLess] [cleoHeld])
     (three_are annOut_ann annOut_bob annOut_cleo) (by each)
 
 /-- As Ann holds it now, before she trades in the second market. -/
 theorem fits_as_out {w : World} (three : OnlyThree w) (m : w.market = annOut.market) (a : w.ann = annOut.ann)
     (b : w.bob = annOut.bob) (c : w.cleo = annOut.cleo) : Fits (chain w) :=
-  fits_of three (still_market m) (legsOf [annSettled] [bobLess] [cleoHeld])
+  fits_of three (still_market m) (legsOf [annHigher] [bobLess] [cleoHeld])
     (three_are ((same_positions (w := w) (w' := annOut) .one a).trans annOut_ann)
       ((same_positions (w := w) (w' := annOut) .two b).trans annOut_bob)
       ((same_positions (w := w) (w' := annOut) .three c).trans annOut_cleo)) (by each)
 
 /-- After the trade in the second market nobody's positions change. -/
 theorem last_positions {w : World} (a : w.ann = crossed.ann) (b : w.bob = crossed.bob) (c : w.cleo = crossed.cleo)
-    (who : Who) : positions (chain w) who.place = legsOf [annSettled, annSecond] [bobLess] [cleoHeld, cleoSecond] who :=
+    (who : Who) : positions (chain w) who.place = legsOf [annHigher, annSecond] [bobLess] [cleoHeld, cleoSecond] who :=
   three_are ((same_positions (w := w) (w' := crossed) .one a).trans crossed_ann)
     ((same_positions (w := w) (w' := crossed) .two b).trans crossed_bob)
     ((same_positions (w := w) (w' := crossed) .three c).trans crossed_cleo) who
@@ -341,10 +373,23 @@ theorem fits_silent : Fits (chain silent) :=
 theorem way_later : Way withMarket later := way_traded.wait (by decide) rfl
 theorem way_moved : Way withMarket moved := way_later.step fits_later to_moved
 theorem way_annFresh : Way withMarket annFresh := way_moved.step fits_moved to_annFresh
-theorem way_bobFresh : Way withMarket bobFresh := way_annFresh.step fits_annFresh to_bobFresh
-theorem way_taken : Way withMarket taken := way_bobFresh.step fits_bobFresh to_taken
+theorem way_afterAnn : Way withMarket afterAnn := way_annFresh.wait (by decide) rfl
+theorem way_higher : Way withMarket higher := way_afterAnn.step fits_afterAnn to_higher
+theorem way_bobFresh : Way withMarket bobFresh := way_higher.step fits_higher to_bobFresh
+theorem way_annAgain : Way withMarket annAgain := way_bobFresh.step fits_bobFresh to_annAgain
+theorem way_taken : Way withMarket taken := way_annAgain.step fits_annAgain to_taken
 theorem way_helped : Way withMarket helped := way_taken.step fits_taken to_helped
-theorem way_annOut : Way withMarket annOut := way_helped.step fits_helped to_annOut
+/-- Every stage is one that the program can reach. -/
+theorem reached {w : World} (way : Way nothingYet w) : Reached Percolator.Core.program dep (chain w) :=
+  let ⟨_, path⟩ := way
+  ⟨rfl, show program ≠ systemProgId by decide, _, _, starts_new, path_mono (fun _ _ _ good => good.2) path⟩
+
+theorem sane_helped : Sane (chain helped) Story.program dex :=
+  (Proofs.Never.staysSane dep _ dex (reached (way_withMarket.trans way_helped)) (by
+    unfold DexOf
+    decide +kernel)).1
+
+theorem way_annOut : Way withMarket annOut := way_helped.step fits_helped (to_annOut sane_helped)
 theorem way_withSecond : Way withMarket withSecond := way_annOut.step fits_annOut to_withSecond
 theorem way_soon : Way withMarket soon := way_withSecond.wait (by decide) rfl
 theorem way_bothPriced : Way withMarket bothPriced :=
@@ -359,22 +404,40 @@ theorem way_old : Way withMarket old := way_silent.step fits_silent to_old
 /-- **The whole history.** -/
 theorem all : Way nothingYet old := way_withMarket.trans way_old
 
-/-- Every stage is one that the program can reach. -/
-theorem reached {w : World} (way : Way nothingYet w) : Reached Percolator.Core.program dep (chain w) :=
-  let ⟨_, path⟩ := way
-  ⟨rfl, show program ≠ systemProgId by decide, _, _, starts_new, path_mono (fun _ _ _ good => good.2) path⟩
+/-- A history on which every loss fits is also one that counts the ROUNDING WON. -/
+theorem counted {k : Pubkey} (fit : ∀ a, Fits a → LossesFit a program dex k) {c c' : Chain} {es : List TxEntry}
+    (path : HistoryPath Good c es c') : ∀ w cut, ∃ w' cut',
+      Headline.CountedHistory dep dex k [ann, bob, cleo] c w cut es c' w' cut' := by
+  induction path with
+  | nil c => exact fun w cut => ⟨w, cut, .nil c w cut⟩
+  | entry good _ ih =>
+    intro w cut
+    obtain ⟨_, _, rest⟩ := ih _ _
+    exact ⟨_, _, .entry (fit _ good.1) good.2 (fun p is _ => good.1.2.2 p is) rest⟩
+  | reap _ ih =>
+    intro w cut
+    obtain ⟨_, _, rest⟩ := ih w cut
+    exact ⟨_, _, .reap rest⟩
+  | time slot accts _ ih =>
+    intro w cut
+    obtain ⟨_, _, rest⟩ := ih w cut
+    exact ⟨_, _, .time slot accts rest⟩
 
-theorem reached_in_full {w : World} (way : Way nothingYet w) :
-    Headline.ReachedWithLossesInFull dep dex market (chain w) :=
+theorem history_of {w : World} (way : Way nothingYet w) (k : Pubkey)
+    (fit : ∀ a, Fits a → LossesFit a program dex k) :
+    ∃ won cut, Headline.History dep dex k (chain w) won cut :=
   let ⟨_, path⟩ := way
-  ⟨rfl, show program ≠ systemProgId by decide, _, _, starts_new,
-    path_mono (fun _ _ _ good => ⟨good.1.1, good.2⟩) path⟩
+  let ⟨_, _, rest⟩ := counted fit path 0 false
+  ⟨_, _, rfl, show program ≠ systemProgId by decide, _, _, _, (by decide +kernel : [ann, bob, cleo].Nodup),
+    starts_new, rest⟩
 
-theorem reached_in_full_second {w : World} (way : Way nothingYet w) :
-    Headline.ReachedWithLossesInFull dep dex second (chain w) :=
-  let ⟨_, path⟩ := way
-  ⟨rfl, show program ≠ systemProgId by decide, _, _, starts_new,
-    path_mono (fun _ _ _ good => ⟨good.1.2, good.2⟩) path⟩
+theorem history_market {w : World} (way : Way nothingYet w) :
+    ∃ won cut, Headline.History dep dex market (chain w) won cut :=
+  history_of way market fun _ good => good.1
+
+theorem history_second {w : World} (way : Way nothingYet w) :
+    ∃ won cut, Headline.History dep dex second (chain w) won cut :=
+  history_of way second fun _ good => good.2.1
 
 end Percolator.Core.Proofs.Story
 

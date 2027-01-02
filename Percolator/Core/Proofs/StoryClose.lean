@@ -23,7 +23,7 @@ open Percolator.Core.Audit.Never (Next Ended)
 
 /-- The second market with this status, winding down since slot 1200. Everything else is as it was made. -/
 def unusedMarket (status : UInt8) : Body := marketWith 2 status.toNat
-  [(288, 1010), (296, 4611686018427387904), (304, 4611686018427387904), (312, 4611686018427387904), (456, 1200)]
+  [(288, 1011), (296, 4611686018427387904), (304, 4611686018427387904), (312, 4611686018427387904), (456, 1200)]
 
 /-- Time passes, and the second market never got a price. -/
 def waited : World := { withSecond with slot := 1200 }

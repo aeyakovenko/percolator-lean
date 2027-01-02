@@ -5,12 +5,13 @@ import Percolator.Core.Proofs.StoryWorld
 
 What the accounts hold after each operation. Dollars and coins have six decimals.
 
-Ann, Bob and Cleo pay money in. Ann buys 1000 coins from Bob at 1.00, both with a margin of 60%. At 1.08 Ann has won 80
-and Bob has lost them. Ann is refreshed first, so the cross-margin buffer lends 80 until Bob is refreshed too. Bob's
-lock is then smaller than his maintenance margin, and Cleo takes over a part of his position. Ann takes out 100.
+Ann, Bob and Cleo pay money in. Ann buys 1000 coins from Bob at 1.00, both with a margin of 62%. At 1.08 Ann has won
+80. Ann is refreshed first, so the cross-margin buffer lends 80 until Bob pays. Then the price is 1.09: Bob pays 90,
+and Ann is refreshed again. One step of the price does not take a new position over, but two do: Bob's lock is then
+smaller than his maintenance margin, and Cleo takes over a part of his position. Ann takes out 100.
 
 Then there is a second market, and Ann buys 10 coins there from Cleo. Both now hold two markets with one margin. The
-first market goes to 1.10, so Ann has won 20 more. In the end its price is old, and the second market has a young one.
+first market goes to 1.10, so Ann has won 10 more. In the end its price is old, and the second market has a young one.
 -/
 set_option autoImplicit false
 
@@ -35,19 +36,20 @@ def poolWords : List (Nat × Nat) := [(112, 2519544817045158905), (120, 75002806
   (128, 15521518179844873505), (136, 15478295245594853938), (144, 5261427106627307706), (152, 15852235105872580425),
   (160, 16721775761512611923), (168, 5205490661961606840)]
 
-/-- A market, with its terms: the same for both. Initial margin 60%, maintenance margin 50%, at most 8% in one step,
-fee 0.1%. -/
+/-- A market, with its terms: the same for both. Initial margin 62%, maintenance margin 50%, at most 8% in one step,
+fee 0.1%. A word of `more` goes before one of these at the same place. -/
 def marketWith (number status : Nat) (more : List (Nat × Nat)) : Body :=
-    ⟨program, 10000000, words Rec.Market.size.toNat ([
-  (0, 1407374884900981581 + status * 2 ^ 32), (8, number), (16, 10), (48, 24), (80, 27), (176, 28), (208, 6000),
+    ⟨program, 10000000, words Rec.Market.size.toNat (more ++ [
+  (0, 1407374884900981581 + status * 2 ^ 32), (8, number), (16, 10), (48, 24), (80, 27), (176, 28), (208, 6200),
   (216, 5000), (224, 50), (232, 10), (240, 800), (248, 1000000000000), (256, 1), (264, 100),
-    (448, 2 ^ 62)] ++ poolWords ++ more)⟩
+    (448, 2 ^ 62), (488, 2 ^ 62),
+    (472, 10 ^ 18), (480, 10 ^ 18)] ++ poolWords)⟩
 /-- An active one. -/
 def marketOf (number : Nat) : List (Nat × Nat) → Body := marketWith number 0
 
 /-- A portfolio of this owner. Its first position is at 136. -/
 def portfolioOf (owner : Nat) (more : List (Nat × Nat)) : Body :=
-  ⟨program, 10000000, words 904 ([(0, 1330398800), (8, 10), (40, owner)] ++ more)⟩
+  ⟨program, 10000000, words 968 ([(0, 1330398800), (8, 10), (40, owner)] ++ more)⟩
 
 /-! ### The stages -/
 
@@ -82,9 +84,9 @@ def blank : World := { nothingYet with
     otherDex := ⟨program, 10000000, words 80 []⟩
     market := ⟨program, 10000000, words Rec.Market.size.toNat []⟩
     second := ⟨program, 10000000, words Rec.Market.size.toNat []⟩
-    ann := ⟨program, 10000000, words 904 []⟩
-    bob := ⟨program, 10000000, words 904 []⟩
-    cleo := ⟨program, 10000000, words 904 []⟩ }
+    ann := ⟨program, 10000000, words 968 []⟩
+    bob := ⟨program, 10000000, words 968 []⟩
+    cleo := ⟨program, 10000000, words 968 []⟩ }
 
 /-- Op 0: a DEX for the token. -/
 def withDex : World := { blank with
@@ -119,16 +121,16 @@ def annPaid : World := { withCleo with
     vault := tokensOf vault 1000000000
     annHas := 4000000000 }
 
-/-- Op 6: Bob pays 610 in. -/
+/-- Op 6: Bob pays 630 in. -/
 def bobPaid : World := { annPaid with
-    bob := portfolioOf 29 [(104, 610000000)]
-    vault := tokensOf vault 1610000000
-    bobHas := 4390000000 }
+    bob := portfolioOf 29 [(104, 630000000)]
+    vault := tokensOf vault 1630000000
+    bobHas := 4370000000 }
 
 /-- Op 6: Cleo pays 2000 in. -/
 def cleoPaid : World := { bobPaid with
     cleo := portfolioOf 23 [(104, 2000000000)]
-    vault := tokensOf vault 3610000000
+    vault := tokensOf vault 3630000000
     cleoHas := 3000000000 }
 
 /-- The System program has given the BufferPools program two accounts, for two receipts. All their bytes are 0. -/
@@ -177,8 +179,8 @@ def crossMarginBufferShared : World := { bankruptcyBufferMade with
 def crossMarginBacked : World := { crossMarginBufferShared with
     market := marketOf 1 [
       (288, 1000), (296, 4611686018427387904), (304, 4611686018427387904), (312, 4611686018427387904),
-      (368, 1600000000)]
-    vault := tokensOf vault 5210000000
+      (368, 1600000000), (496, 1600000000), (504, 1600000000)]
+    vault := tokensOf vault 5230000000
     poolHas := 3400000000 }
 
 /-- `Deposit` of 100 into the bankruptcy buffer pool, before Core is called. -/
@@ -192,132 +194,150 @@ def bankruptcyBufferShared : World := { crossMarginBacked with
 def bankruptcyBacked : World := { bankruptcyBufferShared with
     market := marketOf 1 [
       (288, 1000), (296, 4611686018427387904), (304, 4611686018427387904), (312, 4611686018427387904),
-      (368, 1600000000), (392, 100000000)]
-    vault := tokensOf vault 5310000000
+      (368, 1600000000), (392, 100000000), (496, 1600000000), (504, 1600000000)]
+    vault := tokensOf vault 5330000000
     poolHas := 3300000000 }
 
-/-- Time passes. -/
+/-- Two hours pass, see `clockOf`. -/
 def nextSlot : World := { bankruptcyBacked with slot := 1001 }
 
 /-- Op 4: the first price, 1.00. -/
 def priced : World := { nextSlot with
-    market := marketOf 1 [(280, 1000000), (288, 1001), (296, 4611686018427387904), (304, 4611686028427387904),
+    market := marketOf 1 [(512, 2), (280, 1000000), (288, 1001), (296, 4611686018427387904), (304, 4611686028427387904),
       (312, 4611686008427387904), (368, 1600000000), (392, 100000000)] }
 
-/-- Op 11: Ann buys 1000 coins from Bob, both with a margin of 600. -/
+/-- Op 11: Ann buys 1000 coins from Bob, both with a margin of 620. -/
 def traded : World := { priced with
-    market := marketOf 1 [(280, 1000000), (288, 1001), (296, 4611686018427387904), (304, 4611686028427387904),
-      (312, 4611686008427387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 2), (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)]
-    ann := portfolioOf 21 [
-      (104, 499000000), (112, 500000000), (120, 500000000), (128, 600000000), (136, 257), (144, 1), (152, 18),
-      (184, 1000000000), (192, 4611686028427387904), (208, 500000000), (216, 600000000), (224, 500000000)]
-    bob := portfolioOf 29 [
-      (104, 109000000), (112, 500000000), (120, 500000000), (128, 600000000), (136, 513), (144, 1), (152, 18),
-      (184, 1000000000), (192, 4611686008427387904), (208, 500000000), (216, 600000000), (224, 500000000)] }
+    market := marketOf 1 [(512, 2), (280, 1000000), (288, 1001), (296, 4611686018427387904), (304, 4611686028427387904),
+      (312, 4611686008427387904), (320, 1000000000), (328, 1000000000), (336, 1), (344, 1), (352, 2),
+      (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)]
+    ann := portfolioOf 21 [(104, 499000000), (112, 500000000), (120, 500000000), (128, 620000000), (136, 257), (144, 1),
+      (152, 18), (184, 1000000000000000), (192, 4611686028427387904), (208, 500000000), (216, 620000000),
+      (224, 500000000), (232, 1000000000000000000)]
+    bob := portfolioOf 29 [(104, 129000000), (112, 500000000), (120, 500000000), (128, 620000000), (136, 513), (144, 1),
+      (152, 18), (184, 1000000000000000), (192, 4611686008427387904), (208, 500000000), (216, 620000000),
+      (224, 500000000), (232, 1000000000000000000)] }
 
 /-- Time passes. -/
 def later : World := { traded with slot := 1010 }
 
 /-- Op 4: the price is 1.08 now. -/
 def moved : World := { later with
-    market := marketOf 1 [(280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
-      (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 2), (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)] }
+    market := marketOf 1 [(512, 2), (280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
+      (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1), (344, 1), (352, 2),
+      (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)] }
 
 /-- Op 10: Ann has won 80. Bob has not paid yet, so the cross-margin buffer lends it. -/
 def annFresh : World := { moved with
-    market := marketOf 1 [(280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
-      (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 2), (368, 1520000000), (384, 80000000), (392, 100000000), (400, 2000000), (440, 1001)]
-    ann := portfolioOf 21 [
-      (104, 539000000), (112, 540000000), (120, 540000000), (128, 648000000), (136, 257), (144, 1), (152, 18),
-      (184, 1000000000), (192, 4611686029227387904), (208, 540000000), (216, 648000000), (224, 540000000)] }
+    market := marketOf 1 [(512, 2), (280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
+      (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1), (344, 1), (352, 2),
+      (368, 1520000000), (384, 80000000), (392, 100000000), (400, 2000000), (440, 1001)]
+    ann := portfolioOf 21 [(104, 539000000), (112, 540000000), (120, 540000000), (128, 669600000), (136, 257), (144, 1),
+      (152, 18), (184, 1000000000000000), (192, 4611686029227387904), (208, 540000000), (216, 669600000),
+      (224, 540000000), (232, 1000000000000000000)] }
 
-/-- Op 10: Bob pays the 80, and the cross-margin buffer has its money back. His lock is not full. -/
-def bobFresh : World := { annFresh with
-    market := marketOf 1 [(280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
-      (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 2), (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)]
-    bob := portfolioOf 29 [
-      (112, 529000000), (120, 540000000), (128, 648000000), (136, 513), (144, 1), (152, 18), (184, 1000000000),
-      (192, 4611686007627387904), (208, 540000000), (216, 648000000), (224, 529000000)] }
+/-- Time passes. -/
+def afterAnn : World := { annFresh with slot := 1011 }
+
+/-- Op 4: the price is 1.09. -/
+def higher : World := { afterAnn with
+    market := marketOf 1 [(512, 2), (280, 1090000), (288, 1011), (296, 4611686018427387904), (304, 4611686029327387904),
+      (312, 4611686007527387904), (320, 1000000000), (328, 1000000000), (336, 1), (344, 1), (352, 2),
+      (368, 1520000000), (384, 80000000), (392, 100000000), (400, 2000000), (440, 1001)] }
+
+/-- Op 10: Bob pays 90. The cross-margin buffer has its 80 back, and 10 wait for Ann. His lock is not full. -/
+def bobFresh : World := { higher with
+    market := marketOf 1 [(512, 2), (280, 1090000), (288, 1011), (296, 4611686018427387904), (304, 4611686029327387904),
+      (312, 4611686007527387904), (320, 1000000000), (328, 1000000000), (336, 1), (344, 1), (352, 2),
+      (360, 10000000), (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)]
+    bob := portfolioOf 29 [(112, 539000000), (120, 545000000), (128, 675800000), (136, 513), (144, 1), (152, 18),
+      (184, 1000000000000000), (192, 4611686007527387904), (208, 545000000), (216, 675800000), (224, 539000000),
+      (232, 1000000000000000000)] }
+
+/-- Op 10: Ann gets the other 10. -/
+def annAgain : World := { bobFresh with
+    market := marketOf 1 [(512, 2), (280, 1090000), (288, 1011), (296, 4611686018427387904), (304, 4611686029327387904),
+      (312, 4611686007527387904), (320, 1000000000), (328, 1000000000), (336, 1), (344, 1), (352, 2),
+      (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)]
+    ann := portfolioOf 21 [(104, 544000000), (112, 545000000), (120, 545000000), (128, 675800000), (136, 257), (144, 1),
+      (152, 18), (184, 1000000000000000), (192, 4611686029327387904), (208, 545000000), (216, 675800000),
+      (224, 545000000), (232, 1000000000000000000)] }
 
 /-- Op 15: Cleo takes over the part of his position that is needed for a full lock. -/
-def taken : World := { bobFresh with
-    market := marketOf 1 [(280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
-      (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 3), (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)]
-    bob := portfolioOf 29 [
-      (104, 6), (112, 528888883), (120, 528888883), (128, 634666659), (136, 513), (144, 1), (152, 18),
-      (184, 979423856), (192, 4611686007627387904), (208, 528888883), (216, 634666659), (224, 528888883)]
-    cleo := portfolioOf 23 [
-      (104, 1988999993), (112, 11111118), (120, 11111118), (128, 13333342), (136, 513), (144, 1), (152, 18),
-      (184, 20576144), (192, 4611686007627387904), (208, 11111118), (216, 13333342), (224, 11111118)] }
+def taken : World := { annAgain with
+    market := marketOf 1 [(512, 2), (280, 1090000), (288, 1011), (296, 4611686018427387904), (304, 4611686029327387904),
+      (312, 4611686007527387904), (320, 1000000000), (328, 1000000000), (336, 1), (344, 2), (352, 3),
+      (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)]
+    bob := portfolioOf 29 [(104, 6), (112, 538939388), (120, 538939388), (128, 668284841), (136, 513), (144, 1),
+      (152, 18),
+      (184, 988879610000000), (192, 4611686007527387904), (208, 538939388), (216, 668284841), (224, 538939388),
+      (232, 1000000000000000000)]
+    cleo := portfolioOf 23 [(104, 1993999993), (112, 6060613), (120, 6060613), (128, 7515161), (136, 513), (144,
+      1), (152, 18),
+      (184, 11120390000000), (192, 4611686007527387904), (208, 6060613), (216, 7515161), (224, 6060613),
+      (232, 1000000000000000000)] }
 
 /-- Op 6: Cleo pays 5 into the portfolio of Ann. -/
 def helped : World := { taken with
-    ann := portfolioOf 21 [
-      (104, 544000000), (112, 540000000), (120, 540000000), (128, 648000000), (136, 257), (144, 1), (152, 18),
-      (184, 1000000000), (192, 4611686029227387904), (208, 540000000), (216, 648000000), (224, 540000000)]
-    vault := tokensOf vault 5315000000
+    ann := portfolioOf 21 [(104, 549000000), (112, 545000000), (120, 545000000), (128, 675800000), (136, 257), (144, 1),
+      (152, 18), (184, 1000000000000000), (192, 4611686029327387904), (208, 545000000), (216, 675800000),
+      (224, 545000000), (232, 1000000000000000000)]
+    vault := tokensOf vault 5335000000
     cleoHas := 2995000000 }
 
 /-- Op 7: Ann takes out 100, with her position open. -/
 def annOut : World := { helped with
-    ann := portfolioOf 21 [
-      (104, 444000000), (112, 540000000), (120, 540000000), (128, 648000000), (136, 257), (144, 1), (152, 18),
-      (184, 1000000000), (192, 4611686029227387904), (208, 540000000), (216, 648000000), (224, 540000000)]
-    vault := tokensOf vault 5215000000
+    ann := portfolioOf 21 [(104, 449000000), (112, 545000000), (120, 545000000), (128, 675800000), (136, 257), (144, 1),
+      (152, 18), (184, 1000000000000000), (192, 4611686029327387904), (208, 545000000), (216, 675800000),
+      (224, 545000000), (232, 1000000000000000000)]
+    vault := tokensOf vault 5235000000
     annHas := 4100000000 }
 
 /-- Op 2: a second market, with the same terms. -/
 def withSecond : World := { annOut with
     dex := dexOf vaultWords 3
-    second := marketOf 2 [
-      (288, 1010), (296, 4611686018427387904), (304, 4611686018427387904), (312, 4611686018427387904)] }
+    second := marketOf 2 [(288, 1011), (296, 4611686018427387904), (304, 4611686018427387904), (312,
+      4611686018427387904)] }
 
 /-- Time passes. -/
-def soon : World := { withSecond with slot := 1011 }
+def soon : World := { withSecond with slot := 1012 }
 
 /-- Op 4: its first price, 1.00. -/
 def bothPriced : World := { soon with
-    second := marketOf 2 [(280, 1000000), (288, 1011), (296, 4611686018427387904), (304, 4611686028427387904),
+    second := marketOf 2 [(512, 2), (280, 1000000), (288, 1012), (296, 4611686018427387904), (304, 4611686028427387904),
       (312, 4611686008427387904)] }
 
 /-- Op 11: Ann buys 10 coins from Cleo in the second market. The first is passed too, as both hold a position there. -/
 def crossed : World := { bothPriced with
-    second := marketOf 2 [(280, 1000000), (288, 1011), (296, 4611686018427387904), (304, 4611686028427387904),
-      (312, 4611686008427387904), (320, 10000000), (328, 10000000), (336, 10000000), (344, 10000000), (352, 2),
-      (400, 20000), (440, 1011)]
-    ann := portfolioOf 21 [
-      (104, 438990000), (112, 545000000), (120, 545000000), (128, 654000000), (136, 257), (144, 1), (152, 18),
-      (184, 1000000000), (192, 4611686029227387904), (208, 540000000), (216, 648000000), (224, 540000000),
-      (232, 257), (240, 2), (248, 19), (280, 10000000), (288, 4611686028427387904), (304, 5000000), (312, 6000000),
-      (320, 5000000)]
-    cleo := portfolioOf 23 [
-      (104, 1983989993), (112, 16111118), (120, 16111118), (128, 19333342), (136, 513), (144, 1), (152, 18),
-      (184, 20576144), (192, 4611686007627387904), (208, 11111118), (216, 13333342), (224, 11111118),
-      (232, 513), (240, 2), (248, 19), (280, 10000000), (288, 4611686008427387904), (304, 5000000), (312, 6000000),
-      (320, 5000000)] }
+    second := marketOf 2 [(512, 2), (280, 1000000), (288, 1012), (296, 4611686018427387904), (304, 4611686028427387904),
+      (312, 4611686008427387904), (320, 10000000), (328, 10000000), (336, 1), (344, 1), (352, 2), (400, 20000),
+      (440, 1012)]
+    ann := portfolioOf 21 [(104, 443990000), (112, 550000000), (120, 550000000), (128, 682000000), (136, 257), (144, 1),
+      (152, 18), (184, 1000000000000000), (192, 4611686029327387904), (208, 545000000), (216, 675800000),
+      (224, 545000000), (232, 1000000000000000000), (240, 257), (248, 2), (256, 19), (288, 10000000000000),
+      (296, 4611686028427387904), (312, 5000000), (320, 6200000), (328, 5000000), (336, 1000000000000000000)]
+    cleo := portfolioOf 23 [(104, 1988989993), (112, 11060613), (120, 11060613), (128, 13715161), (136, 513), (144, 1),
+      (152, 18), (184, 11120390000000), (192, 4611686007527387904), (208, 6060613), (216, 7515161), (224, 6060613),
+      (232, 1000000000000000000), (240, 513), (248, 2), (256, 19), (288, 10000000000000),
+      (296, 4611686008427387904), (312, 5000000), (320, 6200000), (328, 5000000), (336, 1000000000000000000)] }
 
 /-- Time passes. -/
 def idle : World := { crossed with slot := 1020 }
 
 /-- Op 4: the price of the first market is 1.10. Nobody is refreshed any more. -/
 def risen : World := { idle with
-    market := marketOf 1 [(280, 1100000), (288, 1020), (296, 4611686018427387904), (304, 4611686029427387904),
-      (312, 4611686007427387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 3), (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)] }
+    market := marketOf 1 [(512, 2), (280, 1100000), (288, 1020), (296, 4611686018427387904), (304, 4611686029427387904),
+      (312, 4611686007427387904), (320, 1000000000), (328, 1000000000), (336, 1), (344, 2), (352, 3),
+      (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)] }
 
 /-- Time passes, and nobody gives a price: both prices are older than the markets allow. -/
 def silent : World := { risen with slot := 1200 }
 
 /-- Op 4: the second market has a price again, still 1.00. The first has none. -/
 def old : World := { silent with
-    second := marketOf 2 [(280, 1000000), (288, 1200), (296, 4611686018427387904), (304, 4611686028427387904),
-      (312, 4611686008427387904), (320, 10000000), (328, 10000000), (336, 10000000), (344, 10000000), (352, 2),
-      (400, 20000), (440, 1011)] }
+    second := marketOf 2 [(512, 2), (280, 1000000), (288, 1200), (296, 4611686018427387904), (304, 4611686028427387904),
+      (312, 4611686008427387904), (320, 10000000), (328, 10000000), (336, 1), (344, 1), (352, 2), (400, 20000),
+      (440, 1012)] }
 
 /-! ### Reading a stage -/
 
@@ -334,11 +354,13 @@ def marketBy (r : Nat → UInt8) (w : Nat → UInt64) : Rec.Market :=
     liqFeeBps := w 224, tradeFeeBps := w 232, maxMoveBps := w 240, maxOi := w 248,
     minMm := w 256, maxStaleness := w 264, fundingCfg := w 272, markPrice := w 280,
     lastOracleSlot := w 288, premiumEwma := w 296, kLong := w 304, kShort := w 312,
-    oiLong := w 320, oiShort := w 328, rawBasisLong := w 336, rawBasisShort := w 344,
+    oiLong := w 320, oiShort := w 328, holdersLong := w 336, holdersShort := w 344,
     activeLegs := w 352, realizedPool := w 360, crossMarginBuffer := w 368, totalPosPnl := w 376,
     crossMarginLent := w 384, bankruptcyBuffer := w 392, rewardAccrued := w 400, resolvedNum := w 408,
     resolvedDen := w 416, remLong := w 424, remShort := w 432,
-    premiumSlot := w 440, fundingOwed := w 448, windDownSlot := w 456, minBankruptcyBufferBps := w 464 }
+    premiumSlot := w 440, fundingOwed := w 448, windDownSlot := w 456, minBankruptcyBufferBps := w 464,
+    factorLong := w 472, factorShort := w 480, premiumStood := w 488,
+    newMoney := w 496, newNow := w 504, newWindow := w 512 }
 
 theorem market_read (l : List (Nat × Nat)) :
     Rec.Market.readBytes (words Rec.Market.size.toNat l) = marketBy (readOf Rec.Market.size.toNat l)
@@ -359,11 +381,12 @@ def numbers (m : Rec.Market) : List Nat :=
   ofKey m.rewardRecipient ++ ofKey m.crossMarginBufferAuth ++ ofKey m.bankruptcyBufferAuth ++ ofKey m.rentTo ++
   [m.imBps.toNat, m.mmBps.toNat, m.liqFeeBps.toNat, m.tradeFeeBps.toNat, m.maxMoveBps.toNat, m.maxOi.toNat,
     m.minMm.toNat, m.maxStaleness.toNat, m.fundingCfg.toNat, m.markPrice.toNat, m.lastOracleSlot.toNat,
-    m.premiumEwma.toNat, m.kLong.toNat, m.kShort.toNat, m.oiLong.toNat, m.oiShort.toNat, m.rawBasisLong.toNat,
-    m.rawBasisShort.toNat, m.activeLegs.toNat, m.realizedPool.toNat, m.crossMarginBuffer.toNat, m.totalPosPnl.toNat,
+    m.premiumEwma.toNat, m.kLong.toNat, m.kShort.toNat, m.oiLong.toNat, m.oiShort.toNat, m.holdersLong.toNat,
+    m.holdersShort.toNat, m.activeLegs.toNat, m.realizedPool.toNat, m.crossMarginBuffer.toNat, m.totalPosPnl.toNat,
     m.crossMarginLent.toNat, m.bankruptcyBuffer.toNat, m.rewardAccrued.toNat, m.resolvedNum.toNat, m.resolvedDen.toNat,
     m.remLong.toNat, m.remShort.toNat, m.premiumSlot.toNat, m.fundingOwed.toNat, m.windDownSlot.toNat,
-    m.minBankruptcyBufferBps.toNat]
+    m.minBankruptcyBufferBps.toNat, m.factorLong.toNat, m.factorShort.toNat, m.premiumStood.toNat,
+    m.newMoney.toNat, m.newNow.toNat, m.newWindow.toNat]
 
 theorem of_numbers {a b : Rec.Market} (h : numbers a = numbers b) : a = b := by
   cases a
@@ -373,7 +396,8 @@ theorem of_numbers {a b : Rec.Market} (h : numbers a = numbers b) : a = b := by
   simp only [Rec.Market.mk.injEq, of_key, h, and_self]
 def ofLeg (l : Rec.Leg) : List Nat :=
   [l.active.toNat, l.side.toNat, l.reserved.toNat, l.reserved2.toNat, l.marketId.toNat] ++ ofKey l.market ++
-  [l.rawBasis.toNat, l.entryK.toNat, l.posPnl.toNat, l.cachedMm.toNat, l.cachedIm.toNat, l.lockedMm.toNat]
+  [l.qty.toNat, l.entryK.toNat, l.posPnl.toNat, l.cachedMm.toNat, l.cachedIm.toNat, l.lockedMm.toNat,
+    l.factor.toNat]
 
 theorem of_leg {a b : Rec.Leg} (h : ofLeg a = ofLeg b) : a = b := by
   cases a
@@ -414,7 +438,9 @@ macro "market_record" : tactic => `(tactic| (
     crossMarginBufferMarked, crossMarginBufferMade, bankruptcyBufferMarked, bankruptcyBufferMade,
         crossMarginBufferShared, crossMarginBacked, bankruptcyBufferShared, bankruptcyBacked,
     nextSlot, priced,
-    traded, later, moved, taken, helped, annOut, withSecond, soon, bothPriced, crossed, idle, risen, silent, old,
+    traded, later, moved, annFresh, afterAnn, higher, bobFresh, annAgain, taken, helped, annOut, withSecond, soon,
+        bothPriced, crossed, idle, risen,
+      silent, old,
     marketOf, marketWith, poolWords]
   rw [market_read, market_read]
   exact of_numbers (by decide +kernel)))
@@ -424,7 +450,9 @@ macro "looked_up" : tactic => `(tactic| (
   simp only [blank, withDex, withBoth, withMarket, withAnn, withBob, withCleo, annPaid, bobPaid, cleoPaid,
     receiptsBlank, crossMarginBufferMarked, crossMarginBufferMade, bankruptcyBufferMarked, bankruptcyBufferMade,
         crossMarginBufferShared, crossMarginBacked, bankruptcyBufferShared,
-    bankruptcyBacked, nextSlot, priced, traded, later, moved, annFresh, bobFresh, taken, helped, annOut,
+    bankruptcyBacked, nextSlot, priced, traded, later, moved, annFresh, afterAnn, higher, bobFresh, annAgain, taken,
+        helped,
+      annOut,
     withSecond, soon, bothPriced, crossed, idle, risen, silent, old,
     dexOf, marketOf, marketWith, poolWords, portfolioOf, Rec.Dex.readBytes, Rec.Market.readBytes,
     Rec.Portfolio.readBytes,

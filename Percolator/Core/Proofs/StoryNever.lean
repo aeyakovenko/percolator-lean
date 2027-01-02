@@ -27,7 +27,7 @@ theorem next_at (way : Way nothingYet w) (is : DexOf (chain w) program dex) (ste
 
 theorem shown1 : ∃ e, Next dep dex (chain helped) e (chain annOut) ∧ OnlyItSigns dep (vaultOf (chain helped) dex) ∧
     tokens (chain annOut) (vaultOf (chain helped) dex) < tokens (chain helped) (vaultOf (chain helped) dex) := by
-  obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_helped) (by decide +kernel) to_annOut
+  obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_helped) (by decide +kernel) (to_annOut sane_helped)
   have at_ : vaultOf (chain helped) dex = vault := by decide +kernel
   refine ⟨_, next, ?_, ?_⟩
   · rw [at_]
@@ -39,7 +39,7 @@ theorem shown3 : ∃ e, Next dep dex (chain helped) e (chain annOut) ∧ Portfol
     (∀ metas sg data calls, e = .ours metas sg data calls → (portfolioAt (chain helped) cleo).owner ∉ sg) ∧
     tokens (chain annOut) (vaultOf (chain helped) dex) < tokens (chain helped) (vaultOf (chain helped) dex) ∧
     0 < owedBy (chain helped) program dex cleo := by
-  obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_helped) (by decide +kernel) to_annOut
+  obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_helped) (by decide +kernel) (to_annOut sane_helped)
   refine ⟨_, next, by decide +kernel, ?_, ?_, ?_⟩
   · intro metas sg data calls same
     cases same
@@ -132,13 +132,13 @@ theorem shown8 : ∃ e, Next dep dex (chain later) e (chain moved) ∧ MarketOf 
 /-! ### `Exit`: the first market has an old price and three holders. Two of them also hold the second market. -/
 
 theorem old_positions (who : Who) : positions (chain old) who.place =
-    legsOf [annSettled, annSecond] [bobLess] [cleoHeld, cleoSecond] who :=
+    legsOf [annHigher, annSecond] [bobLess] [cleoHeld, cleoSecond] who :=
   last_positions (w := old) (show old.ann = crossed.ann from rfl) (show old.bob = crossed.bob from rfl)
     (show old.cleo = crossed.cleo from rfl) who
 
-theorem in_market : ∀ who : Who, (∃ l ∈ legsOf [annSettled, annSecond] [bobLess] [cleoHeld, cleoSecond] who,
+theorem in_market : ∀ who : Who, (∃ l ∈ legsOf [annHigher, annSecond] [bobLess] [cleoHeld, cleoSecond] who,
       l.market = market) ∧
-    ∀ l ∈ legsOf [annSettled, annSecond] [bobLess] [cleoHeld, cleoSecond] who, l.market ≠ market →
+    ∀ l ∈ legsOf [annHigher, annSecond] [bobLess] [cleoHeld, cleoSecond] who, l.market ≠ market →
       l.market = second := by each
 
 theorem second_young : (marketAt (chain old) second).status = STATUS_ACTIVE ∧
@@ -190,9 +190,9 @@ theorem old_market : marketAt (chain old) market =
   (market_of old).trans ((market_of risen).symm.trans risen_market)
 
 open Percolator.Core.Audit.Exit in
-/-- The money is not nothing: at the last price Ann has won 20 that nobody has booked, and Bob has lost. -/
+/-- The money is not nothing: at the last price Ann has won 10 that nobody has booked, and Bob has lost. -/
 theorem shown_gains : NoGainCut (chain old) market [ann, bob, cleo] ∧ NoGainCut (chain old) market [ann] ∧
-    gainNow (chain old) market ann = 20000000 ∧ 0 < lossNow (chain old) bob := by
+    gainNow (chain old) market ann = 10000000 ∧ 0 < lossNow (chain old) bob := by
   have one := old_positions .one
   have two := old_positions .two
   have three := old_positions .three

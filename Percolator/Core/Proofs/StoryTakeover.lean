@@ -15,9 +15,9 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit
 /-! ### The takeover -/
 
 def takeoverMoves : List Move :=
-  [⟨market, bobFresh.market, taken.market⟩, ⟨cleo, bobFresh.cleo, taken.cleo⟩, ⟨bob, bobFresh.bob, taken.bob⟩]
+  [⟨market, annAgain.market, taken.market⟩, ⟨cleo, annAgain.cleo, taken.cleo⟩, ⟨bob, annAgain.bob, taken.bob⟩]
 
-theorem takeover_computed : takeoverOut bobFresh .two .three 0xFFFFFFFFFFFFFFFF =
+theorem takeover_computed : takeoverOut annAgain .two .three 0xFFFFFFFFFFFFFFFF =
     some (takeoverMoves.map fun m => (m.key, m.new.data)) := by
   apply computed_is
   unfold takeoverOut outOf

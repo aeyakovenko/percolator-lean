@@ -42,26 +42,30 @@ def OnlyDeadOrWindingDown (r : Call) (l : Rec.Leg) : Prop :=
     withdraw or trade. -/
 def MyMoneyIsFree (r : Call) (l : Rec.Leg) : Prop :=
   r.h'.capital.toNat = r.h.capital.toNat + l.lockedMm.toNat ∧ OnlySums r.h r.h' ∧
-  let flat := { l with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 }
+  let flat := { l with side := SIDE_FLAT, qty := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 }
   ∀ x, x ∈ positions r.after r.pfl.key ↔
     (x ∈ positions r.c r.pfl.key ∧ x.marketId ≠ l.marketId) ∨ (x = flat ∧ 0 < l.posPnl)
 
-/-- 3. What the others in the market notice: my side has fewer units, by mine. In an active market it keeps all its
-    contracts, so the units of the others there become worth slightly more. In a market that winds down it has
-    fewer, by those that I held. The other side, all money, the price, the rules and the status stay. -/
+/-- 3. What the others in the market notice: nothing about their positions. My side counts one position less. In an
+    active market it keeps all its contracts; in a market that winds down it has fewer, by those that I held. When my
+    side has no position left its factor is one again, and when neither side has one the market counts no contract. The
+    other side, all money, the price, the rules and the status stay. -/
 def OthersKeepTheirs (r : Call) (l : Rec.Leg) : Prop :=
   let m := r.m
   let m' := r.m'
   let long := l.side = SIDE_LONG
   let gone := if m.status = STATUS_WINDDOWN then contracts l m else 0
-  m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
-                rawBasisShort := m'.rawBasisShort, activeLegs := m'.activeLegs } ∧
+  let longs := m.holdersLong.toNat - (if long then 1 else 0)
+  let shorts := m.holdersShort.toNat - (if long then 0 else 1)
+  m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, holdersLong := m'.holdersLong,
+                holdersShort := m'.holdersShort, factorLong := m'.factorLong, factorShort := m'.factorShort,
+                activeLegs := m'.activeLegs } ∧
   m'.activeLegs.toNat + 1 = m.activeLegs.toNat ∧
-  (if long then m'.oiLong.toNat + gone = m.oiLong.toNat ∧
-      m'.rawBasisLong.toNat + l.rawBasis.toNat = m.rawBasisLong.toNat ∧
-      m'.oiShort = m.oiShort ∧ m'.rawBasisShort = m.rawBasisShort
-    else m'.oiShort.toNat + gone = m.oiShort.toNat ∧ m'.rawBasisShort.toNat + l.rawBasis.toNat = m.rawBasisShort.toNat ∧
-      m'.oiLong = m.oiLong ∧ m'.rawBasisLong = m.rawBasisLong)
+  m'.holdersLong.toNat = longs ∧ m'.holdersShort.toNat = shorts ∧
+  m'.factorLong.toNat = (if longs = 0 then FACTOR_ONE else m.factorLong.toNat) ∧
+  m'.factorShort.toNat = (if shorts = 0 then FACTOR_ONE else m.factorShort.toNat) ∧
+  m'.oiLong.toNat = (if longs = 0 ∧ shorts = 0 then 0 else m.oiLong.toNat - (if long then gone else 0)) ∧
+  m'.oiShort.toNat = (if longs = 0 ∧ shorts = 0 then 0 else m.oiShort.toNat - (if long then 0 else gone))
 
 /-- **What a call that succeeded did**: sentences 1 to 3 about one position. 4. The two accounts are still a market
     and a portfolio of this DEX, only their data changes, no other account changes, no tokens move, and the DEX is still

@@ -133,7 +133,7 @@ theorem closeMarket_opStep : SaneOpStep IxOp.closeMarket := by
   have was := allowed.2.2.2.2.2.1
   have is : MarketOf call.c call.pid call.mkt.before.dex call.mkt.key := ⟨was.2.1, was.2.2.1, was.2.2.2, rfl⟩
   have limits := ((sane call.mkt.before.dex).2.2.1 _ is).1
-  have lent : call.mkt.before.crossMarginLent = 0 := limits.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 allowed.2.2.2.2.2.2.1
+  have lent : call.mkt.before.crossMarginLent = 0 := limits.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 allowed.2.2.2.2.2.2.1
   have named := (numbered.markets _ _ is).1
   exact sane_step_of_call call done (closeMarket_kept call done lent) (closeMarket_noRemains call done) named
     fun dex => OwnerSane.market_sane call done dex (sane dex)

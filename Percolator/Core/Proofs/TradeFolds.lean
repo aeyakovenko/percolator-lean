@@ -22,7 +22,7 @@ open Percolator.Core.Impl.TradeFill (Position)
 open Percolator.Core.Proofs.TradeTable Percolator.Core.Proofs.TradeRows Percolator.Core.Proofs.TradeViews
 open Percolator.Core.Proofs.TradeSums (Added)
 
-abbrev Trade (n : Nat) (len : UInt64) (la : Nat) (L A γ o : Type) := OfferCall n len la 96 (Rec.Market.size.toNat) 18 TradeRecords.Read
+abbrev Trade (n : Nat) (len : UInt64) (la : Nat) (L A γ o : Type) := OfferCall n len la 104 (Rec.Market.size.toNat) 18 TradeRecords.Read
   TradeRecords.MarketAsk Position L A γ TradeRecords.St o TradeRecords.Stepped (TradeRecords.Top TradeRecords.St) TradeRecords.Sums
   TradeRecords.Held TradeRecords.Market Position
 
@@ -105,8 +105,8 @@ theorem step_one (is : IsTrade h a b Good) {T M : ByteArray} (goodT : TradeRows.
   have now := (doneA r.filled.a)
   have now' := (doneB r.filled.b)
   dsimp only at now now'
-  generalize OfferCall.put t (136 + j * 96) (positionWords r.filled.a) = T' at eq now
-  generalize OfferCall.put m (136 + k * 96) (positionWords r.filled.b) = M' at eq now'
+  generalize OfferCall.put t (136 + j * 104) (positionWords r.filled.a) = T' at eq now
+  generalize OfferCall.put m (136 + k * 104) (positionWords r.filled.b) = M' at eq now'
   subst eq
   refine ⟨r.filled, well, now.1, now'.1, rfl, rfl, added, fun f g' rd => ?_, fun f g' rd => ?_⟩
   · simpa only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] using

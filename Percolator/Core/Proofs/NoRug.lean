@@ -52,9 +52,10 @@ theorem positions_kept {a b : Chain} {p : Pubkey} (data : (b.acctOrEmpty p).data
 /-! ### The lock -/
 
 /-- What one successful call does to the positions of `p`: a position that stays on its side is left as it was, or it
-is settled, at the index its market had. -/
+is settled, at the index its market had and at a factor no larger than it had. -/
 def Settles (a b : Chain) (p : Pubkey) : Prop := ∀ l ∈ sided a p, ∀ l' ∈ sided b p,
-  l'.market = l.market → l'.side = l.side → l' = l ∨ l'.entryK = index (marketAt a l.market) l.side
+  l'.market = l.market → l'.side = l.side →
+    l' = l ∨ l'.entryK = index (marketAt a l.market) l.side ∧ l'.factor.toNat ≤ l.factor.toNat
 
 /-- Every successful call settles what it touches. -/
 def SettlesEach : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
@@ -80,9 +81,13 @@ theorem legs_one {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is 
 /-- A position that was not settled since its index has no result. -/
 theorem result_settled {c : Chain} {l : Rec.Leg} (same : l.entryK = index (marketAt c l.market) l.side) :
     0 ≤ booked c l := by
+  have none_ : moved l l.entryK = 0 := by
+    unfold moved
+    simp only [Int.sub_self, Int.zero_mul, Int.zero_ediv]
+    decide
   have zero : result c l = 0 := by
     unfold result PortfolioText.resultOf
-    rw [← same, Int.sub_self, Int.mul_zero, Int.zero_ediv]
+    rw [← same, none_, Int.mul_zero, Int.zero_ediv]
     split
     · rfl
     · have small : (0 : Int) ≤ ((Positions.most - max (marketAt c l.market).totalPosPnl.toNat l.posPnl.toNat :
@@ -93,7 +98,7 @@ theorem result_settled {c : Chain} {l : Rec.Leg} (same : l.entryK = index (marke
   omega
 
 /-- One call: the lock of the position falls at most to `floor`, or by its booked loss. -/
-theorem lock_call (h4c : LockStaysWithUnits) (each : SettlesEach) {dep : Deployment} {dex k p : Pubkey} {a b : Chain}
+theorem lock_call (h4c : LockStaysWithSize) (each : SettlesEach) {dep : Deployment} {dex k p : Pubkey} {a b : Chain}
     {metas : List TxAccMeta} {sg : List Pubkey} {floor : Nat} (call : Headline.Call dep dex a metas sg b)
     (saneB : Sane b dep.progId dex) (is : PortfolioOf a dep.progId dex p)
     (has : ∃ l ∈ sided a p, l.market = k ∧ floor ≤ l.cachedMm.toNat)
@@ -112,17 +117,22 @@ theorem lock_call (h4c : LockStaysWithUnits) (each : SettlesEach) {dep : Deploym
   rw [legs_one sane is inA here, legs_one saneB isB inB here']
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
   have sided_ : l.side ≠ SIDE_FLAT := of_decide_eq_true (List.mem_filter.mp member).2
-  have some : 0 < l.rawBasis.toNat := by
+  have some : 0 < l.qty.toNat := by
     have flat := (((sane.2.1 p is).2.2.2 l inA).2.2.2.2.1)
     refine Nat.pos_of_ne_zero fun zero => sided_ (flat.mpr ?_)
     exact UInt64.toNat_inj.mp zero
-  have more : l.rawBasis.toNat ≤ l'.rawBasis.toNat := UInt64.le_iff_toNat_le.mp units
-  rcases each dep dex p a b metas sg call is l member l' member' market side with same | settled
+  have more : l.qty.toNat ≤ l'.qty.toNat := UInt64.le_iff_toNat_le.mp units
+  rcases each dep dex p a b metas sg call is l member l' member' market side with same | ⟨settled, fewer⟩
   · subst same
     omega
   have bound := h4c dep dex p a b metas sg call is l member l' member' market side
-  have grown (x : Nat) : x ≤ x * l'.rawBasis.toNat / l.rawBasis.toNat := by
-    refine (Nat.le_div_iff_mul_le some).mpr (Nat.mul_le_mul_left _ more)
+  have written : 0 < l'.factor.toNat := by
+    have side_ : l'.side ≠ SIDE_FLAT := of_decide_eq_true (List.mem_filter.mp member').2
+    exact UInt64.lt_iff_toNat_lt.mp (((saneB.2.1 p isB).2.2.2 l' inB).2.2.2.2.2.1 side_).1
+  have grown (x : Nat) : x ≤ x * l'.qty.toNat * l.factor.toNat / (l.qty.toNat * l'.factor.toNat) := by
+    refine (Nat.le_div_iff_mul_le (Nat.mul_pos some written)).mpr ?_
+    rw [Nat.mul_assoc x l'.qty.toNat]
+    exact Nat.mul_le_mul_left _ (Nat.mul_le_mul more fewer)
   have booked_ : (-(bookedBy a b p l)).toNat = (-(booked a l)).toNat := by
     unfold bookedBy
     split
@@ -137,7 +147,7 @@ theorem lock_call (h4c : LockStaysWithUnits) (each : SettlesEach) {dep : Deploym
   omega
 
 /-- **No rug, 1.** -/
-theorem lockStays (ops : OpsStep) (h4c : LockStaysWithUnits) (each : SettlesEach) : LockStays := by
+theorem lockStays (ops : OpsStep) (h4c : LockStaysWithSize) (each : SettlesEach) : LockStays := by
   intro dep dex k p floor c c' gone reached market is has history
   induction history with
   | done c => omega

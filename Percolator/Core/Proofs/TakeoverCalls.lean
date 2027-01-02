@@ -417,10 +417,11 @@ theorem piecesCostNoMore : PiecesCostNoMore := by
   dsimp only
   rw [a, b]
   exact e
+theorem togetherNoMoreThanOne : TogetherNoMoreThanOne := fun r h => TakeoverDone.together (does r h).done h.2
 theorem onlyThisPositionMoves : OnlyThisPositionMoves := fun r h => by
-  obtain ⟨side, units, most, least, loser, taker, others⟩ := TakeoverDone.onlyThisPositionMoves (does r h).done h.2
+  obtain ⟨side, got, loser, taker, others⟩ := TakeoverDone.onlyThisPositionMoves (does r h).done h.2
   have settled := TakeoverDone.settled_after (does r h).done h.2
-  exact ⟨side, units, most, least, loser, taker, others, settled _ List.mem_cons_self,
+  exact ⟨side, got, loser, taker, others, settled _ List.mem_cons_self,
     settled _ (List.mem_cons_of_mem _ List.mem_cons_self)⟩
 
 theorem takerCanCarryIt : TakerCanCarryIt := by

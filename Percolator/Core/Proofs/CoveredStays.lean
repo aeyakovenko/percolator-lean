@@ -21,10 +21,10 @@ open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.Pos
 open Percolator.Core.Audit.Headline (booked sided NoGainWaits marginNow worthNow money result)
 open Percolator.Core.Proofs.Never
 
-/-- Every live position of `p` is there afterwards, on the same side, with the same units. -/
+/-- Every live position of `p` is there afterwards, on the same side, with the same size and factor. -/
 def Stays (c c' : Chain) (p : Pubkey) : Prop :=
   ∀ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE → contracts l (marketAt c l.market) ≠ 0 →
-    ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
+    ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty ∧ l'.factor = l.factor
 
 /-- What one attempt shows about every portfolio whose owner did not sign. Only Op 23 asks that it has no matcher. -/
 def Keeps {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) : Prop :=
@@ -41,7 +41,7 @@ def QuietStep (op : UInt8) : Prop := ∃ run : Ptr → SolanaM Unit,
     ∀ dex p, Sane d.c d.pid dex → PortfolioOf d.c d.pid dex p → (portfolioAt d.c p).owner ∉ d.sg → Stays d.c d.after p
 
 theorem Stays.same {c c' : Chain} {p : Pubkey} (same : positions c' p = positions c p) : Stays c c' p :=
-  fun l mem _ _ => ⟨l, by rw [same]; exact (List.mem_filter.mp mem).1, rfl, rfl, rfl⟩
+  fun l mem _ _ => ⟨l, by rw [same]; exact (List.mem_filter.mp mem).1, rfl, rfl, rfl, rfl⟩
 
 theorem Stays.data {c c' : Chain} {p : Pubkey} (same : (c'.acctOrEmpty p).data = (c.acctOrEmpty p).data) :
     Stays c c' p := .same (by unfold positions; rw [same])
@@ -215,7 +215,7 @@ private theorem cover {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefr
     intro x m
     have is := ((h.2.2.1 _ isP).2.2.2 x m).1
     have sum := (h.2.1 [r.portfolio.key] (List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩)
-      (fun p listed => (List.mem_singleton.mp listed) ▸ isP) x.market is).2.2.1
+      (fun p listed => (List.mem_singleton.mp listed) ▸ isP) x.market is).2.2.2.2.1
     refine Nat.le_trans ?_ sum
     simp only [heldIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
     exact Proofs.PortfolioMoney.le_sum (f := fun x : Rec.Leg => x.posPnl.toNat) (List.mem_filter.mpr ⟨m, by simp⟩)
@@ -287,7 +287,7 @@ theorem not_spent {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
       (by omega) l member
   have facts := (h.2.2.1 _ isP).2.2.2 l member
   have limits := (h.2.2.2.1 l.market facts.1).1
-  obtain ⟨-, -, -, -, -, -, -, -, ⟨fee, -, least, -⟩, -⟩ := limits
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, ⟨fee, -, least, -⟩, -⟩ := limits
   have below := Proofs.Thin.thin_is_below_margin (marketAt r.c l.market) l (r.kept l)
     (UInt64.le_iff_toNat_le.mp fee) (UInt64.lt_iff_toNat_lt.mp least)
     (fun none => live (facts.2.2.2.2.1.mpr none)) thin
@@ -312,7 +312,7 @@ theorem portfolio_stays {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
       (not_spent r which h free covered member)
     obtain ⟨l', now, eq⟩ := stays.2 fun done => by
       simp only [done.1, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true] at side
-    refine ⟨l', now, ?_, ?_, ?_⟩ <;> rw [eq]
+    refine ⟨l', now, ?_, ?_, ?_, ?_⟩ <;> rw [eq]
   · refine of_keys (r.portfolio.key :: r.markets.map (·.key))
       (fun k out => r.after_of_onlyChanges ok only out) fun m => ?_
     rcases List.mem_cons.mp m with first | listed

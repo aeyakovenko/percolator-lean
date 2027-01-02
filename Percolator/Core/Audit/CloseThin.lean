@@ -7,8 +7,8 @@ position's loss is paid, it has no unpaid gain, and the lock is thin: empty, or 
 whole position over and one price step of it. A loss that the lock could not pay, but the free money did, leaves an
 empty lock: such a position is spent too. Its market is active with a young price, and the close does not leave the
 bankruptcy buffer empty.
-What is left of the lock goes to the market's bankruptcy buffer. The other side keeps its units and gives up as many
-contracts, as at a bankruptcy; so it too can leave nobody in the market with a contract (`Portfolio`, sentence 13).
+What is left of the lock goes to the market's bankruptcy buffer. The other side gives up as many contracts, as at a
+bankruptcy; so it too can leave nobody in the market with a contract (`Portfolio`, sentence 13).
 Anybody may call, nobody signs. What the call promises is in `Portfolio` (sentences 8 to
 13).
 

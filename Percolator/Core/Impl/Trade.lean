@@ -47,7 +47,7 @@ def order : View 18 Order := do
 
 /-! ### The checks on the accounts -/
 
-def reads : Reads 5 1 96 (Rec.Market.size.toNat) 18 Read MarketAsk Position Order where
+def reads : Reads 5 1 Rec.Leg.size.toNat (Rec.Market.size.toNat) 18 Read MarketAsk Position Order where
   max := MAX_PASSED_MARKETS
   takerAll := true
   makerAll := true
@@ -109,8 +109,8 @@ the end: who opens or takes over contracts needs initial margin, and then every 
   let m := bookOf w
   Scalar.require (t.mark != 0 && ((w.word0 >>> 32) &&& 0xFF) ≤ 1) Err.invalidAccountData
   Scalar.require (price ≤ MAX_PRICE) Err.invalidInstructionData
-  let heldShort ← TradeFill.worth m.short x.short
-  let heldLong ← TradeFill.worth m.long y.long
+  let heldShort ← Settle.contractsDown m.short.factor x.short x.factor
+  let heldLong ← Settle.contractsDown m.long.factor y.long y.factor
   Scalar.require (buyerOnly == 0 || size ≤ heldShort) Err.invalidArgument
   Scalar.require (sellerOnly == 0 || size ≤ heldLong) Err.invalidArgument
   let (m, (a, n), (b, k)) ← TradeFill.fill t ⟨size, price⟩ slot m x y
@@ -121,7 +121,8 @@ the end: who opens or takes over contracts needs initial margin, and then every 
 def stepCalc (s : St) (o : Order) (w : TradeRecords.Market) (x y : Position) : Scalar Stepped := do
   tally s (← fillCalc o.buyerOnly.toUInt64 o.sellerOnly.toUInt64 o.qty o.price s.slot w x y)
 
-def perAnswer : PerAnswer 96 (Rec.Market.size.toNat) TradeRecords.Market Position Order Unit Unit St Stepped where
+def perAnswer : PerAnswer Rec.Leg.size.toNat
+    (Rec.Market.size.toNat) TradeRecords.Market Position Order Unit Unit St Stepped where
   row := TradeRecords.market
   position := position
   step s _ o _ w x y := stepCalc s o w x y
@@ -131,7 +132,8 @@ def perAnswer : PerAnswer 96 (Rec.Market.size.toNat) TradeRecords.Market Positio
   makerWords v := positionWords v.filled.b
 
 /-- The whole operation. -/
-def call : OfferCall 5 1 0 96 (Rec.Market.size.toNat) 18 Read MarketAsk Position Order Unit Unit St Unit Stepped
+def call : OfferCall 5 1 0 Rec.Leg.size.toNat
+    (Rec.Market.size.toNat) 18 Read MarketAsk Position Order Unit Unit St Unit Stepped
     (Top St) Sums Held
     TradeRecords.Market Position :=
   ⟨reads, asks, perAnswer, atEnd⟩

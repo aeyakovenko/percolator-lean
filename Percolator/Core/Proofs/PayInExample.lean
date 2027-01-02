@@ -12,7 +12,7 @@ open Percolator.Core.Audit.PotPayout (exampleDex exampleMarket)
 /-- A portfolio of the payer with 300,000 of free money and no positions. -/
 def examplePortfolio : ChainAcct :=
   ⟨abiWPflKey, abiVaultPid, 1, ⟨⟨[0x50, 0x46, 0x4C, 0x4F] ++ List.replicate 4 0 ++ pubkeyToBytes abiDexKey ++
-    pubkeyToBytes abiWOwnerKey ++ List.replicate 32 0 ++ u64ToLeBytes 300_000 ++ List.replicate 792 0⟩⟩, false⟩
+    pubkeyToBytes abiWOwnerKey ++ List.replicate 32 0 ++ u64ToLeBytes 300_000 ++ List.replicate 856 0⟩⟩, false⟩
 
 /-- The paying account holds 500,000 and belongs to the payer. -/
 def exampleSource : ChainAcct := mkTokAcct abiWDestKey abiWOwnerKey 500_000
@@ -57,6 +57,8 @@ theorem example_allowed (kind : Goal) : (example_ kind true).Allowed := by
         | exact ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
         | decide +kernel
         | exact List.mem_singleton_self _
+        | exact ⟨by decide +kernel, fun _ => by unfold Call.BufferFits; decide +kernel⟩
+        | exact ⟨by decide +kernel, fun h => by cases h⟩
         | (change metaIsWritable _ _ = true
            decide +kernel)
 

@@ -1,5 +1,6 @@
 import LeanSVM.Verify.PromiseSyntax
 import Percolator.Core.Audit.Positions
+import Percolator.Core.Audit.TradeWords
 import Percolator.Core.Program
 
 /-!
@@ -25,6 +26,7 @@ namespace Percolator.Core.Audit.CreateMarket
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 
 open Percolator.Core.Impl.CreateMarket
+open Percolator.Core.Audit.TradeText (marginOf)
 
 svm_call Call accounts Create entry Core.program opcode IxOp.createMarket
   records dex : Rec.Dex, market : Rec.Market
@@ -52,8 +54,10 @@ def Call.terms (d : Call) : Terms where
 def Sound (t : Terms) : Prop :=
   -- the maintenance margin covers five moves and then the fee of a takeover, see sentence 3
   CoversFiveMoves t.maxMoveBps.toNat t.liqFeeBps.toNat t.mmBps.toNat ∧
-  -- a new position is not taken over after one move
-  t.mmBps.toNat + t.maxMoveBps.toNat ≤ t.imBps.toNat ∧ t.imBps ≤ 10000 ∧
+  -- one move, up or down, does not use up the room between the two margins. A short's maintenance margin grows with
+  -- the price, hence the last term
+  t.mmBps.toNat + t.maxMoveBps.toNat + divUp (t.mmBps.toNat * t.maxMoveBps.toNat) 10000 ≤ t.imBps.toNat ∧
+  t.imBps ≤ 10000 ∧
   -- the price can move, at most by 15% in one update
   1 ≤ t.maxMoveBps ∧ t.maxMoveBps ≤ 1500 ∧
   1 ≤ t.maxStaleness ∧ t.maxStaleness ≤ MAX_STALENESS ∧
@@ -76,7 +80,9 @@ def Call.Allowed (d : Call) : Prop :=
   IsRecord d.market.old d.pid Rec.Market.size 0 ∧
   -- the dex still has a number to give, and it is not 0
   0 < d.dex.before.nextMarketId ∧ d.dex.before.nextMarketId.toNat + 1 < 2 ^ 64 ∧
-  Sound d.terms
+  Sound d.terms ∧
+  -- the SOL of the market account cannot go to the account itself
+  d.terms.rentTo ≠ d.market.key
 
 /-- 1. Exactly these calls succeed. No other program is called, so nothing else can stop it. -/
 def Works : Prop := (∀ d : Call, d.ok ↔ d.Allowed) ∧ Call.ExactlyThisManyAccounts
@@ -98,7 +104,8 @@ def ExactlyAsAsked : Prop := ∀ d : Call, d.ok → d.market.OnlyDataChanges ∧
     rewardRecipient := d.terms.rewardRecipient, crossMarginBufferAuth := d.terms.crossMarginBufferAuth
     bankruptcyBufferAuth := d.terms.bankruptcyBufferAuth, minBankruptcyBufferBps := d.terms.minBankruptcyBufferBps
     -- nothing has moved yet
-    kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO, premiumSlot := 0, fundingOwed := PREM_ZERO }
+    kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO, premiumSlot := 0, fundingOwed := PREM_ZERO
+    factorLong := UInt64.ofNat FACTOR_ONE, factorShort := UInt64.ofNat FACTOR_ONE, premiumStood := PREM_ZERO }
 
 /-- 3. **The maintenance margin covers five price moves in a row, each by the largest step, and then the fee of a
     takeover.** This counts one full margin. It does not say how many updates a keeper has: a lock can be short of the
@@ -109,7 +116,34 @@ def MarginCoversFiveMoves : Prop := ∀ d : Call, d.ok → MarginRule d.market.a
 def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key, d.market.key] ∧ d.calls = [] ∧
   d.dex.OnlyDataChanges ∧ d.dex.after = { d.dex.before with nextMarketId := d.dex.before.nextMarketId + 1 }
 
-/-- 5. An example that must exist. -/
+/-- 5. **The market cannot block its own rent.** The key that gets the SOL back when the market is closed is not nobody
+    and not the market itself, and it never changes (`Never`). So `CloseMarket` (`OwnerOps`) can name two different
+    accounts. WARNING: nobody checks more than that. A key that Solana never lets a transaction write to, such as a
+    program's, keeps the rent locked. -/
+def RentHasSomewhereToGo : Prop := ∀ d : Call, d.ok →
+  d.market.after.rentTo ≠ Pubkey.zero ∧ d.market.after.rentTo ≠ d.market.key
+
+/-- 6. **One price move does not take a new position over.** In every market made here: somebody opens `size` contracts
+    (millionths of a coin) at the price `price` with `money`, and the price moves once to `next`, by at most
+    `maxMoveBps`. What is left after the loss is still at least the maintenance margin at the new price, so the lock
+    can be full. Only a position whose lock is not full can be taken over (`Takeover`, sentence 1). It holds for a long
+    and a short: the loss counted is that of the side that the move is against.
+    This is about this one position, with no funding owed, no fee still due, and on a side that no bankruptcy has cut.
+    Two conditions:
+    - the market's smallest margin (`minMm`) does not count: `mmBps` of the position's value is at least `minMm`,
+    - `money` is 0.000002 USDC more than the initial margin, for rounding.
+    WARNING: in a position so small that the market's smallest margin (`minMm`) counts, any loss can be enough for a
+    takeover: put in more than the initial margin. -/
+def OneMoveDoesNotTake : Prop := ∀ d : Call, d.ok → let m := d.market.after
+  ∀ (size money : Nat) (price next : UInt64),
+  let value := divUp (size * price.toNat) POS_SCALE.toNat
+  let change := (next.toNat - price.toNat) + (price.toNat - next.toNat)
+  m.minMm.toNat ≤ divUp (value * m.mmBps.toNat) BPS_DEN.toNat →
+  marginOf { m with markPrice := price } size m.imBps + 2 ≤ money →
+  change ≤ price.toNat * m.maxMoveBps.toNat / BPS_DEN.toNat →
+  marginOf { m with markPrice := next } size m.mmBps + divUp (size * change) POS_SCALE.toNat ≤ money
+
+/-- 7. An example that must exist. -/
 def Example : Prop := ∃ d : Call, d.ok
 
 /-!
@@ -138,9 +172,11 @@ These are choices of the creator, and the program does not judge them:
   Example: $100,000 open on each side, a fee of 0.1%. Moving the premium to nine tenths of a cap of 5 bps costs about
   $500 in fees and then earns at most $45 per 72,000 slots, less as it fades. With a cap and a `maxMoveBps` of 10% it
   earns $9,000 per 72,000 slots. Nothing in the program checks this rule. Whoever receives the fees pays nothing.
-- `minMm` is the smallest margin of a position. A large one keeps small traders and small liquidators out.
+- `minMm` is the smallest margin of a position. A large one keeps small traders and small liquidators out. A far too
+  low one allows positions so small that no keeper earns enough to take them over. What such a position loses beyond
+  its owner's money, the bankruptcy buffer pays (Headline 2).
 -/
 def Promises : Prop := Works ∧ ExactlyAsAsked ∧ MarginCoversFiveMoves ∧ NothingElseChanges ∧
-  Example
+  RentHasSomewhereToGo ∧ OneMoveDoesNotTake ∧ Example
 
 end Percolator.Core.Audit.CreateMarket

@@ -82,9 +82,9 @@ def ReducingAtTheMarkWorks : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed 
   (∀ f ∈ t.fills, f.price = 0 ∧
     (f.qty : Int) ≤ -position t.c f.buyer f.market ∧ (f.qty : Int) ≤ position t.c f.seller f.market) → t.ok
 
-/-- 17. **Every other trade works too**, with the same credit (`CanTrade`). In a market that a liquidation has cut,
-rounding can make a position slightly larger, so a small cushion on the margin is asked there (`cushion`). While one
-side has units and no contract left, nothing can be opened: `ClearPosition` ends that, and anybody may call it
+/-- 17. **Every other trade works too**, with the same credit (`CanTrade`). In a market that a liquidation has cut too:
+no trade and nobody else's call makes a position larger than agreed. While one
+side is put out, nothing can be opened: `ClearPosition` ends that, and anybody may call it
 (`Portfolio`, 13). Who is not `Fresh` refreshes first, in the same transaction if they like. -/
 def TradingWorks : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
   VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →

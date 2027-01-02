@@ -15,7 +15,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Per
 
 /-- A position in the market, with nothing unpaid. -/
 def held (side : UInt8) (units index mm im lock : UInt64) : Rec.Leg :=
-  ⟨1, side, 0, 0, 1, market, units, index, 0, mm, im, lock⟩
+  ⟨1, side, 0, 0, 1, market, units * PARTS, index, 0, mm, im, lock, FACTOR_ONE⟩
 
 theorem positions_of (w : World) (who : Who) : positions (chain w) who.place =
     ((List.range 8).map (positionIn (w.of who).data)).filter (·.active ≠ 0) := by
@@ -32,12 +32,16 @@ macro "positions_seen" : tactic => `(tactic| (
   simp only [World.of]
   looked_up))
 
-def annHeld : Rec.Leg := held SIDE_LONG 1000000000 4611686028427387904 500000000 600000000 500000000
-def bobHeld : Rec.Leg := held SIDE_SHORT 1000000000 4611686008427387904 500000000 600000000 500000000
-def annSettled : Rec.Leg := held SIDE_LONG 1000000000 4611686029227387904 540000000 648000000 540000000
-def bobSettled : Rec.Leg := held SIDE_SHORT 1000000000 4611686007627387904 540000000 648000000 529000000
-def bobLess : Rec.Leg := held SIDE_SHORT 979423856 4611686007627387904 528888883 634666659 528888883
-def cleoHeld : Rec.Leg := held SIDE_SHORT 20576144 4611686007627387904 11111118 13333342 11111118
+def annHeld : Rec.Leg := held SIDE_LONG 1000000000 4611686028427387904 500000000 620000000 500000000
+def bobHeld : Rec.Leg := held SIDE_SHORT 1000000000 4611686008427387904 500000000 620000000 500000000
+def annSettled : Rec.Leg := held SIDE_LONG 1000000000 4611686029227387904 540000000 669600000 540000000
+def annHigher : Rec.Leg := held SIDE_LONG 1000000000 4611686029327387904 545000000 675800000 545000000
+def bobSettled : Rec.Leg := held SIDE_SHORT 1000000000 4611686007527387904 545000000 675800000 539000000
+/-- What Bob keeps, and what Cleo has: their sizes are written in millionths. -/
+def bobLess : Rec.Leg :=
+  { held SIDE_SHORT 0 4611686007527387904 538939388 668284841 538939388 with qty := 988879610000000 }
+def cleoHeld : Rec.Leg :=
+  { held SIDE_SHORT 0 4611686007527387904 6060613 7515161 6060613 with qty := 11120390000000 }
 
 theorem traded_ann : positions (chain traded) ann = [annHeld] :=
   (positions_of traded .one).trans (by positions_seen)
@@ -55,19 +59,23 @@ theorem bobFresh_ann : positions (chain bobFresh) ann = [annSettled] :=
   (same_positions (w := bobFresh) (w' := annFresh) .one (show bobFresh.ann = annFresh.ann from rfl)).trans annFresh_ann
 theorem bobFresh_bob : positions (chain bobFresh) bob = [bobSettled] :=
   (positions_of bobFresh .two).trans (by positions_seen)
-theorem taken_ann : positions (chain taken) ann = [annSettled] :=
-  (same_positions (w := taken) (w' := annFresh) .one (show taken.ann = annFresh.ann from rfl)).trans annFresh_ann
+theorem annAgain_ann : positions (chain annAgain) ann = [annHigher] :=
+  (positions_of annAgain .one).trans (by positions_seen)
+theorem annAgain_bob : positions (chain annAgain) bob = [bobSettled] :=
+  (same_positions (w := annAgain) (w' := bobFresh) .two (show annAgain.bob = bobFresh.bob from rfl)).trans bobFresh_bob
+theorem taken_ann : positions (chain taken) ann = [annHigher] :=
+  (same_positions (w := taken) (w' := annAgain) .one (show taken.ann = annAgain.ann from rfl)).trans annAgain_ann
 theorem taken_bob : positions (chain taken) bob = [bobLess] :=
   (positions_of taken .two).trans (by positions_seen)
 theorem taken_cleo : positions (chain taken) cleo = [cleoHeld] :=
   (positions_of taken .three).trans (by positions_seen)
-theorem helped_ann : positions (chain helped) ann = [annSettled] :=
+theorem helped_ann : positions (chain helped) ann = [annHigher] :=
   (positions_of helped .one).trans (by positions_seen)
 theorem helped_bob : positions (chain helped) bob = [bobLess] :=
   (same_positions (w := helped) (w' := taken) .two (show helped.bob = taken.bob from rfl)).trans taken_bob
 theorem helped_cleo : positions (chain helped) cleo = [cleoHeld] :=
   (same_positions (w := helped) (w' := taken) .three (show helped.cleo = taken.cleo from rfl)).trans taken_cleo
-theorem annOut_ann : positions (chain annOut) ann = [annSettled] :=
+theorem annOut_ann : positions (chain annOut) ann = [annHigher] :=
   (positions_of annOut .one).trans (by positions_seen)
 theorem annOut_bob : positions (chain annOut) bob = [bobLess] :=
   (same_positions (w := annOut) (w' := taken) .two (show annOut.bob = taken.bob from rfl)).trans taken_bob
@@ -75,11 +83,11 @@ theorem annOut_cleo : positions (chain annOut) cleo = [cleoHeld] :=
   (same_positions (w := annOut) (w' := taken) .three (show annOut.cleo = taken.cleo from rfl)).trans taken_cleo
 
 def annSecond : Rec.Leg :=
-  { held SIDE_LONG 10000000 4611686028427387904 5000000 6000000 5000000 with marketId := 2, market := second }
+  { held SIDE_LONG 10000000 4611686028427387904 5000000 6200000 5000000 with marketId := 2, market := second }
 def cleoSecond : Rec.Leg :=
-  { held SIDE_SHORT 10000000 4611686008427387904 5000000 6000000 5000000 with marketId := 2, market := second }
+  { held SIDE_SHORT 10000000 4611686008427387904 5000000 6200000 5000000 with marketId := 2, market := second }
 
-theorem crossed_ann : positions (chain crossed) ann = [annSettled, annSecond] :=
+theorem crossed_ann : positions (chain crossed) ann = [annHigher, annSecond] :=
   (positions_of crossed .one).trans (by positions_seen)
 theorem crossed_cleo : positions (chain crossed) cleo = [cleoHeld, cleoSecond] :=
   (positions_of crossed .three).trans (by positions_seen)
@@ -90,17 +98,20 @@ theorem priced_cleo : positions (chain priced) cleo = [] :=
 
 /-! ### The market -/
 
-/-- The market while Ann and Bob hold 1000 coins each. -/
+/-- The market while 1000 coins are held on each side. -/
 def live (price slot long short legs crossMarginBuffer lent : UInt64) : Rec.Market :=
   { Rec.Market.readBytes ByteArray.empty with
     status := STATUS_ACTIVE, maxFrontBps := 5000, marketId := 1, dex := dex, oracleAuth := priceKey
     rewardRecipient := rewardKey, crossMarginBufferAuth := crossMarginBufferKey,
         bankruptcyBufferAuth := bankruptcyBufferKey, rentTo := payer, minBankruptcyBufferBps := 0
-    imBps := 6000, mmBps := 5000, liqFeeBps := 50, tradeFeeBps := 10, maxMoveBps := 800, maxOi := 1000000000000
-    minMm := 1, maxStaleness := 100, markPrice := price, lastOracleSlot := slot, premiumEwma := 4611686018427387904, fundingOwed := 4611686018427387904
-    kLong := long, kShort := short, oiLong := 1000000000, oiShort := 1000000000, rawBasisLong := 1000000000
-    rawBasisShort := 1000000000, activeLegs := legs, crossMarginBuffer := crossMarginBuffer, crossMarginLent := lent
-    bankruptcyBuffer := 100000000, rewardAccrued := 2000000, premiumSlot := 1001 }
+    imBps := 6200, mmBps := 5000, liqFeeBps := 50, tradeFeeBps := 10, maxMoveBps := 800, maxOi := 1000000000000
+    minMm := 1, maxStaleness := 100, markPrice := price, lastOracleSlot := slot, premiumEwma := 4611686018427387904,
+        fundingOwed := 4611686018427387904
+    kLong := long, kShort := short, oiLong := 1000000000, oiShort := 1000000000, holdersLong := 1
+    holdersShort := legs - 1, factorLong := FACTOR_ONE, factorShort := FACTOR_ONE, activeLegs := legs,
+        crossMarginBuffer := crossMarginBuffer, crossMarginLent := lent
+    bankruptcyBuffer := 100000000, rewardAccrued := 2000000, premiumSlot := 1001, premiumStood := PREM_ZERO,
+    newWindow := 2 }
 
 theorem market_of (w : World) : marketAt (chain w) market = Rec.Market.readBytes w.market.data :=
   congrArg (fun a : ChainAcct => Rec.Market.readBytes a.data) (holds market_in)
@@ -108,7 +119,8 @@ theorem market_of (w : World) : marketAt (chain w) market = Rec.Market.readBytes
 /-- One market is read in the list of its account. -/
 macro "market_seen" : tactic => `(tactic| (
   rw [market_of]
-  simp only [traded, later, moved, annFresh, bobFresh, taken, helped, annOut, risen, marketOf, marketWith, poolWords]
+  simp only [traded, later, moved, annFresh, afterAnn, higher, bobFresh, annAgain, taken, helped, annOut, risen,
+      marketOf, marketWith, poolWords]
   rw [market_read]
   exact of_numbers (by decide +kernel)))
 
@@ -118,17 +130,23 @@ theorem moved_market : marketAt (chain moved) market =
     live 1080000 1010 4611686029227387904 4611686007627387904 2 1600000000 0 := by market_seen
 theorem annFresh_market : marketAt (chain annFresh) market =
     live 1080000 1010 4611686029227387904 4611686007627387904 2 1520000000 80000000 := by market_seen
+theorem higher_market : marketAt (chain higher) market =
+    live 1090000 1011 4611686029327387904 4611686007527387904 2 1520000000 80000000 := by market_seen
+/-- Bob has paid 90, and 10 of them wait for Ann. -/
 theorem bobFresh_market : marketAt (chain bobFresh) market =
-    live 1080000 1010 4611686029227387904 4611686007627387904 2 1600000000 0 := by market_seen
+    { live 1090000 1011 4611686029327387904 4611686007527387904 2 1600000000 0 with realizedPool := 10000000 } := by
+  market_seen
+theorem annAgain_market : marketAt (chain annAgain) market =
+    live 1090000 1011 4611686029327387904 4611686007527387904 2 1600000000 0 := by market_seen
 theorem taken_market : marketAt (chain taken) market =
-    live 1080000 1010 4611686029227387904 4611686007627387904 3 1600000000 0 := by market_seen
+    live 1090000 1011 4611686029327387904 4611686007527387904 3 1600000000 0 := by market_seen
 theorem helped_market : marketAt (chain helped) market = marketAt (chain taken) market :=
   (market_of helped).trans (market_of taken).symm
 theorem risen_market : marketAt (chain risen) market =
     live 1100000 1020 4611686029427387904 4611686007427387904 3 1600000000 0 := by market_seen
 /-- After the takeover the first market stays as it is, until its last price. -/
 theorem still_market {w : World} (same : w.market = taken.market) : marketAt (chain w) market =
-    live 1080000 1010 4611686029227387904 4611686007627387904 3 1600000000 0 := by
+    live 1090000 1011 4611686029327387904 4611686007527387904 3 1600000000 0 := by
   rw [← taken_market, market_of, market_of, same]
 
 end Percolator.Core.Proofs.Story

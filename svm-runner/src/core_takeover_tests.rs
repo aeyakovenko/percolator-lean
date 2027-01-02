@@ -41,9 +41,9 @@ fn a_part_and_then_the_rest() {
     let (units, bytes) = w.takeover(btc, &ann, &cat).unwrap();
     println!("       [core] a takeover: {units} CU, {bytes} bytes");
     // $30 less the fee is 5% of what is left: 16.50 / (93 * 0.045)
-    let left = w.units(&ann, btc);
+    let left = w.contracts(&ann, btc);
     assert!((6 * U..61 * U / 10).contains(&left), "{left} are left");
-    assert_eq!(w.units(&cat, btc) + left, 10 * U);
+    assert_eq!(w.contracts(&cat, btc) + left, 10 * U);
     assert!(lock_is_full(&w, &ann, btc) && lock_is_full(&w, &cat, btc));
     assert_eq!(w.money(&cat) - 1_000 * U, 30 * U - w.money(&ann), "the fee");
     let again = w.takeover_ix(btc, ann.pfl, &cat, u64::MAX);
@@ -79,12 +79,12 @@ fn a_part_and_then_the_rest() {
 fn the_whole_position() {
     let (mut w, btc, ann, bob, cat) = ten_long();
     w.prices(&[(btc, 90_400_000)]);
-    let sides = ["oiLong", "oiShort", "rawBasisLong", "rawBasisShort", "activeLegs"];
+    let sides = ["oiLong", "oiShort", "factorLong", "factorShort", "activeLegs"];
     let before = sides.map(|s| w.of_market(btc, s));
     w.takeover(btc, &ann, &cat).unwrap();
     assert_eq!(sides.map(|s| w.of_market(btc, s)), before);
     assert!(w.markets_of(ann.pfl).is_empty());
-    assert_eq!((w.units(&cat, btc), w.money(&ann), w.money(&cat)), (10 * U, 0, 1_004 * U));
+    assert_eq!((w.contracts(&cat, btc), w.money(&ann), w.money(&cat)), (10 * U, 0, 1_004 * U));
     w.prices(&[(btc, 100 * U)]);
     assert_eq!((w.money(&cat), w.money(&bob)), (1_100 * U, 1_000 * U));
     w.check();
@@ -101,7 +101,7 @@ fn the_fee_of_a_piece() {
     w.send(piece, &[&cat.kp]).unwrap();
     assert!(missing(&w) < before);
     // 0.5% of $180.80 would be $0.904
-    assert_eq!((w.units(&ann, btc), w.money(&ann)), (8 * U, 3_200_000));
+    assert_eq!((w.contracts(&ann, btc), w.money(&ann)), (8 * U, 3_200_000));
     assert_eq!(w.money(&cat), 1_000_800_000);
     w.check();
 }
@@ -158,7 +158,7 @@ fn a_gain_holds_it_off_while_its_price_is_young() {
     let error = w.send(winning, &[&cat.kp]).unwrap_err();
     assert!(error.contains("Custom(106)"), "nothing is taken over at an old price: {error}");
     w.send(losing, &[&cat.kp]).unwrap();
-    assert!(lock_is_full(&w, &ann, btc) && w.units(&ann, eth) == 10 * U);
+    assert!(lock_is_full(&w, &ann, btc) && w.contracts(&ann, eth) == 10 * U);
     w.check();
 }
 
@@ -177,7 +177,7 @@ fn the_losing_side_of_a_hedge() {
     healthy(&mut w, &winning, &cat, "the winning side");
     let piece = w.takeover_ix(btc, ann.pfl, &cat, U);
     w.send(piece, &[&cat.kp]).unwrap();
-    assert_eq!((w.units(&ann, btc), w.units(&ann, eth)), (9 * U, 10 * U));
+    assert_eq!((w.contracts(&ann, btc), w.contracts(&ann, eth)), (9 * U, 10 * U));
     w.refresh(late.pfl);
     w.refresh(ann.pfl);
     assert!(lock_is_full(&w, &ann, btc));
@@ -202,13 +202,13 @@ fn taken_over_in_time() {
     while price > 70 * U {
         price -= price * MAX_MOVE_BPS / 10_000;
         w.prices(&[(btc, price)]);
-        if w.units(&ann, btc) > 0 && !lock_is_full(&w, &ann, btc) {
+        if w.contracts(&ann, btc) > 0 && !lock_is_full(&w, &ann, btc) {
             w.takeover(btc, &ann, &cat).unwrap();
             taken += 1;
         }
-        assert_eq!((w.of_position(&ann, eth, "lockedMm"), w.units(&ann, eth)), (50 * U, 10 * U));
+        assert_eq!((w.of_position(&ann, eth, "lockedMm"), w.contracts(&ann, eth)), (50 * U, 10 * U));
     }
-    println!("       [core] {taken} takeovers in time, {} contracts left", w.units(&ann, btc));
+    println!("       [core] {taken} takeovers in time, {} contracts left", w.contracts(&ann, btc));
     assert!(taken > 1);
     for m in [btc, eth] {
         assert_eq!((w.of_market(m, "status"), w.of_market(m, "bankruptcyBuffer")), (ACTIVE, 50 * U));
@@ -238,7 +238,7 @@ fn after_a_loss_in_another_market() {
     let other = w.takeover_ix(btc, ann.pfl, &cat, u64::MAX);
     healthy(&mut w, &other, &cat, "this lock is full");
     w.takeover(eth, &ann, &cat).unwrap();
-    assert!(w.units(&ann, btc) == 10 * U && lock_is_full(&w, &ann, btc) && lock_is_full(&w, &ann, eth));
+    assert!(w.contracts(&ann, btc) == 10 * U && lock_is_full(&w, &ann, btc) && lock_is_full(&w, &ann, eth));
     for m in [btc, eth] {
         assert_eq!(pots.map(|(_, pot)| w.of_market(m, pot)), [50 * U; 2]);
     }
@@ -320,8 +320,8 @@ fn fifteen_markets_in_a_takeover() {
         let take = w.takeover_ix(mkt, ann.pfl, &cat, u64::MAX);
         let (units, bytes) = w.send_all(&[one, two, take], &[&cat.kp]).unwrap();
         println!("       [core] settle both and take over, {} markets: {units} CU, {bytes} bytes", 16 - same);
-        assert!(w.units(&ann, mkt) < U);
-        assert_eq!(w.units(&ann, mkt) + w.units(&cat, mkt), 2 * U);
+        assert!(w.contracts(&ann, mkt) < U);
+        assert_eq!(w.contracts(&ann, mkt) + w.contracts(&cat, mkt), 2 * U);
         w.check();
     }
 }
@@ -339,7 +339,7 @@ fn down_and_up_on_a_cut_side() {
     w.prices_without_keeper(&[(btc, 88 * U)]);
     w.send(close_broken(&w, &ann), &[]).unwrap();
     assert_eq!(w.of_market(btc, "oiShort"), 3 * U);
-    assert_eq!(w.of_market(btc, "rawBasisShort"), 13 * U, "the short side is cut");
+    assert_eq!(w.of_market(btc, "factorShort"), FACTOR_ONE * 3 / 13, "the short side is cut");
     let before = (w.of_market(btc, "kLong"), w.of_market(btc, "kShort"));
     for _ in 0..200 {
         for price in [88 * U - 1_000, 88 * U] {
@@ -349,4 +349,38 @@ fn down_and_up_on_a_cut_side() {
     }
     assert_eq!((w.of_market(btc, "kLong"), w.of_market(btc, "kShort")), before);
     assert_eq!(w.of_market(btc, "remShort"), 0);
+}
+
+/// A side that a bankruptcy cut works as before: a refresh, a reducing trade and a takeover go through on it. Ann and
+/// Dan have five long each, Eve and Bob five short. Ann cannot pay, so both shorts are cut to half. Later the price
+/// runs up, Eve has less than her margin, and Cat takes her position.
+#[test]
+fn trade_and_takeover_on_a_cut_side() {
+    let mut w = World::new();
+    let btc = w.market();
+    w.donate(DEPOSIT_BANKRUPTCY_BUFFER, btc, 50 * U);
+    let (ann, dan, eve) = (w.owner(55 * U), w.owner(1_000 * U), w.owner(55 * U));
+    let (bob, cat) = (w.owner(1_000 * U), w.owner(1_000 * U));
+    w.trade(btc, &ann, &eve, 5 * U).unwrap();
+    w.trade(btc, &dan, &bob, 5 * U).unwrap();
+    w.prices_without_keeper(&[(btc, 88 * U)]);
+    w.send(close_broken(&w, &ann), &[]).unwrap();
+    assert_eq!(w.of_market(btc, "status"), ACTIVE);
+    assert_eq!(w.of_market(btc, "factorShort"), FACTOR_ONE / 2, "the short side is cut");
+    w.refresh(eve.pfl);
+    assert_eq!(w.contracts(&eve, btc), 5 * U / 2);
+    w.trade(btc, &bob, &dan, U).unwrap();
+    assert_eq!((w.of_market(btc, "oiLong"), w.of_market(btc, "oiShort")), (4 * U, 4 * U));
+    assert_eq!(w.contracts(&bob, btc), 3 * U / 2);
+    w.prices_without_keeper(&[(btc, 130 * U)]);
+    w.refresh(eve.pfl);
+    let (before, cut) = (w.contracts(&eve, btc), w.of_market(btc, "factorShort"));
+    w.takeover(btc, &eve, &cat).unwrap();
+    assert!(w.contracts(&eve, btc) < before);
+    // each contract count is rounded down on its own, so a millionth can be lost between the two
+    assert!(before - (w.contracts(&eve, btc) + w.contracts(&cat, btc)) <= 1);
+    assert_eq!(w.of_market(btc, "factorShort"), cut);
+    assert_eq!(w.of_market(btc, "oiShort"), 4 * U);
+    w.keeper();
+    w.check();
 }

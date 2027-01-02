@@ -9,7 +9,7 @@ namespace Percolator.Core.Proofs.TakeoverHelps
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator
 open Percolator.Core.Impl.Settle Percolator.Core.Impl.TradeSides Percolator.Core.Impl.Takeover
 open Percolator.Core.Proofs.Settle Percolator.Core.Proofs.Takeover
-open Percolator.Core.Proofs.TradeSides (Moved)
+open Percolator.Core.Proofs.TradeSides (Moved partsNat)
 
 /-- The value of `n` contracts, rounded up. -/
 def valueUp (mark n : Nat) : Nat := ceilDiv (n * mark) (10 ^ 6)
@@ -74,83 +74,72 @@ theorem share_falls {mark mm fee short n n' q : Nat} {cut : Bool} (few : n' + q 
   rw [Nat.add_mul] at most_ big
   omega
 
-/-- The margin counts contracts rounded up, everything else rounds them down. -/
-theorem contractsNat_worth (q : Side) (x : UInt64) :
-    contractsNat q x ≤ TradeSides.worth q.units.toNat q.contracts.toNat x.toNat + 1 ∧
-      TradeSides.worth q.units.toNat q.contracts.toNat x.toNat ≤ contractsNat q x := by
-  have up (U C u : Nat) (h : ¬ U ≤ C) : ceilDiv (u * C) U ≤ u * C / U + 1 ∧ u * C / U ≤ ceilDiv (u * C) U := by
-    simp only [Proofs.Settle.ceilDiv_eq]
-    have pos : 0 < U := by omega
-    constructor
-    · refine Nat.le_trans (Nat.div_le_div_right (show u * C + U - 1 ≤ u * C + U by omega)) ?_
-      rw [Nat.add_div_right _ pos]
-      exact Nat.le_refl _
-    · exact Nat.div_le_div_right (by omega)
-  unfold contractsNat TradeSides.worth
-  by_cases c : q.units ≤ q.contracts
-  · rw [ite_eq_left c, ite_eq_left (UInt64.le_iff_toNat_le.mp c)]
+theorem ceil_le {a d k : Nat} (pos : 0 < d) (h : a ≤ k * d) : ceilDiv a d ≤ k := by
+  have b := (ceil_bounds a pos).2
+  have : ceilDiv a d * d < (k + 1) * d := by
+    rw [Nat.add_mul, Nat.one_mul]
     omega
-  · have c' : ¬ q.units.toNat ≤ q.contracts.toNat := fun h => c (UInt64.le_iff_toNat_le.mpr h)
-    rw [ite_eq_right c, ite_eq_right c']
-    exact up _ _ _ c'
+  exact Nat.le_of_lt_succ (Nat.lt_of_mul_lt_mul_right this)
 
-/-- After a piece, fewer contracts are left: on a side that was cut up to rounding. -/
-theorem contracts_left {s s' : Side} {had removes adds taken added : UInt64} (hC : s.contracts ≤ s.units)
-    (m : Moved s s' had removes adds taken added) :
-    contractsNat s' (had - taken) + removes.toNat ≤
-      contractsNat s had + if s.contracts < s.units then 2 else 0 := by
-  have rest := sub_toNat m.enough
-  by_cases cut : s.contracts < s.units
-  · rw [ite_eq_left cut]
-    have a := (contractsNat_worth s' (had - taken)).1
-    have b := (contractsNat_worth s had).2
-    have c := m.remover.2.1
-    rw [rest] at a
+/-- After a piece, fewer contracts are left: what is written for the rest is counted at the side's own factor, and the
+    part of a millionth that writing it drops only helps. -/
+theorem contracts_left {s s' : Side} {xQty xFactor held removes yQty yFactor adds x y : UInt64}
+    (m : Moved s s' xQty xFactor held removes yQty yFactor adds x y) (written : Written xQty xFactor)
+    (rest : removes ≠ held) : contractsNat s' x s'.factor + removes.toNat ≤ contractsNat s xQty xFactor := by
+  have kept := m.rest rest
+  have six : PARTS.toNat = 10 ^ 6 := rfl
+  have million : 0 < 10 ^ 6 := by decide
+  rw [six] at kept
+  have parts : partsNat s.factor xQty xFactor ≤ contractsNat s xQty xFactor * 10 ^ 6 := by
+    unfold partsNat contractsNat
+    rw [six]
+    rcases written with z | positive
+    · rw [z]
+      change 0 * _ / _ ≤ _
+      rw [Nat.zero_mul, Nat.zero_div]
+      exact Nat.zero_le _
+    rw [Nat.max_eq_left (show 1 ≤ xFactor.toNat by omega)]
+    have d : 0 < xFactor.toNat * 10 ^ 6 := Nat.mul_pos positive million
+    have up := (ceil_bounds (xQty.toNat * s.factor.toNat) d).1
+    refine Nat.div_le_of_le_mul (Nat.le_trans up (Nat.le_of_eq ?_))
+    ac_rfl
+  have below : ceilDiv (x.toNat * s.factor.toNat) (s.factor.toNat * 10 ^ 6) + removes.toNat ≤
+      contractsNat s xQty xFactor := by
+    have fits : x.toNat ≤ (contractsNat s xQty xFactor - removes.toNat) * 10 ^ 6 ∧
+        removes.toNat ≤ contractsNat s xQty xFactor := by
+      rw [Nat.sub_mul]
+      omega
+    have : ceilDiv (x.toNat * s.factor.toNat) (s.factor.toNat * 10 ^ 6) ≤
+        contractsNat s xQty xFactor - removes.toNat := by
+      by_cases cut : s.factor.toNat = 0
+      · rw [cut, Nat.mul_zero]
+        simp [Percolator.Core.Impl.ceilDiv]
+      refine ceil_le (Nat.mul_pos (Nat.pos_of_ne_zero cut) million) (Nat.le_trans
+        (Nat.mul_le_mul_right _ fits.1) (Nat.le_of_eq ?_))
+      ac_rfl
     omega
-  · rw [ite_eq_right cut]
-    have same : s.contracts = s.units := UInt64.le_antisymm hC (UInt64.not_lt.mp cut)
-    obtain ⟨same', e, -⟩ := m.uncut same
-    unfold contractsNat
-    rw [ite_eq_left (by rw [same']; exact UInt64.le_refl _), ite_eq_left (by rw [same]; exact UInt64.le_refl _), rest,
-      ← e]
-    have := m.enough
-    omega
+  unfold contractsNat at below ⊢
+  rw [m.factor, six]
+  exact below
 
 /-- The maintenance margin falls by the fee, by `short`, and by at least one more. It is enough that the piece is worth
     that and the rounding, and that the margin of the rest comes from its value. -/
-theorem piece_helps {t : Terms} {feeBps : UInt64} {short : Nat} {s s' : Side} {had qty adds taken added fee : UInt64}
-    (hC : s.contracts ≤ s.units) (m : Moved s s' had qty adds taken added)
-    (bps : t.mmBps.toNat ≤ 10 ^ 4) (more : feeBps.toNat ≤ t.mmBps.toNat) (rest : had - taken ≠ 0)
-    (big : (short + roundingNat t.mark.toNat (decide (s.contracts < s.units))) * 10 ^ 4 ≤
-      valueUp t.mark.toNat qty.toNat * (t.mmBps.toNat - feeBps.toNat))
-    (byValue : t.minMargin.toNat ≤ share t.mark.toNat t.mmBps.toNat (contractsNat s' (had - taken)))
-    (hFee : fee.toNat ≤ valueFee t.mark.toNat feeBps.toNat qty.toNat) :
-    marginNat t s' (had - taken) t.mmBps + fee.toNat + short < marginNat t s had t.mmBps := by
-  have few := contracts_left hC m
-  have falls := share_falls (cut := decide (s.contracts < s.units)) (by simpa only [decide_eq_true_eq] using few)
+theorem piece_helps {t : Terms} {feeBps : UInt64} {short : Nat} {s s' : Side}
+    {xQty xFactor held removes yQty yFactor adds x y fee : UInt64}
+    (m : Moved s s' xQty xFactor held removes yQty yFactor adds x y) (written : Written xQty xFactor)
+    (bps : t.mmBps.toNat ≤ 10 ^ 4) (more : feeBps.toNat ≤ t.mmBps.toNat) (rest : removes ≠ held) (left : x ≠ 0)
+    (some : xQty ≠ 0)
+    (big : (short + roundingNat t.mark.toNat (decide (s.factor ≠ FACTOR_ONE))) * 10 ^ 4 ≤
+      valueUp t.mark.toNat removes.toNat * (t.mmBps.toNat - feeBps.toNat))
+    (byValue : t.minMargin.toNat ≤ share t.mark.toNat t.mmBps.toNat (contractsNat s' x s'.factor))
+    (hFee : fee.toNat ≤ valueFee t.mark.toNat feeBps.toNat removes.toNat) :
+    marginNat t s' x s'.factor t.mmBps + fee.toNat + short < marginNat t s xQty xFactor t.mmBps := by
+  have few := contracts_left m written rest
+  have falls := share_falls (cut := decide (s.factor ≠ FACTOR_ONE)) (Nat.le_trans few (Nat.le_add_right _ _))
     bps more big
-  have some : had ≠ 0 := fun e => rest (UInt64.toNat_inj.mp (by
-    have := m.enough
-    have := sub_toNat m.enough
-    rw [e] at *
-    have z : (0 : UInt64).toNat = 0 := rfl
-    omega))
-  -- the part for rounding losses does not grow by more than one
-  have extra : (if s'.units ≤ s'.contracts then 0 else ceilDiv (contractsNat s' (had - taken)) 2000000) ≤
-      (if s.units ≤ s.contracts then 0 else ceilDiv (contractsNat s had) 2000000) + 1 := by
-    by_cases c : s.units ≤ s.contracts
-    · have e := (m.uncut (UInt64.le_antisymm hC c)).1
-      rw [ite_eq_left (by rw [e]; exact UInt64.le_refl _)]
-      exact Nat.zero_le _
-    · rw [ite_eq_right c]
-      have : (if s.contracts < s.units then 2 else 0) ≤ 2 := by split <;> decide
-      split
-      · exact Nat.zero_le _
-      · simp only [Proofs.Settle.ceilDiv_eq]
-        omega
   have scale : POS_SCALE.toNat = 10 ^ 6 ∧ BPS_DEN.toNat = 10 ^ 4 := ⟨rfl, rfl⟩
   unfold marginNat
-  rw [ite_eq_right rest, ite_eq_right some, scale.1, scale.2]
+  rw [ite_eq_right left, ite_eq_right some, scale.1, scale.2]
   unfold share valueUp at *
   omega
 
@@ -180,14 +169,14 @@ theorem worth_enough {mark money d value n : UInt64} {q : Nat} (hm : 0 < mark.to
   exact Nat.le_trans b1 (Nat.mul_le_mul_right _ fits)
 
 theorem rounding_eq (mark : UInt64) (s : Side) :
-    (rounding mark s).toNat = roundingNat mark.toNat (decide (s.contracts < s.units)) := by
+    (rounding mark s).toNat = roundingNat mark.toNat (decide (s.factor ≠ FACTOR_ONE)) := by
   have d : (mark / POS_SCALE).toNat = mark.toNat / 10 ^ 6 := UInt64.toNat_div _ _
   have := mark.toNat_lt
   unfold rounding roundingNat
-  by_cases c : s.units ≤ s.contracts
-  · rw [ite_eq_left c, decide_eq_false (UInt64.not_lt.mpr c)]
+  by_cases c : s.factor = FACTOR_ONE
+  · rw [ite_eq_left c, decide_eq_false (fun h => h c)]
     rfl
-  · rw [ite_eq_right c, decide_eq_true (UInt64.not_le.mp c)]
+  · rw [ite_eq_right c, decide_eq_true c]
     rw [UInt64.toNat_add, UInt64.toNat_mul, d, show (6 : UInt64).toNat = 6 from rfl,
       show (2 : UInt64).toNat = 2 from rfl]
     simp only [↓reduceIte]
@@ -197,7 +186,7 @@ theorem rounding_eq (mark : UInt64) (s : Side) :
 theorem enoughFor_ok {t : Impl.TradeStep.Terms} {feeBps short n : UInt64} {s : Side} {q : Nat}
     (hm : 0 < t.mark.toNat) (hm' : t.mark.toNat ≤ 10 ^ 12) (more : feeBps.toNat < t.mmBps.toNat)
     (h : (enoughFor t feeBps s short).eval = .ok n) (le : n.toNat ≤ q) (hq : q ≤ 11 * 10 ^ 12) :
-    (short.toNat + roundingNat t.mark.toNat (decide (s.contracts < s.units))) * 10 ^ 4 ≤
+    (short.toNat + roundingNat t.mark.toNat (decide (s.factor ≠ FACTOR_ONE))) * 10 ^ 4 ≤
       valueUp t.mark.toNat q * (t.mmBps.toNat - feeBps.toNat) := by
   simp only [enoughFor, Scalar.eval_ok_bind] at h
   obtain ⟨money, h1, value, h2, h3⟩ := h
@@ -212,7 +201,7 @@ structure Smallest (t : Impl.TradeStep.Terms) (feeBps : UInt64) (s : Side) (smal
   some : 1 ≤ smallest.toNat
   more : feeBps.toNat < t.mmBps.toNat
   helps : ∀ q, smallest.toNat ≤ q → q ≤ 11 * 10 ^ 12 →
-    roundingNat t.mark.toNat (decide (s.contracts < s.units)) * 10 ^ 4 ≤
+    roundingNat t.mark.toNat (decide (s.factor ≠ FACTOR_ONE)) * 10 ^ 4 ≤
       valueUp t.mark.toNat q * (t.mmBps.toNat - feeBps.toNat)
   byValue : ∀ q, smallest.toNat ≤ q → q ≤ 11 * 10 ^ 12 → t.minMargin.toNat ≤ share t.mark.toNat t.mmBps.toNat q
 

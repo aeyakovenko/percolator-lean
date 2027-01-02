@@ -46,7 +46,7 @@ theorem full_of_covered {l : List Position} (h : ∀ q ∈ l, q.trader.cash.toNa
 
 /-- **After a refresh of a covered portfolio every lock is full.** -/
 theorem covered_fills_every_lock {free free' : UInt64} {l r : List Position}
-    (owed : ∀ q ∈ l, q.trader.unpaid.toNat ≤ q.pool.owed.toNat)
+    (owed : ∀ q ∈ l, Proofs.Settle.Written q.trader.qty q.trader.factor ∧ q.trader.unpaid.toNat ≤ q.pool.owed.toNat)
     (h : (refreshAll free l).eval = .ok (free', r)) (c : margins r ≤ free'.toNat + locked r) :
     ∀ q ∈ r, q.trader.cash = q.trader.mm := by
   obtain ⟨current, none | full⟩ := refreshAll_upToDate owed h

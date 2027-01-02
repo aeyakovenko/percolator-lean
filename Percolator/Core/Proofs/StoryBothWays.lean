@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.StoryPath
 # A gain in one market and a loss in another
 
 Another end of the history: it leaves it where the first market has gone to 1.10 (`risen`). In the same slot the second
-market falls from 1.00 to 0.95. Ann is long in both, so she has won 20 in the first and lost 0.5 in the second. Cleo is
+market falls from 1.00 to 0.95. Ann is long in both, so she has won 10 in the first and lost 0.5 in the second. Cleo is
 short in both and has it the other way round. Nobody has booked any of it.
 -/
 set_option autoImplicit false
@@ -17,13 +17,13 @@ open Percolator.Core.Proofs.Story
 
 /-- Op 4: the price of the second market is 0.95. -/
 def apart : World := { risen with
-    second := marketOf 2 [(280, 950000), (288, 1020), (296, 4611686018427387904), (304, 4611686027927387904),
-      (312, 4611686008927387904), (320, 10000000), (328, 10000000), (336, 10000000), (344, 10000000), (352, 2),
-      (400, 20000), (440, 1011)] }
+    second := marketOf 2 [(512, 2), (280, 950000), (288, 1020), (296, 4611686018427387904), (304, 4611686027927387904),
+      (312, 4611686008927387904), (320, 10000000), (328, 10000000), (336, 1), (344, 1), (352, 2),
+      (400, 20000), (440, 1012)] }
 
 theorem small_risen : Small risen := small_of (by decide +kernel)
 
-theorem apart_record : repriced 1020 950000 4611686018427387904 4611686027927387904 4611686008927387904
+theorem apart_record : repriced (Audit.Positions.hourOf (chain risen)) 1020 950000 4611686018427387904 4611686027927387904 4611686008927387904
     (Rec.Market.readBytes risen.second.data) = Rec.Market.readBytes apart.second.data := by
   simp only [apart, risen, idle, crossed, marketOf, marketWith, poolWords]
   rw [market_read, market_read]
@@ -48,7 +48,7 @@ theorem apart_reached : Reached Percolator.Core.program dep (chain apart) := rea
 
 /-- Who holds what: Ann is long in both markets, Bob short in the first, Cleo short in both. -/
 theorem apart_positions (who : Who) : positions (chain apart) who.place =
-    legsOf [annSettled, annSecond] [bobLess] [cleoHeld, cleoSecond] who :=
+    legsOf [annHigher, annSecond] [bobLess] [cleoHeld, cleoSecond] who :=
   last_positions (w := apart) rfl rfl rfl who
 
 theorem apart_first : marketAt (chain apart) market =
@@ -57,9 +57,9 @@ theorem apart_first : marketAt (chain apart) market =
 
 /-- What Ann and Cleo have won or lost in each market since the last booking. -/
 theorem both_ways :
-    Exit.rawResult (marketAt (chain apart) market) annSettled = 20000000 ∧
+    Exit.rawResult (marketAt (chain apart) market) annHigher = 10000000 ∧
     Exit.rawResult (marketAt (chain apart) second) annSecond = -500000 ∧
-    Exit.rawResult (marketAt (chain apart) market) cleoHeld = -411523 ∧
+    Exit.rawResult (marketAt (chain apart) market) cleoHeld = -111204 ∧
     Exit.rawResult (marketAt (chain apart) second) cleoSecond = 500000 := by
   rw [apart_first]
   unfold Exit.rawResult

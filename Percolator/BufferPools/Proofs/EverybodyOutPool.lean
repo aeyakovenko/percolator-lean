@@ -183,7 +183,7 @@ theorem ready_of (kind : PoolKind) (poolsDep core : Deployment) (c : Chain) (poo
       exact order.sizes _
   have once : ((all.map leaver).map (·.receipt)).Nodup := by
     rw [List.map_map]; exact inOrder.once
-  have countable : Percolator.Core.Audit.PotPayout.Countable (mktAt c pool) := by
+  have bounded : EverybodyOut.Bounded (mktAt c pool) := by
     have all_ := payable.backed [(poolAt c pool).market] (List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩)
     rw [vaultName] at all_
     unfold Percolator.Core.Audit.owedByAll Percolator.Core.Audit.owedBy at all_
@@ -192,22 +192,18 @@ theorem ready_of (kind : PoolKind) (poolsDep core : Deployment) (c : Chain) (poo
     obtain ⟨b, member⟩ := List.exists_mem_of_ne_nil all some_
     have room := (inOrder.receive b member).2.2.2.2.2
     have bps : (mktAt c pool).maxFrontBps.toNat ≤ BPS_DEN.toNat :=
-      (payable.sane.2.2.1 _ marketOf_).1.2.2.2.2.2.2.2.2.2.2.2.1
+      (payable.sane.2.2.1 _ marketOf_).1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     have held_ : (mktAt c pool).realizedPool.toNat + (mktAt c pool).crossMarginBuffer.toNat ≤
         Percolator.Core.Audit.Positions.most := by
       change tokens c b.2 + tokens c (vaultOf c pool) < 2 ^ 64 at room
       change (mktAt c pool).realizedPool.toNat + (mktAt c pool).crossMarginBuffer.toNat + _ + _ ≤ _ at all_
       unfold Percolator.Core.Audit.Positions.most
       omega
-    refine ⟨?_, Nat.div_le_of_le_mul ?_⟩
-    · unfold Percolator.Core.Audit.Positions.funds
-      exact Nat.le_trans (Nat.add_le_add_left (Nat.min_le_left ..) _) held_
-    · rw [Nat.mul_comm BPS_DEN.toNat]
-      exact Nat.mul_le_mul (Nat.min_le_right ..) bps
+    exact ⟨held_, bps⟩
   have notional : Percolator.Core.Audit.Positions.openWorth (mktAt c pool) ≤
       Percolator.Core.Audit.Positions.most := by
     have limit : max (mktAt c pool).oiLong.toNat (mktAt c pool).oiShort.toNat * (mktAt c pool).markPrice.toNat ≤
-        MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat := (payable.sane.2.2.1 _ marketOf_).1.2.2.2.2.2.2.2.1
+        MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat := (payable.sane.2.2.1 _ marketOf_).1.2.2.2.2.2.2.2.2.2.2.1
     have most_ : MAX_MKT_NOTIONAL.toNat + 1 ≤ Percolator.Core.Audit.Positions.most := by decide
     have pos : 0 < POS_SCALE.toNat := by decide
     unfold Percolator.Core.Audit.Positions.openWorth Percolator.Core.Audit.divUp
@@ -216,7 +212,7 @@ theorem ready_of (kind : PoolKind) (poolsDep core : Deployment) (c : Chain) (poo
     · refine Nat.le_trans (Nat.le_of_lt_succ ?_) most_
       rw [Nat.div_lt_iff_lt_mul pos, Nat.succ_mul, Nat.add_mul]
       omega
-  refine ⟨pot, once, each, ?_, countable, free, fun bankruptcyBuffer => ⟨nothing bankruptcyBuffer, notional⟩⟩
+  refine ⟨pot, once, each, ?_, bounded, free, fun bankruptcyBuffer => ⟨nothing bankruptcyBuffer, notional⟩⟩
   have cover := (History.sharesAreCovered poolsDep c pool ((all.map leaver).map (·.receipt)) reachedPools isPool once
     (fun k member => by
       obtain ⟨l, listed, rfl⟩ := List.mem_map.mp member

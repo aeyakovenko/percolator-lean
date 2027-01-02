@@ -67,7 +67,7 @@ def row : View (Rec.Market.size.toNat) Row := do
 
 /-! ### The checks on the accounts -/
 
-def reads : Reads 4 1 96 (Rec.Market.size.toNat) 8 Read MarketAsk Position UInt64 where
+def reads : Reads 4 1 Rec.Leg.size.toNat (Rec.Market.size.toNat) 8 Read MarketAsk Position UInt64 where
   specs := [(0, dexSpec), (1, portfolioSpec), (2, portfolioSpec)]
   distinct := [(1, 2)]
   read := do
@@ -99,7 +99,8 @@ def reads : Reads 4 1 96 (Rec.Market.size.toNat) 8 Read MarketAsk Position UInt6
 @[inline] def noPayableGain (m : MarketAsk) (taker loser : UInt64) : Scalar Unit := do
   let pool : Settle.Pool := ⟨m.cash, m.crossMarginBuffer, m.owed, m.lent⟩
   let funds ← Settle.poolFunds
-    { mark := 0, imBps := 0, mmBps := 0, minMargin := 0, lendBps := m.word0 >>> 48, active := isActive m.word0 } pool
+    { mark := 0, imBps := 0, mmBps := 0, minMargin := 0, lendBps := m.word0 >>> 48, newMoney := m.newMoney,
+      active := isActive m.word0 } pool
   let paid := Settle.payable true (isActive m.word0) pool funds taker |||
     Settle.payable true (isActive m.word0) pool funds loser
   Scalar.require (paid == 0) Err.invalidAccountData
@@ -150,7 +151,8 @@ def stepCalc (s : St) (asks : UInt64) (r : Row) (y x : Position) : Scalar Steppe
     r.lastSlot r.maxStale r.liqFeeBps r.w y x
   return ⟨v, { s with capT := v.freeT, capL := v.freeL, flags := s.flags + 1 }⟩
 
-def perAnswer : PerAnswer 96 (Rec.Market.size.toNat) Row Position UInt64 Unit Unit St Stepped where
+def perAnswer : PerAnswer Rec.Leg.size.toNat
+    (Rec.Market.size.toNat) Row Position UInt64 Unit Unit St Stepped where
   row := row
   position := position
   step s _ asks _ r y x := stepCalc s asks r y x
@@ -162,16 +164,16 @@ def perAnswer : PerAnswer 96 (Rec.Market.size.toNat) Row Position UInt64 Unit Un
 /-! ### The end -/
 
 /-- A record with nothing in it is erased. -/
-def topUp : TopUp 96 St Held (Top St) where
+def topUp : TopUp Rec.Leg.size.toNat St Held (Top St) where
   view := held
-  compute _ s p := Scalar.pure ⟨p.lock, p.raw, p.unpaid, s⟩
+  compute _ s p := Scalar.pure ⟨p.lock, p.qty, p.unpaid, s⟩
   next t := t.s
   words _ := .nil
-  empty t := t.lock == 0 && t.raw == 0 && t.unpaid == 0
+  empty t := t.lock == 0 && t.qty == 0 && t.unpaid == 0
 
 /-- One market was asked for, the data has 8 bytes per market, and each header gets its free money and its three sums
 over the records. -/
-def atEnd : AtEnd 96 Read Held Unit St (Top St) Sums where
+def atEnd : AtEnd Rec.Leg.size.toNat Read Held Unit St (Top St) Sums where
   settle s _ _ := Scalar.pure s
   topUp := some topUp
   takerSums := legSums
@@ -187,7 +189,8 @@ def atEnd : AtEnd 96 Read Held Unit St (Top St) Sums where
   makerHead c := headWords c.capL c.lockL c.mmL c.imL
 
 /-- The whole operation. -/
-def call : OfferCall 4 1 0 96 (Rec.Market.size.toNat) 8 Read MarketAsk Position UInt64 Unit Unit St Unit Stepped
+def call : OfferCall 4 1 0 Rec.Leg.size.toNat
+    (Rec.Market.size.toNat) 8 Read MarketAsk Position UInt64 Unit Unit St Unit Stepped
     (Top St) Sums Held Row
     Position :=
   ⟨reads, asks, perAnswer, atEnd⟩

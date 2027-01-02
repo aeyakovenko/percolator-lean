@@ -26,7 +26,7 @@ open Percolator.Core.Impl.TradeWithMatcher (call)
 /-! ### The stages -/
 
 /-- Op 22: Bob names the matcher's account. -/
-def named : World := { priced with bob := portfolioOf 29 [(72, 41), (104, 610000000)] }
+def named : World := { priced with bob := portfolioOf 29 [(72, 41), (104, 630000000)] }
 
 /-- What the matcher writes: `MRET`, the number 1, the price 1.00 and 1000 coins. -/
 def answered : World := { named with
@@ -37,8 +37,9 @@ def matched : World := { answered with
     market := traded.market
     ann := traded.ann
     bob := portfolioOf 29 [(72, 41),
-      (104, 109000000), (112, 500000000), (120, 500000000), (128, 600000000), (136, 513), (144, 1), (152, 18),
-      (184, 1000000000), (192, 4611686008427387904), (208, 500000000), (216, 600000000), (224, 500000000)] }
+      (104, 129000000), (112, 500000000), (120, 500000000), (128, 620000000), (136, 513), (144, 1), (152, 18),
+      (184, 1000000000000000), (192, 4611686008427387904), (208, 500000000), (216, 620000000), (224, 500000000),
+      (232, 10 ^ 18)] }
 
 theorem small_priced : Small priced := small_of (by decide +kernel)
 theorem small_named : Small named := small_of (by decide +kernel)

@@ -113,11 +113,13 @@ private theorem market_clear (w : PortfolioWalk.Written) :
   constructor
   · exact ClearPosition.clear_of (offs := [360, 368, 376, 384]) rfl (by decide)
   · by_cases long : (w.side == SIDE_LONG) = true
-    · refine ClearPosition.clear_of (offs := [360, 368, 376, 384, 0, 456, 392, 352, 320, 336, 328]) ?_ (by decide)
+    · refine ClearPosition.clear_of
+       (offs := [360, 368, 376, 384, 0, 456, 392, 352, 320, 336, 328, 472, 480]) ?_ (by decide)
       unfold PortfolioWalk.sideWords
       simp only [ite_eq_left long]
       rfl
-    · refine ClearPosition.clear_of (offs := [360, 368, 376, 384, 0, 456, 392, 352, 328, 344, 320]) ?_ (by decide)
+    · refine ClearPosition.clear_of
+       (offs := [360, 368, 376, 384, 0, 456, 392, 352, 328, 344, 320, 480, 472]) ?_ (by decide)
       unfold PortfolioWalk.sideWords
       simp only [ite_eq_right long]
       rfl

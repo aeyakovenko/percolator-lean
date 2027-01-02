@@ -47,9 +47,9 @@ theorem header_sums {dex p : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c
   exact ⟨exact_.1.trans (total _ rfl), exact_.2.1.trans (total _ rfl), exact_.2.2.1.trans (total _ rfl)⟩
 
 theorem sum_works {a : Fin 4} {d : ByteArray} {off : Nat} (f : Rec.Leg → UInt64)
-    (at_ : ∀ j, byteArrayReadU64 d (136 + j * 96 + off) = f (positionIn d j))
+    (at_ : ∀ j, byteArrayReadU64 d (136 + j * 104 + off) = f (positionIn d j))
     (small : TradeRows.sumRec f d < 2 ^ 64) : ∃ v, OfferCall.sumOf (holdings a) d off = .ok v := by
-  have same : ((List.range 8).map fun j => (byteArrayReadU64 d (136 + j * 96 + off)).toNat).sum =
+  have same : ((List.range 8).map fun j => (byteArrayReadU64 d (136 + j * 104 + off)).toNat).sum =
       TradeRows.sumRec f d := by
     unfold TradeRows.sumRec
     exact congrArg List.sum (List.map_congr_left fun j _ => congrArg UInt64.toNat (at_ j))
@@ -60,9 +60,9 @@ theorem sum_works {a : Fin 4} {d : ByteArray} {off : Nat} (f : Rec.Leg → UInt6
 theorem sums_work {a : Fin 4} {d : ByteArray} (lock : TradeRows.sumRec (·.lockedMm) d < 2 ^ 64)
     (mm : TradeRows.sumRec (·.cachedMm) d < 2 ^ 64) (im : TradeRows.sumRec (·.cachedIm) d < 2 ^ 64) :
     ∃ u v w, List.mapM (OfferCall.sumOf (holdings a) d) [88, 72, 80] = .ok [u, v, w] := by
-  have words : ∀ n : Nat, byteArrayReadU64 d (136 + n * 96 + 88) = (positionIn d n).lockedMm ∧
-      byteArrayReadU64 d (136 + n * 96 + 72) = (positionIn d n).cachedMm ∧
-      byteArrayReadU64 d (136 + n * 96 + 80) = (positionIn d n).cachedIm := fun n => by
+  have words : ∀ n : Nat, byteArrayReadU64 d (136 + n * 104 + 88) = (positionIn d n).lockedMm ∧
+      byteArrayReadU64 d (136 + n * 104 + 72) = (positionIn d n).cachedMm ∧
+      byteArrayReadU64 d (136 + n * 104 + 80) = (positionIn d n).cachedIm := fun n => by
     rw [Words.positionIn_eq]
     exact ⟨rfl, rfl, rfl⟩
   obtain ⟨u, h1⟩ := sum_works (a := a) (·.lockedMm) (fun n => (words n).1) lock
@@ -75,11 +75,11 @@ theorem sums_work {a : Fin 4} {d : ByteArray} (lock : TradeRows.sumRec (·.locke
 /-- The top-up finds the record that was just written. -/
 theorem top_works {a : Fin 4} {m : Bool} {d₀ T : ByteArray} (good : TradeRows.Good d₀) {key : Pubkey} {id : UInt64}
     {j : Nat} (placed_ : call.place (holdings a) d₀ id key = .ok (j, T)) (y : Impl.TradeFill.Position) (s : St) : ∃ F,
-    call.topOne topUp m (holdings a) (OfferCall.put T (136 + j * 96) (positionWords y)) s id key = .ok (F, s) := by
+    call.topOne topUp m (holdings a) (OfferCall.put T (136 + j * 104) (positionWords y)) s id key = .ok (F, s) := by
   obtain ⟨-, -, -, each⟩ := TradeRows.Rows.fill (TradeRows.Rows.nil good) good (key := key) (id := id) (by simp) placed_
   obtain ⟨rs, -⟩ := each y
   obtain ⟨k, lt, is⟩ := rs.each _ (List.mem_singleton.mpr rfl : (⟨key, id, some y⟩ : TradeRows.Row) ∈ _)
-  have found : call.find (holdings a) (OfferCall.put T (136 + j * 96) (positionWords y)) id key = .ok (some k) :=
+  have found : call.find (holdings a) (OfferCall.put T (136 + j * 104) (positionWords y)) id key = .ok (some k) :=
     TradeRows.find_there rs.toGood lt is
   unfold OfferCall.topOne
   rw [found]
@@ -91,7 +91,7 @@ theorem side_works {dex p key : Pubkey} (sane : Sane c pid dex) (is : PortfolioO
     {q : Impl.TradeFill.Purse}
     (placed_ : call.place (holdings a) (c.acctOrEmpty p).data id key = .ok (j, T))
     (read_ : TradeDone.positionOf (positionIn T j) = TradeDone.read c p key) (sound : Sound y)
-    (top : call.topOne topUp m (holdings a) (OfferCall.put T (136 + j * 96) (positionWords y)) s id key = .ok (F, s'))
+    (top : call.topOne topUp m (holdings a) (OfferCall.put T (136 + j * 104) (positionWords y)) s id key = .ok (F, s'))
     (locked : q.locked.toNat + (TradeDone.read c p key).lock.toNat =
       (TradeDone.purseOf c p).locked.toNat + y.lock.toNat)
     (allMm : q.allMm.toNat + (TradeDone.read c p key).mm.toNat = (TradeDone.purseOf c p).allMm.toNat + y.mm.toNat)
@@ -285,9 +285,9 @@ theorem after_works (bounds : AgaveTxBounds c ms sg ix) (R : Ready c ms ix pid v
     split at sides
     · exact ⟨.inr sides.2.2.2.1, .inr sides.2.2.2.2.2⟩
     · exact ⟨.inl sides.2.2.2.1, .inl sides.2.2.2.2.2⟩
-  have soundX : Sound x' := sound_of oneSides.1 (hand.placed _ List.mem_cons_self).2 F.loser
+  have soundX : Sound x' := sound_of oneSides.1 (hand.placed _ List.mem_cons_self).2.2.2 F.loser
   have soundY : Sound y' := sound_of oneSides.2
-    (hand.placed _ (List.mem_cons_of_mem _ List.mem_cons_self)).2 F.taker
+    (hand.placed _ (List.mem_cons_of_mem _ List.mem_cons_self)).2.2.2 F.taker
   -- the one step of the second pass
   let v : Stepped := ⟨⟨m', y', x', q'.free, p'.free⟩,
     { b.state with capT := q'.free, capL := p'.free, flags := b.state.flags + 1 }⟩
@@ -300,8 +300,8 @@ theorem after_works (bounds : AgaveTxBounds c ms sg ix) (R : Ready c ms ix pid v
     rw [young_, terms, book, fee, purseP, purseQ]
     exact run
   let d1 : OfferCall.Done St :=
-    { taker := OfferCall.put T (136 + j * 96) (positionWords y')
-      maker := OfferCall.put M (136 + k * 96) (positionWords x')
+    { taker := OfferCall.put T (136 + j * 104) (positionWords y')
+      maker := OfferCall.put M (136 + k * 104) (positionWords x')
       markets := [] ++ [(e.key, OfferCall.put e.acct.data 0 (bookWords m'))]
       used := 1, state := v.next }
   have stepped : call.stepOne x x () ⟨(x.acct 2).data, (x.acct 1).data, [], 0, b.state⟩ (e, i) = .ok d1 := by

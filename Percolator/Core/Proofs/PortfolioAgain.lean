@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.PortfolioTotals
 namespace Percolator.Core.Proofs.PortfolioAgain
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText
-open Percolator.Core.Audit (positionIn sideContracts sideUnits marginNeeded)
+open Percolator.Core.Audit (positionIn sideContracts marginNeeded)
 open Percolator.Core.Proofs.Portfolio
 open Percolator.Core.Proofs.PortfolioLegs Percolator.Core.Proofs.PortfolioMarkets
 open Percolator.Core.Proofs.PortfolioAttempt (facts)
@@ -51,7 +51,11 @@ theorem quiet {op : UInt8} {r : Call op} (h : Sane r.c r.pid r.dex.key)
     by_cases flat : l.side = SIDE_FLAT
     · exact ite_eq_left flat
     · rw [index_side, ite_eq_right flat] at index_
-      rw [ite_eq_right flat, index_, Int.sub_self, Int.mul_zero, Int.zero_ediv]
+      have still : Percolator.Core.Audit.moved l l.entryK = 0 := by
+        unfold Percolator.Core.Audit.moved
+        rw [Int.sub_self, Int.zero_mul, Int.zero_ediv]
+        rfl
+      rw [ite_eq_right flat, index_, still, Int.mul_zero, Int.zero_ediv]
       dsimp only
       omega
   have loss : r.loss l = 0 := by

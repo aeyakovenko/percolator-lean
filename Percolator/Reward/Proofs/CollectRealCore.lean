@@ -86,12 +86,15 @@ theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may grants re
   have writes (k : Pubkey) (listed : (⟨k, true⟩ : TxAccMeta) ∈ metasOf d.coreAccounts) :
       metaIsWritable (metasOf d.coreAccounts) k = true :=
     List.any_eq_true.mpr ⟨_, listed, by simp⟩
+  have seen : core.market = core.mkt.before := rfl
   have allowed : core.Allowed := by
     have record : IsRecord d.market.old d.core.key Percolator.Rec.Market.size Percolator.Rec.Market.marker :=
       ⟨mktLives, owner, size, marker⟩
     refine ⟨rfl, keys, Nat.le_of_eq long.symm, writes d.market.key ?_, writes d.quoteVault.key ?_,
-      writes d.dexVault.key ?_, dexOld.symm ▸ dexRec, mktOld.symm ▸ record, mktRead ▸ sameDex, mktRead ▸ recipient,
-      List.mem_singleton_self _, mktRead ▸ fun zero => nonzero (recipient.symm.trans zero), dexRead ▸ atVault,
+      writes d.dexVault.key ?_, dexOld.symm ▸ dexRec, mktOld.symm ▸ record, (show core.mkt.before.dex = core.dex.key from mktRead ▸ sameDex),
+      (show core.mkt.before.rewardRecipient = core.auth.key from mktRead ▸ recipient),
+      List.mem_singleton_self _, (show core.mkt.before.rewardRecipient ≠ Pubkey.zero from
+        mktRead ▸ fun zero => nonzero (recipient.symm.trans zero)), dexRead ▸ atVault,
       dexRead ▸ atMint,
       may.accounts.2.2.2.2.2, destOld.symm ▸ destLives, vaultOld.symm ▸ vaultLives, ?_, ?_⟩
     · exact .tail _ (.head _)
@@ -99,7 +102,7 @@ theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may grants re
     · exact .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))
     · rw [paid]
       exact UInt64.pos_iff_ne_zero.mpr some_
-    · rw [paid, mktRead, claimed]
+    · rw [paid, seen, mktRead, claimed]
       exact ⟨UInt64.le_refl _, fun _ => Nat.min_le_right _ _, (fun crossMarginBuffer => nomatch crossMarginBuffer),
         fun bankruptcyBuffer => nomatch bankruptcyBuffer⟩
   have tokens : core.TokensReady := by

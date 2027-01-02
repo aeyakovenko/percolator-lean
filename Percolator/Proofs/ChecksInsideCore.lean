@@ -30,6 +30,13 @@ private theorem row {k n : Nat} {len : UInt64} {α β : Type} {run : Ptr → Sol
     (bounded : ∀ slot, (h slot).toUpdateN.Bounded) : ChecksInside run :=
   is ▸ .exactly _ _ (.handler h dupErr bounded)
 
+/-- A row that is a declared handler that sees the time. -/
+private theorem timedRow {k n : Nat} {len : UInt64} {α β : Type} {run : Ptr → SolanaM Unit}
+    (h : Handler.ClockNow → Handler k (Fin n) len α β) (dupErr tooMany : UInt64)
+    (is : run = exactly n (Handler.entryTimed h Handler.getClockNow dupErr) tooMany)
+    (bounded : ∀ now, (h now).toUpdateN.Bounded) : ChecksInside run :=
+  is ▸ .exactly _ _ (.timed h dupErr bounded)
+
 /-- `entry_eq` for a row that checks the number of accounts. -/
 private theorem unrolled {n : Nat} {tooMany : UInt64} {a b : Ptr → SolanaM Unit} (same : ∀ i, a i = b i) :
     exactly n a tooMany = exactly n b tooMany :=
@@ -68,15 +75,15 @@ theorem coreChecksInside : CoreChecksInside := by
     rw [is, Core.Proofs.InitDex.body_eq]
     exact .exactly _ _ (.signed _ _ _ _ fun signer now => Core.Proofs.InitDex.bounded signer now)
   · exact row _ _ _ Core.Proofs.CreateMarket.entryIs Core.Proofs.CreateMarket.bounded
-  · exact row _ _ _ Core.Audit.Cranks.priceEntry_eq Core.Audit.Cranks.price_bounded
+  · exact timedRow _ _ _ Core.Audit.Cranks.priceEntry_eq Core.Audit.Cranks.price_bounded
   · exact row _ _ _ Core.Audit.Cranks.initEntry_eq Core.Audit.Cranks.init_bounded
-  · exact row _ _ _ (unrolled fun _ => DslEvent.verifiedBody_eq ..) (Core.Audit.PayIn.bounded .portfolio)
+  · exact row _ _ _ (unrolled fun _ => DslEvent.verifiedBody_eq ..) (fun slot => Core.Audit.PayIn.bounded .portfolio ⟨slot, 0⟩)
   · have is : Withdraw.withdrawEntry = Handler.entry Withdraw.withdraw getClockSlot PErr.aliasedAccounts :=
       funext fun _ => DslEvent.verifiedBody_eq ..
     rw [is]
     exact .handler _ _ Core.Proofs.Withdraw.bounded
-  · exact row _ _ _ (unrolled fun _ => DslEvent.verifiedBody_eq ..) (Core.Audit.PayIn.bounded .crossMarginBuffer)
-  · exact row _ _ _ Core.Audit.PotPayout.crossMarginBufferEntry_eq (Core.Audit.PotPayout.bounded .crossMarginBuffer)
+  · exact timedRow _ _ _ (unrolled fun _ => DslEvent.verifiedBody_eq ..) (Core.Audit.PayIn.bounded .crossMarginBuffer)
+  · exact timedRow _ _ _ Core.Audit.PotPayout.crossMarginBufferEntry_eq (Core.Audit.PotPayout.bounded .crossMarginBuffer)
   · rw [PortfolioProgram.refresh.entry_eq]
     exact .walk _ PortfolioProgram.refresh.wellFormed.bounded
   · rw [Trade.entry_is]
@@ -90,12 +97,12 @@ theorem coreChecksInside : CoreChecksInside := by
   · exact row _ _ _ Core.Audit.Resolve.resolveEntry_eq Core.Audit.Resolve.resolve_bounded
   · exact row _ _ _ Core.Audit.Resolve.claimEntry_eq Core.Audit.Resolve.claim_bounded
   · exact row _ _ _ Core.Audit.OwnerOps.portfolioEntry_eq Core.Audit.OwnerOps.portfolio_bounded
-  · exact row _ _ _ Core.Audit.PotPayout.claimEntry_eq (Core.Audit.PotPayout.bounded .reward)
+  · exact row _ _ _ Core.Audit.PotPayout.claimEntry_eq (fun slot => Core.Audit.PotPayout.bounded .reward ⟨slot, 0⟩)
   · exact row _ _ _ Core.Audit.OwnerOps.matcherEntry_eq Core.Audit.OwnerOps.matcher_bounded
   · rw [TradeWithMatcher.entry_is]
     exact quoted _ TradeWithMatcher.compiled
-  · exact row _ _ _ (unrolled fun _ => DslEvent.verifiedBody_eq ..) (Core.Audit.PayIn.bounded .bankruptcyBuffer)
-  · exact row _ _ _ Core.Audit.PotPayout.bankruptcyBufferEntry_eq (Core.Audit.PotPayout.bounded .bankruptcyBuffer)
+  · exact row _ _ _ (unrolled fun _ => DslEvent.verifiedBody_eq ..) (fun slot => Core.Audit.PayIn.bounded .bankruptcyBuffer ⟨slot, 0⟩)
+  · exact row _ _ _ Core.Audit.PotPayout.bankruptcyBufferEntry_eq (fun slot => Core.Audit.PotPayout.bounded .bankruptcyBuffer ⟨slot, 0⟩)
   · exact row _ _ _ Core.Audit.OwnerOps.marketEntry_eq Core.Audit.OwnerOps.market_bounded
   · exact row _ _ _ Core.Audit.CloseEmptiedText.entry_eq Core.Audit.CloseEmptiedText.bounded
 

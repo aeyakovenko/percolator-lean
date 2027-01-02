@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.LateKeeperShown
 # The premises of `aQuickKeeperSavesTheBankruptcyBuffer` hold together
 
 At `idle` all three have a portfolio, and every position of the first market is settled with a full lock. A margin pays
-for five updates there. Then the price goes from 1.08 to 1.10.
+for five updates there. Then the price goes from 1.09 to 1.10.
 -/
 set_option autoImplicit false
 
@@ -18,7 +18,7 @@ open Percolator.Core.Proofs.QuickKeeper
 theorem idle_full : LocksFull (chain idle) program dex market := by
   intro p is l mem at_
   obtain ⟨who, rfl⟩ := who_of (by decide +kernel) is
-  have full : ∀ l ∈ legsOf [annSettled, annSecond] [bobLess] [cleoHeld, cleoSecond] who, l.market = market →
+  have full : ∀ l ∈ legsOf [annHigher, annSecond] [bobLess] [cleoHeld, cleoSecond] who, l.market = market →
       l.entryK = index (marketAt (chain idle) market) l.side ∧
         mm l (marketAt (chain idle) market) ≤ l.lockedMm.toNat := by
     intro l member there

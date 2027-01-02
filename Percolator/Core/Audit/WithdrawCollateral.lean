@@ -15,6 +15,7 @@ Accounts: dex, portfolio, owner (signs), receiving token account, mint, vault, t
 open positions, in any order. Data: `[7, amount : u64]`. The amount 2^64 - 1 (`ALL`) takes all your free money, also
 when that is none: so you can sign for it without knowing how much is there when it happens (`Exit.AlwaysCanClose`).
 How to read `Allowed`: AUDIT.md, part 3.
+Sentences 1 and 2 assume a sane DEX (`Sane`). It stays sane, and its vault holds what it owes: `Headline` 0 and 0b.
 -/
 set_option autoImplicit false
 
@@ -83,13 +84,13 @@ def Call.TokensReady (d : Call) : Prop :=
     d.vault.key d.mint.key d.amount
 
 /-- 1. Nothing else succeeds, also not with fewer than seven accounts. -/
-def OnlyIf : Prop := (∀ d : Call, d.ok → d.Allowed) ∧ Call.AtLeastThisManyAccounts
+def OnlyIf : Prop := (∀ d : Call, Sane d.c d.pid d.pfl.before.dex → d.ok → d.Allowed) ∧ Call.AtLeastThisManyAccounts
 
 /-- 2. With open positions you can take out what their initial margin does not need, once they are settled, the locks
     are full and the prices are young. Anybody can refresh a portfolio, so you can do it yourself in the same
     transaction. The price is the one thing that you cannot provide yourself: while it is older than the market allows,
     money stays in, until the price returns or the market is wound down. -/
-def Works : Prop := ∀ d : Call, d.Allowed → d.TokensReady → d.ok
+def Works : Prop := ∀ d : Call, Sane d.c d.pid d.pfl.before.dex → d.Allowed → d.TokensReady → d.ok
 
 /-- 3. Without an open position you can take out all your free money at any time. Nobody else has to do anything: no
     price and no market occurs in the conditions. `totalIm` is then 0 in every portfolio that this program made

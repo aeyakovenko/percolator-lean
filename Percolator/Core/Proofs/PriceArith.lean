@@ -80,7 +80,7 @@ theorem left_le (d : Price) : d.left.natAbs ≤ Funding.top d.mkt.before * (SLOT
 theorem within {m : Rec.Market} (lim : Limits m) :
     Bounded m ∧ m.maxMoveBps.toNat ≤ 1500 ∧ m.markPrice.toNat ≤ MAX_PRICE.toNat ∧ m.oiLong.toNat ≤ MAX_OI.toNat ∧
       m.oiShort.toNat ≤ MAX_OI.toNat := by
-  obtain ⟨_, long, short, _, _, _, _, _, _, _, _, _, _, move, mark, premium, owed, _⟩ := lim
+  obtain ⟨_, long, short, _, _, _, _, _, _, _, _, _, _, _, _, _, move, mark, premium, owed, _⟩ := lim
   exact ⟨⟨premium, owed⟩, UInt64.le_iff_toNat_le.mp move, UInt64.le_iff_toNat_le.mp mark,
     UInt64.le_iff_toNat_le.mp long, UInt64.le_iff_toNat_le.mp short⟩
 

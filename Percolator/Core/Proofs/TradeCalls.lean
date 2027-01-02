@@ -341,18 +341,17 @@ theorem few_held {c : Chain} {p : Pubkey} {fills : List Fill} (once : (fills.map
 theorem side_of {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) {q : Nat}
     (some : 0 < q) :
     let l := Proofs.TradeRead.legAt c p k
-    let m := marketAt c k
     ((q : Int) ≤ -position c p k → l.side = SIDE_SHORT ∧
-      q ≤ TradeSides.worth m.rawBasisShort.toNat m.oiShort.toNat l.rawBasis.toNat) ∧
+      q ≤ Proofs.TradeEffects.heldOf (Proofs.TradeRead.bookOf (marketAt c k)).short l.qty l.factor) ∧
     ((q : Int) ≤ position c p k → l.side = SIDE_LONG ∧
-      q ≤ TradeSides.worth m.rawBasisLong.toNat m.oiLong.toNat l.rawBasis.toNat) := by
-  intro l m
-  have is : position c p k = if l.side = SIDE_LONG then (contracts l m : Int)
-      else if l.side = SIDE_SHORT then -(contracts l m : Int) else 0 := by
+      q ≤ Proofs.TradeEffects.heldOf (Proofs.TradeRead.bookOf (marketAt c k)).long l.qty l.factor) := by
+  intro l
+  have is : position c p k = if l.side = SIDE_LONG then (contracts l (marketAt c k) : Int)
+      else if l.side = SIDE_SHORT then -(contracts l (marketAt c k) : Int) else 0 := by
     unfold position
     refine Proofs.TradeRead.legs_int sane isP k _ ?_
     rfl
-  have le (a b : UInt64) : (a ≤ b) = (a.toNat ≤ b.toNat) := propext UInt64.le_iff_toNat_le
+  have ls : ¬ SIDE_SHORT = SIDE_LONG := by decide
   constructor
   · intro h
     rw [is] at h
@@ -361,25 +360,15 @@ theorem side_of {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (isP 
       omega
     rw [ite_eq_right long] at h
     by_cases short : l.side = SIDE_SHORT
-    · rw [ite_eq_left short] at h
-      refine ⟨short, ?_⟩
-      have e : contracts l m = TradeSides.worth m.rawBasisShort.toNat m.oiShort.toNat l.rawBasis.toNat := by
-        unfold contracts sideUnits sideContracts TradeSides.worth
-        rw [short]
-        simp only [le, show (SIDE_SHORT == SIDE_LONG) = false by decide, Bool.false_eq_true, ite_false]
-      omega
+    · rw [ite_eq_left short, Proofs.TradeRead.contracts_held l _ (.inr short), ite_eq_right long] at h
+      exact ⟨short, by omega⟩
     · rw [ite_eq_right short] at h
       omega
   · intro h
     rw [is] at h
     by_cases long : l.side = SIDE_LONG
-    · rw [ite_eq_left long] at h
-      refine ⟨long, ?_⟩
-      have e : contracts l m = TradeSides.worth m.rawBasisLong.toNat m.oiLong.toNat l.rawBasis.toNat := by
-        unfold contracts sideUnits sideContracts TradeSides.worth
-        rw [long]
-        simp only [le, show (SIDE_LONG == SIDE_LONG) = true by decide, ite_true]
-      omega
+    · rw [ite_eq_left long, Proofs.TradeRead.contracts_held l _ (.inl long), ite_eq_left long] at h
+      exact ⟨long, by omega⟩
     rw [ite_eq_right long] at h
     by_cases short : l.side = SIDE_SHORT
     · rw [ite_eq_left short] at h
@@ -414,21 +403,19 @@ theorem reducing_passes {c : Chain} {pid dex a b vault : Pubkey} {fills : List F
     (each f hf).2.2.2.2.1
   have sells (f : Fill) (hf : f ∈ fills) := (side_of (k := f.market) sane (portfolio f hf).2 (each f hf).1).2
     (each f hf).2.2.2.2.2
-  have inside (f : Fill) (hf : f ∈ fills) :=
-    Proofs.TradeRead.two_inside (k := f.market) sane first second two (markets f hf).1
+  have acc (f : Fill) (hf : f ∈ fills) : Proofs.TradeRead.Two c pid dex f :=
+    ⟨sane, (portfolio f hf).1, (portfolio f hf).2, (by
+      rcases (markets f hf).2 with ⟨x, y⟩ | ⟨x, y⟩ <;> rw [x, y]
+      · exact two
+      · exact fun e => two e.symm), (markets f hf).1⟩
   have small (f : Fill) (hf : f ∈ fills) : f.qty < 2 ^ 64 := by
-    have le := (buys f hf).2
-    have : TradeSides.worth (f.m c).rawBasisShort.toNat (f.m c).oiShort.toNat
-        (Proofs.TradeRead.legAt c f.buyer f.market).rawBasis.toNat < 2 ^ 64 := by
-      have cut := (sane.limits _ (markets f hf).1).2.2.2.2.1
-      have raw := (Proofs.TradeRead.legAt c f.buyer f.market).rawBasis.toNat_lt
-      unfold TradeSides.worth
-      split
-      · exact raw
-      · refine Nat.lt_of_le_of_lt (Nat.div_le_of_le_mul ?_) raw
-        rw [Nat.mul_comm (f.m c).rawBasisShort.toNat]
-        exact Nat.mul_le_mul_left _ (UInt64.le_iff_toNat_le.mp cut)
-    exact Nat.lt_of_le_of_lt le this
+    obtain ⟨side, le⟩ := buys f hf
+    have most := Proofs.TradeEffects.heldOf_le (acc f hf).sides.1.within.2.1
+    have e : (Proofs.TradeRead.buyerHas c f).short = (Proofs.TradeRead.legAt c f.buyer f.market).qty :=
+      ite_eq_left side
+    rw [e] at most
+    have := (Proofs.TradeRead.bookOf (f.m c)).short.contracts.toNat_lt
+    exact Nat.lt_of_le_of_lt le (Nat.lt_of_le_of_lt most this)
   have header (f : Fill) (hf : f ∈ fills) : Header c f := by
     obtain ⟨-, price, priced, status, sold, bought⟩ := each f hf
     refine ⟨⟨small f hf, by rw [price]; exact Nat.zero_le _⟩, ⟨priced, status⟩, ⟨fun _ => by omega, fun _ => bought⟩,
@@ -447,7 +434,9 @@ theorem reducing_passes {c : Chain} {pid dex a b vault : Pubkey} {fills : List F
     obtain ⟨some, price, -⟩ := each f hf
     obtain ⟨sideA, holdA⟩ := buys f hf
     obtain ⟨sideB, holdB⟩ := sells f hf
-    obtain ⟨longs, shorts, owed, legs⟩ := inside f hf
+    have inside := (acc f hf).inside
+    have sound := (acc f hf).sides.1
+    have owed := inside.owed
     have q : (Proofs.TradeRead.orderOf f).qty.toNat = f.qty := Proofs.TradeWorks.ofNat_toNat (small f hf)
     have limits := Proofs.TradeRead.inLimits_of (sane.limits _ (markets f hf).1)
     have pos : (0 : UInt64) < (Proofs.TradeRead.orderOf f).qty := by
@@ -457,63 +446,91 @@ theorem reducing_passes {c : Chain} {pid dex a b vault : Pubkey} {fills : List F
       change UInt64.ofNat f.price = 0
       rw [price]
       rfl
-    have nonflat : SIDE_SHORT ≠ SIDE_FLAT ∧ SIDE_LONG ≠ SIDE_FLAT := by decide
-    have two_legs (x y : Rec.Leg) (hx : x.side ≠ SIDE_FLAT) (hy : y.side ≠ SIDE_FLAT)
-        (h : (if x.side = SIDE_FLAT then 0 else 1) + (if y.side = SIDE_FLAT then 0 else 1) ≤
-          (f.m c).activeLegs.toNat) : 2 ≤ (f.m c).activeLegs.toNat := by
-      rw [ite_eq_right hx, ite_eq_right hy] at h
-      exact h
-    have le (x y : UInt64) (h : x.toNat ≤ y.toNat) : x ≤ y := UInt64.le_iff_toNat_le.mpr h
     have short (l : Rec.Leg) (h : l.side = SIDE_SHORT) : (Proofs.TradeRead.holding l).long = 0 ∧
-        (Proofs.TradeRead.holding l).short = l.rawBasis := by
+        (Proofs.TradeRead.holding l).short = l.qty := by
       unfold Proofs.TradeRead.holding
       rw [h]
       dsimp only
       exact ⟨ite_eq_right (show ¬ SIDE_SHORT = SIDE_LONG by decide), ite_eq_left rfl⟩
     have long (l : Rec.Leg) (h : l.side = SIDE_LONG) : (Proofs.TradeRead.holding l).short = 0 ∧
-        (Proofs.TradeRead.holding l).long = l.rawBasis := by
+        (Proofs.TradeRead.holding l).long = l.qty := by
       unfold Proofs.TradeRead.holding
       rw [h]
       dsimp only
       exact ⟨ite_eq_right (show ¬ SIDE_LONG = SIDE_SHORT by decide), ite_eq_left rfl⟩
+    -- both hold something, so the market counts both
+    have has (s : Impl.Settle.Side) (u g : UInt64) (h : f.qty ≤ Proofs.TradeEffects.heldOf s u g) : u ≠ 0 :=
+      fun z => by
+        rw [z, Proofs.TradeEffects.heldOf_zero] at h
+        omega
+    have one (u : UInt64) (h : u ≠ 0) : (Impl.TradeFill.count u).toNat = 1 := by
+      unfold Impl.TradeFill.count
+      rw [ite_eq_right h]
+      rfl
+    have qa := has _ _ _ holdA
+    have qb := has _ _ _ holdB
+    have sa := short _ sideA
+    have lb := long _ sideB
+    have holders : 1 ≤ (f.m c).holdersLong.toNat ∧ 1 ≤ (f.m c).holdersShort.toNat ∧
+        2 ≤ (f.m c).activeLegs.toNat := by
+      have l := inside.longs
+      have s := inside.shorts
+      have n := inside.legs
+      rw [sa.1, lb.2] at l
+      rw [sa.2, lb.1] at s
+      rw [sa.1, sa.2, lb.1, lb.2, UInt64.zero_add, UInt64.add_zero, one _ qa, one _ qb] at n
+      rw [one _ qb] at l
+      rw [one _ qa] at s
+      exact ⟨Nat.le_trans (Nat.le_add_left ..) l, Nat.le_trans (Nat.le_add_right ..) s, n⟩
     rcases (markets f hf).2 with ⟨x, y⟩ | ⟨x, y⟩
     · have is : Proofs.TradeRead.offerOf c a b f = ⟨Proofs.TradeRead.termsOf (f.m c), Proofs.TradeRead.orderOf f,
-        c.slot,
-          Proofs.TradeRead.bookOf (f.m c), true, Proofs.TradeRead.holding (Proofs.TradeRead.legAt c a f.market),
+          c.slot, Proofs.TradeRead.bookOf (f.m c), true,
+          Proofs.TradeRead.holding (Proofs.TradeRead.legAt c a f.market),
           Proofs.TradeRead.holding (Proofs.TradeRead.legAt c b f.market)⟩ := by
         unfold Proofs.TradeRead.offerOf
         rw [decide_eq_true x]
-      rw [x] at sideA holdA
-      rw [y] at sideB holdB
+      have within := sound.within
+      unfold Proofs.TradeRead.buyerHas Proofs.TradeRead.sellerHas at within
+      rw [x] at sideA holdA sa within owed
+      rw [y] at sideB holdB lb within owed
       rw [is]
-      refine ⟨limits, pos, zero, ?_, ?_, ?_, ?_, owed, ?_⟩
+      refine ⟨limits, pos, zero, ?_, ?_, ?_, ?_, owed, holders.2.2, holders.1, holders.2.1⟩
       all_goals simp only [TradeBatch.Offer.buyer, TradeBatch.Offer.seller, ite_true]
-      · exact ⟨(short _ sideA).1, (long _ sideB).1⟩
-      · exact ⟨le _ _ (Nat.le_trans (Nat.le_add_right ..) shorts), le _ _ (Nat.le_trans (Nat.le_add_left ..) longs)⟩
-      · rw [q, (short _ sideA).2]
+      · exact ⟨sa.1, lb.1⟩
+      · refine ⟨?_, ?_⟩
+        · rw [sa.2]
+          exact sa.2 ▸ within.2.1
+        · rw [lb.2]
+          exact lb.2 ▸ within.2.2.1
+      · rw [q, sa.2]
         exact holdA
-      · rw [q, (long _ sideB).2]
+      · rw [q, lb.2]
         exact holdB
-      · exact two_legs _ _ (sideA ▸ nonflat.1) (sideB ▸ nonflat.2) legs
     · have no : ¬ f.buyer = a := fun e => two (e.symm.trans x)
       have is : Proofs.TradeRead.offerOf c a b f = ⟨Proofs.TradeRead.termsOf (f.m c), Proofs.TradeRead.orderOf f,
-          c.slot,
-          Proofs.TradeRead.bookOf (f.m c), false, Proofs.TradeRead.holding (Proofs.TradeRead.legAt c a f.market),
+          c.slot, Proofs.TradeRead.bookOf (f.m c), false,
+          Proofs.TradeRead.holding (Proofs.TradeRead.legAt c a f.market),
           Proofs.TradeRead.holding (Proofs.TradeRead.legAt c b f.market)⟩ := by
         unfold Proofs.TradeRead.offerOf
         rw [decide_eq_false no]
-      rw [x] at sideA holdA
-      rw [y] at sideB holdB
+      have within := sound.within
+      unfold Proofs.TradeRead.buyerHas Proofs.TradeRead.sellerHas at within
+      rw [x] at sideA holdA sa within owed
+      rw [y] at sideB holdB lb within owed
       rw [is]
-      refine ⟨limits, pos, zero, ?_, ?_, ?_, ?_, owed, ?_⟩
+      refine ⟨limits, pos, zero, ?_, ?_, ?_, ?_, by rw [Nat.add_comm]; exact owed, holders.2.2, holders.1,
+        holders.2.1⟩
       all_goals simp only [TradeBatch.Offer.buyer, TradeBatch.Offer.seller, Bool.false_eq_true, ite_false]
-      · exact ⟨(short _ sideA).1, (long _ sideB).1⟩
-      · exact ⟨le _ _ (Nat.le_trans (Nat.le_add_left ..) shorts), le _ _ (Nat.le_trans (Nat.le_add_right ..) longs)⟩
-      · rw [q, (short _ sideA).2]
+      · exact ⟨sa.1, lb.1⟩
+      · refine ⟨?_, ?_⟩
+        · rw [sa.2]
+          exact sa.2 ▸ within.2.1
+        · rw [lb.2]
+          exact lb.2 ▸ within.2.2.1
+      · rw [q, sa.2]
         exact holdA
-      · rw [q, (long _ sideB).2]
+      · rw [q, lb.2]
         exact holdB
-      · exact two_legs _ _ (sideB ▸ nonflat.2) (sideA ▸ nonflat.1) legs
   refine ⟨two, once, few, ⟨first, second⟩, markets, numbers, distinct, header, ⟨readyA.1, readyB.1⟩,
     fun h => absurd h Bool.false_ne_true, ?_⟩
   have fitsA : otherCredit c a (fills.map (·.market)) < 2 ^ 64 := Proofs.TradeRead.credit_fits sane backed first

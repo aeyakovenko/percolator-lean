@@ -17,7 +17,9 @@ open Percolator.Core.Audit.PayIn (Goal)
 theorem small_priced : Small priced := small_of (by decide +kernel)
 theorem small_moved : Small moved := small_of (by decide +kernel)
 theorem small_annFresh : Small annFresh := small_of (by decide +kernel)
+theorem small_higher : Small higher := small_of (by decide +kernel)
 theorem small_bobFresh : Small bobFresh := small_of (by decide +kernel)
+theorem small_annAgain : Small annAgain := small_of (by decide +kernel)
 theorem small_taken : Small taken := small_of (by decide +kernel)
 theorem small_helped : Small helped := small_of (by decide +kernel)
 
@@ -36,23 +38,29 @@ theorem to_annFresh : Leads moved (refreshMetas .one) [] (settleData .refresh) a
     (List.forall_mem_cons.mpr ⟨⟨market_in, rfl, rfl⟩,
       List.forall_mem_singleton.mpr ⟨of_in (w := moved) .one, rfl, rfl⟩⟩) rfl p.1 p.2
 
-theorem to_bobFresh : Leads annFresh (refreshMetas .two) [] (settleData .refresh) bobFresh := by
-  have p := put_bobFresh annFresh bobFresh.bob bobFresh.market
-  refine settle_step .refresh small_annFresh .two bobMoves bob_computed
+theorem to_bobFresh : Leads higher (refreshMetas .two) [] (settleData .refresh) bobFresh := by
+  have p := put_bobFresh higher bobFresh.bob bobFresh.market
+  refine settle_step .refresh small_higher .two bobMoves bob_computed
     (List.forall_mem_cons.mpr ⟨⟨market_in, rfl, rfl⟩,
-      List.forall_mem_singleton.mpr ⟨of_in (w := annFresh) .two, rfl, rfl⟩⟩) rfl p.1 p.2
+      List.forall_mem_singleton.mpr ⟨of_in (w := higher) .two, rfl, rfl⟩⟩) rfl p.1 p.2
 
-theorem to_taken : Leads bobFresh (takeoverMetas .two .three) [cleoKey] (takeoverData 0xFFFFFFFFFFFFFFFF) taken := by
-  have p := put_takeover bobFresh taken.bob taken.cleo taken.market
+theorem to_annAgain : Leads bobFresh (refreshMetas .one) [] (settleData .refresh) annAgain := by
+  have p := put_annFresh bobFresh annAgain.ann annAgain.market
+  refine settle_step .refresh small_bobFresh .one againMoves again_computed
+    (List.forall_mem_cons.mpr ⟨⟨market_in, rfl, rfl⟩,
+      List.forall_mem_singleton.mpr ⟨of_in (w := bobFresh) .one, rfl, rfl⟩⟩) rfl p.1 p.2
+
+theorem to_taken : Leads annAgain (takeoverMetas .two .three) [cleoKey] (takeoverData 0xFFFFFFFFFFFFFFFF) taken := by
+  have p := put_takeover annAgain taken.bob taken.cleo taken.market
   have swap {P : ChainAcct → Prop} {a b c : ChainAcct} (h : ∀ x ∈ [a, b, c], P x) : ∀ x ∈ [a, c, b], P x := by
     intro x member
     refine h x ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member ⊢
     rcases member with h | h | h
     all_goals simp only [h, true_or, or_true]
-  refine takeover_step small_bobFresh .two .three 0xFFFFFFFFFFFFFFFF (by decide +kernel) takeoverMoves
+  refine takeover_step small_annAgain .two .three 0xFFFFFFFFFFFFFFFF (by decide +kernel) takeoverMoves
     takeover_computed (List.forall_mem_cons.mpr ⟨⟨market_in, rfl, rfl⟩, List.forall_mem_cons.mpr
-      ⟨⟨of_in (w := bobFresh) .three, rfl, rfl⟩, List.forall_mem_singleton.mpr ⟨of_in (w := bobFresh) .two, rfl, rfl⟩⟩⟩)
+      ⟨⟨of_in (w := annAgain) .three, rfl, rfl⟩, List.forall_mem_singleton.mpr ⟨of_in (w := annAgain) .two, rfl, rfl⟩⟩⟩)
     rfl (fun a member => (p.1 a member).imp_right fun h => ?_) (swap p.2)
   change a ∈ [taken.market.at_ market, taken.cleo.at_ cleo, taken.bob.at_ bob]
   simp only [List.mem_cons, List.not_mem_nil, or_false] at h ⊢
@@ -65,7 +73,7 @@ theorem to_helped : Leads taken (payMetas ann cleoKey cleoTokens) [cleoKey] (amo
     helped := by
   have p := put_help taken helped.ann helped.vault 2995000000
   refine pay_step small_taken .portfolio ann cleoKey cleoTokens 5000000 (by decide +kernel) taken.ann
-    helped.ann 3000000000 2995000000 5310000000 5315000000
+    helped.ann 3000000000 2995000000 5330000000 5335000000
     (of_in (w := taken) .one) cleoTokens_in vault_in (by may_pay) (by has_tokens) ⟨rfl, rfl, by decide⟩
     (paid_portfolio ⟨by decide +kernel, by decide +kernel⟩ (by looked_up) (by looked_up))
     (by decide) rfl (by decide +kernel) (by decide +kernel) p.1 p.2
@@ -77,7 +85,7 @@ theorem out_basic : (withdrawCall small_helped .one annTokens 100000000 out_once
   all_goals decided
 
 theorem out_allowed : (withdrawCall small_helped .one annTokens 100000000 out_once).Allowed := by
-  have mine : Positions.positions (chain helped) ann = [annSettled] := helped_ann
+  have mine : Positions.positions (chain helped) ann = [annHigher] := helped_ann
   have mkt : marketAt (chain helped) market = _ := helped_market.trans taken_market
   refine ⟨out_basic, by decide +kernel, ?_, ?_, ?_⟩
   · intro l member side
@@ -85,9 +93,9 @@ theorem out_allowed : (withdrawCall small_helped .one annTokens 100000000 out_on
     rw [mine] at member
     obtain rfl := List.mem_singleton.mp member
     dsimp only
-    change annSettled.entryK = Positions.index (marketAt (chain helped) market) annSettled.side ∧
-      annSettled.cachedMm.toNat = Positions.mm annSettled (marketAt (chain helped) market) ∧
-      annSettled.cachedIm.toNat = Positions.im annSettled (marketAt (chain helped) market)
+    change annHigher.entryK = Positions.index (marketAt (chain helped) market) annHigher.side ∧
+      annHigher.cachedMm.toNat = Positions.mm annHigher (marketAt (chain helped) market) ∧
+      annHigher.cachedIm.toNat = Positions.im annHigher (marketAt (chain helped) market)
     rw [mkt]
     decide +kernel
   · intro l member side
@@ -108,7 +116,7 @@ theorem out_allowed : (withdrawCall small_helped .one annTokens 100000000 out_on
     refine ⟨?_, by decide +kernel, ?_⟩
     · refine ⟨⟨?_, ?_, ?_, ?_⟩, (withdrawMetas .one annTokens).take 7, ⟨market, false⟩, [], rfl, ?_, rfl, ?_⟩
       all_goals decide +kernel
-    · change Withdraw.ValueFits annSettled (marketAt (chain helped) market)
+    · change Withdraw.ValueFits annHigher (marketAt (chain helped) market)
       rw [mkt]
       unfold Withdraw.ValueFits
       decide +kernel
@@ -122,11 +130,12 @@ theorem out_ready : (withdrawCall small_helped .one annTokens 100000000 out_once
     exact onlyItSigns.1.1
   · decide +kernel
 
-theorem to_annOut : Leads helped (withdrawMetas .one annTokens) [annKey]
+theorem to_annOut (sane : Positions.Sane (chain helped) Story.program dex) : Leads helped (withdrawMetas .one
+    annTokens) [annKey]
     (amountData IxOp.withdrawCollateral 100000000) annOut := by
   have p := put_ann helped annOut.ann annOut.vault 4100000000
-  refine withdraw_step small_helped .one annTokens annKey 100000000 (by decide) out_once annOut.ann
-    4000000000 4100000000 5315000000 5215000000 annTokens_in vault_in out_allowed out_ready ⟨rfl, rfl, by decide⟩
+  refine withdraw_step small_helped sane .one annTokens annKey 100000000 (by decide) out_once annOut.ann
+    4000000000 4100000000 5335000000 5235000000 annTokens_in vault_in out_allowed out_ready ⟨rfl, rfl, by decide⟩
     ⟨by decide +kernel, by decide +kernel⟩ ?_ ?_ (by decide) rfl (by decide +kernel) p.1 p.2
   · simp only [World.of]
     looked_up

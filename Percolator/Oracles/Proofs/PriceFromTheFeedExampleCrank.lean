@@ -42,7 +42,9 @@ def priceCall : Price where
 theorem marketLimits : Percolator.Core.Audit.Positions.Limits priceCall.mkt.before := by
   rw [show priceCall.mkt.before = Percolator.Rec.Market.readBytes body.data from marketBytes]
   unfold Percolator.Core.Audit.Positions.Limits Percolator.Core.Audit.Positions.Lending
-  decide +kernel
+    Percolator.Core.Audit.CoversFiveMoves
+  repeat' apply And.intro
+  all_goals decide +kernel
 
 theorem priceAllowed : priceCall.Allowed := by
   have new : priceCall.new = 100_000_000 := by

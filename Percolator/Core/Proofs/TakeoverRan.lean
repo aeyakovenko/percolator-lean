@@ -257,7 +257,7 @@ theorem credit_is (d : ByteArray) {u cr : UInt64}
         (TradeDone.bookOf (Rec.Market.readBytes d)).pool u := by
     change Impl.Settle.credit
       { mark := 0, imBps := 0, mmBps := 0, minMargin := 0, lendBps := byteArrayReadU64 d 0 >>> 48,
-        active := Impl.TradeRecords.isActive (byteArrayReadU64 d 0) }
+        newMoney := (Rec.Market.readBytes d).newMoney, active := Impl.TradeRecords.isActive (byteArrayReadU64 d 0) }
       ⟨(Rec.Market.readBytes d).realizedPool, (Rec.Market.readBytes d).crossMarginBuffer,
         (Rec.Market.readBytes d).totalPosPnl, (Rec.Market.readBytes d).crossMarginLent⟩ u = _
     rw [a, l]
@@ -510,8 +510,8 @@ structure Took1 (x : Query.Inputs (Fin 4)) (d : OfferCall.Done St) (e : TrailEnt
     (stepCalc d.state (call.legOf x i) (row.eval e.acct.data)
       (Impl.TradeRecords.position.eval (OfferCall.record (Impl.TradeRecords.holdings (2 : Fin 4)) T j))
       (Impl.TradeRecords.position.eval (OfferCall.record (Impl.TradeRecords.holdings (1 : Fin 4)) M k))).eval = .ok v ∧
-    d' = { taker := OfferCall.put T (136 + j * 96) (Impl.TradeRecords.positionWords v.took.y)
-           maker := OfferCall.put M (136 + k * 96) (Impl.TradeRecords.positionWords v.took.x)
+    d' = { taker := OfferCall.put T (136 + j * 104) (Impl.TradeRecords.positionWords v.took.y)
+           maker := OfferCall.put M (136 + k * 104) (Impl.TradeRecords.positionWords v.took.x)
            markets := d.markets ++ [(e.key, OfferCall.put e.acct.data 0 (Impl.TradeRecords.bookWords v.took.book))]
            used := d.used + 1, state := v.next }
 
@@ -567,8 +567,8 @@ theorem top_skip (x : Query.Inputs (Fin 4)) (d : OfferCall.Done St) (a : TrailEn
 /-- What the top-up leaves of the record in place `j`: an empty record is erased, any other stays. -/
 def cleared (t : ByteArray) (j : Nat) : ByteArray :=
   let h := topUp.view.eval (OfferCall.record (Impl.TradeRecords.holdings (2 : Fin 4)) t j)
-  if h.lock == 0 && h.raw == 0 && h.unpaid == 0 then
-    (List.range 96).foldl (fun d k => d.set! (136 + j * 96 + k) 0) t
+  if h.lock == 0 && h.qty == 0 && h.unpaid == 0 then
+    (List.range 104).foldl (fun d k => d.set! (136 + j * 104 + k) 0) t
   else t
 
 theorem top_record {a : Fin 4} {m : Bool} {d d' : ByteArray} {s s' : St} {id : UInt64} {key : Pubkey}
@@ -791,11 +791,15 @@ theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
   refine ⟨fun notFlat => ?_, lock, filled⟩
   have d2 : SIDE_LONG ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG := by decide
   have rules := (sane.2.1 p is).2.2.2 l mem
-  have units_ : l.rawBasis ≠ 0 := fun e => notFlat (rules.2.2.2.2.1.mpr e)
-  have tidy : TakeoverDone.Tidy l := ⟨rules.2.2.2.1, rules.2.2.2.2.1⟩
-  have sum : (TradeDone.positionOf l).long + (TradeDone.positionOf l).short = l.rawBasis := TakeoverDone.units_of tidy
-  have which : ((TradeDone.positionOf l).long = l.rawBasis ∧ (TradeDone.positionOf l).short = 0 ∧ l.side = SIDE_LONG) ∨
-      ((TradeDone.positionOf l).long = 0 ∧ (TradeDone.positionOf l).short = l.rawBasis ∧ l.side = SIDE_SHORT) := by
+  have units_ : l.qty ≠ 0 := fun e => notFlat (rules.2.2.2.2.1.mpr e)
+  have written : Settle.Written l.qty l.factor := by
+    by_cases flat : l.side = SIDE_FLAT
+    · exact .inl (rules.2.2.2.2.1.mp flat)
+    · exact .inr (rules.2.2.2.2.2.1 flat).1
+  have tidy : TakeoverDone.Tidy l := ⟨rules.2.2.2.1, rules.2.2.2.2.1, written⟩
+  have sum : (TradeDone.positionOf l).long + (TradeDone.positionOf l).short = l.qty := TakeoverDone.units_of tidy
+  have which : ((TradeDone.positionOf l).long = l.qty ∧ (TradeDone.positionOf l).short = 0 ∧ l.side = SIDE_LONG) ∨
+      ((TradeDone.positionOf l).long = 0 ∧ (TradeDone.positionOf l).short = l.qty ∧ l.side = SIDE_SHORT) := by
     rcases rules.2.2.2.1 with flat | long | short
     · exact absurd flat notFlat
     · exact .inl ⟨by simp [TradeDone.positionOf, long], by simp [TradeDone.positionOf, long, d2.1], long⟩
@@ -811,32 +815,21 @@ theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
       rfl
     · simp only [a, b, units_, ↓reduceIte]
       rfl
-  have room : (TradeDone.positionOf l).long.toNat ≤ (marketAt c l.market).rawBasisLong.toNat ∧
-      (TradeDone.positionOf l).short.toNat ≤ (marketAt c l.market).rawBasisShort.toNat := by
-    have sums := sane.1 [p] (by simp) (fun q hq => List.mem_singleton.mp hq ▸ is) l.market rules.1
-    have mine : (Positions.positions c p).filter (·.market = l.market) = [l] := (read_one sane is mem).1
-    simp only [Positions.heldIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, mine] at sums
-    obtain ⟨sL, sS, -⟩ := sums
-    rcases which with ⟨a, b, side⟩ | ⟨a, b, side⟩
-    · simp only [Positions.units, side, ite_true] at sL
-      rw [a, b]
-      exact ⟨sL, Nat.zero_le _⟩
-    · simp only [Positions.units, side, ite_true] at sS
-      rw [a, b]
-      exact ⟨Nat.zero_le _, sS⟩
   have units_is := (DslArith.checkedAdd_exact hu).2.1
   have entryIs : l.entryK =
       (Impl.TradeRecords.sideOf (Impl.TradeRecords.marketAsk.eval d) (TradeDone.positionOf l)).k := by
     have held : units ≠ 0 := by rwa [units_is, sum]
     rw [Bool.or_eq_true, beq_iff_eq, beq_iff_eq] at entry
     exact entry.resolve_left held
-  have contracts_ := Proofs.Settle.contractsOf_ok hn
+  have contracts_ := Proofs.Settle.contractsOf_ok (by
+    rw [units_is, sum]
+    exact written) hn
   have margin := Proofs.Settle.marginFor_ok contracts_ hmm
   have initial := Proofs.Settle.marginFor_ok contracts_ him
   rw [sides, units_is] at margin initial
   rw [sides] at entryIs
   have holds : TradeDone.Holds l l.market l.marketId (TradeDone.positionOf l) := by
-    refine ⟨⟨of_decide_eq_true (List.mem_filter.mp mem).2, rfl, rfl⟩, ?_, sum.symm, rfl, rfl, rfl, rfl, rfl⟩
+    refine ⟨⟨of_decide_eq_true (List.mem_filter.mp mem).2, rfl, rfl⟩, ?_, sum.symm, rfl, rfl, rfl, rfl, rfl, rfl⟩
     rcases which with ⟨a, b, side⟩ | ⟨a, b, side⟩
     · rw [a, ite_eq_left units_, side]
     · rw [a, b, ite_eq_right (by simp), ite_eq_left units_, side]
@@ -845,7 +838,7 @@ theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
     (m' := TradeDone.bookOf (marketAt c l.market)) holds notFlat
     (by rcases which with ⟨-, b, -⟩ | ⟨a, -, -⟩
         · exact .inr b
-        · exact .inl a) rfl rfl room rfl entryIs
+        · exact .inl a) rfl rfl rfl entryIs
           (by change l.cachedMm.toNat = _; rw [mmEq]; exact margin)
           (by change l.cachedIm.toNat = _; rw [imEq]; exact initial)
 
@@ -877,11 +870,11 @@ theorem payable_is (d : ByteArray) {money : UInt64}
 /-- The funds that `noPayableGain` computes. -/
 theorem funds_is (d : ByteArray) {money : UInt64}
     (funds_ : (Impl.Settle.poolFunds ⟨0, 0, 0, 0, byteArrayReadU64 d 0 >>> 48,
-      Impl.TradeRecords.isActive (byteArrayReadU64 d 0)⟩ (TradeDone.bookOf (Rec.Market.readBytes d)).pool).eval =
+      (Rec.Market.readBytes d).newMoney, Impl.TradeRecords.isActive (byteArrayReadU64 d 0)⟩ (TradeDone.bookOf (Rec.Market.readBytes d)).pool).eval =
       .ok money) : money.toNat = Positions.funds (Rec.Market.readBytes d) := by
   have l := TradeViews.top_of d 0
   rw [TradeDone.poolFunds_toNat funds_]
-  unfold Proofs.CreditSafe.fundsNat Positions.funds Positions.most
+  unfold Proofs.CreditSafe.fundsNat Positions.funds Positions.counted Positions.inBuffer Positions.most
   dsimp only [TradeDone.bookOf]
   rw [l, UInt16.toNat_toUInt64]
   rfl
@@ -895,7 +888,7 @@ theorem unpayable (d : ByteArray) {a b : UInt64}
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require] at ran
   obtain ⟨money, funds_, paid⟩ := ran
   change (Impl.Settle.poolFunds ⟨0, 0, 0, 0, byteArrayReadU64 d 0 >>> 48,
-    Impl.TradeRecords.isActive (byteArrayReadU64 d 0)⟩ (TradeDone.bookOf (Rec.Market.readBytes d)).pool).eval =
+    (Rec.Market.readBytes d).newMoney, Impl.TradeRecords.isActive (byteArrayReadU64 d 0)⟩ (TradeDone.bookOf (Rec.Market.readBytes d)).pool).eval =
       .ok money at funds_
   change (Impl.Settle.payable true (Impl.TradeRecords.isActive (byteArrayReadU64 d 0))
       (TradeDone.bookOf (Rec.Market.readBytes d)).pool money a |||
@@ -1000,8 +993,11 @@ theorem priced_iff {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
       (l.side ≠ SIDE_FLAT ↔ (TradeDone.positionOf l).long ||| (TradeDone.positionOf l).short ≠ 0) := by
     intro l mem
     have rules := (sane.2.1 p is).2.2.2 l mem
-    have sum : (TradeDone.positionOf l).long + (TradeDone.positionOf l).short = l.rawBasis :=
-      TakeoverDone.units_of ⟨rules.2.2.2.1, rules.2.2.2.2.1⟩
+    have sum : (TradeDone.positionOf l).long + (TradeDone.positionOf l).short = l.qty :=
+      TakeoverDone.units_of ⟨rules.2.2.2.1, rules.2.2.2.2.1, by
+        by_cases flat : l.side = SIDE_FLAT
+        · exact .inl (rules.2.2.2.2.1.mp flat)
+        · exact .inr (rules.2.2.2.2.2.1 flat).1⟩
     constructor
     · intro notFlat zero
       have z := or_zero zero
@@ -1047,7 +1043,7 @@ theorem placed_read {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is
     (ok : call.place (Impl.TradeRecords.holdings a) (c.acctOrEmpty p).data (call.idOf e) e.key = .ok (j, T)) :
     Impl.TradeRecords.position.eval (OfferCall.record (Impl.TradeRecords.holdings a) T j) =
       TradeDone.read c p e.key := by
-  have size : (c.acctOrEmpty p).data.size = 904 := is.2.1
+  have size : (c.acctOrEmpty p).data.size = 968 := is.2.1
   rw [TradeViews.position_eval]
   rcases TradeTable.placed size ok with ⟨found, rfl⟩ | ⟨found, lt', free', upd⟩
   · rw [← (read_is sane is acct a found).1]

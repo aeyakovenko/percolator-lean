@@ -78,7 +78,7 @@ theorem all_stay {w w' : World} {changed : List ChainAcct}
   · rw [nothing in_] at there
     cases there
 
-theorem fresh_is : ({ moved with market := annFresh.market, ann := annFresh.ann } : World) = annFresh := rfl
+theorem fresh_is : ({ Story.moved with market := annFresh.market, ann := annFresh.ann } : World) = annFresh := rfl
 
 theorem fresh_stays : removeEmptied (chain moved) (chain annFresh) = chain annFresh := by
   have puts : Puts moved annFresh [annFresh.market.at_ market, annFresh.ann.at_ ann] := by

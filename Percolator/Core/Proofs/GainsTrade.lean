@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.TradeSentences
 import Percolator.Core.Proofs.GainsPortfolio
 import Percolator.Core.Proofs.TradeLock
 import Percolator.Core.Proofs.TradeBook
@@ -78,11 +79,11 @@ theorem touched {a b : Chain} {pid dex k : Pubkey} {ps qs : List Pubkey} (sane :
 /-! ### The money of a booking -/
 
 theorem book_money {t : Terms} {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
-    (h : (book k p x).eval = .ok (p', x', debt)) :
+    (written : Proofs.Settle.Written x.qty x.factor) (h : (book k p x).eval = .ok (p', x', debt)) :
     fundsOf t p ≤ fundsOf t p' ∧ p'.owed.toNat + x.unpaid.toNat = p.owed.toNat + x'.unpaid.toNat := by
   simp only [book, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨⟨p1, x1, d1⟩, settled, p2, collected, rfl, rfl, rfl⟩ := h
-  obtain ⟨unpaid, -, -, flows, owed, -⟩ := settle_exact settled
+  obtain ⟨unpaid, -, -, flows, owed, -⟩ := settle_exact written settled
   obtain ⟨more, same⟩ := collect_flows collected
   refine ⟨Nat.le_trans (Proofs.GainsBacked.in_keeps flows) (Proofs.GainsBacked.in_keeps more), ?_⟩
   rw [same, unpaid]
@@ -90,13 +91,14 @@ theorem book_money {t : Terms} {k : UInt64} {p p' : Pool} {x x' : Trader} {debt 
 
 /-- Both are paid in full, or neither. Somebody else who is owed something can still be paid. -/
 theorem bookBoth_money {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : Trader} {debtA debtB : UInt64}
+    (wa : Proofs.Settle.Written a.qty a.factor) (wb : Proofs.Settle.Written b.qty b.factor)
     (h : (bookBoth t kA kB p a b).eval = .ok (p', a', b', debtA, debtB))
     (owed : a.unpaid.toNat + b.unpaid.toNat ≤ p.owed.toNat) :
     min (fundsOf t p) (p.owed.toNat - (a.unpaid.toNat + b.unpaid.toNat)) ≤ fundsOf t p' ∧
       (fundsOf t p ≤ fundsOf t p' ∨ (a'.unpaid = 0 ∧ b'.unpaid = 0)) := by
   obtain ⟨p1, p2, p3, a1, b1, h1, h2, h3, h4⟩ := Proofs.TradeBook.bookBoth_ok h
-  obtain ⟨in1, owed1⟩ := book_money (t := t) h1
-  obtain ⟨in2, owed2⟩ := book_money (t := t) h2
+  obtain ⟨in1, owed1⟩ := book_money (t := t) wa h1
+  obtain ⟨in2, owed2⟩ := book_money (t := t) wb h2
   obtain ⟨-, -, unpaidA, flowsA, leftA⟩ := payGains_exact h3
   obtain ⟨-, -, unpaidB, flowsB, leftB⟩ := payGains_exact h4
   have outA := Proofs.GainsBacked.out_takes (t := t) flowsA
@@ -125,11 +127,12 @@ theorem bookBoth_money {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : T
 
 /-! ### Trades -/
 
-theorem funds_terms (m : Rec.Market) (t : Terms) (limit : t.lendBps = m.maxFrontBps.toUInt64) :
+theorem funds_terms (m : Rec.Market) (t : Terms) (limit : t.lendBps = m.maxFrontBps.toUInt64)
+    (new : t.newMoney = m.newMoney) :
     funds m = fundsOf t ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩ := by
   rw [funds_is]
   unfold fundsOf
-  rw [limit]
+  rw [limit, new]
 
 open Percolator.Core.Proofs.TradeDone in
 theorem stored_unpaid {c : Chain} {p k : Pubkey} {id : UInt64} {y : Impl.TradeFill.Position}
@@ -142,7 +145,7 @@ theorem stored_unpaid {c : Chain} {p k : Pubkey} {id : UInt64} {y : Impl.TradeFi
     rfl
   · obtain ⟨l, one, holds⟩ := stored
     rw [one]
-    exact (Nat.add_zero _).trans (congrArg UInt64.toNat holds.numbers.2.2.1)
+    exact (Nat.add_zero _).trans (congrArg UInt64.toNat holds.numbers.2.2.2.1)
 
 open Percolator.Core.Proofs.TradeDone in
 theorem read_unpaid {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p) :
@@ -172,7 +175,7 @@ theorem trade_gains {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (
     exact Nat.min_le_right _ _
   obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
   obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, booked, -, -, -, -, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, _, _, -, -, -, -, -, -, booked, -, -, -, -, -, -,
     pa, pb, -⟩ := (Proofs.TradeFill.fill_ok fd.run).parts
   have who : (f.buyer = d.a ∧ f.seller = d.b) ∨ (f.buyer = d.b ∧ f.seller = d.a) := (done.markets f mem).2
   have isB : PortfolioOf d.before d.pid d.dex f.buyer := by
@@ -202,15 +205,16 @@ theorem trade_gains {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (
     have covers := owed_covers sane market two areQ
     simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at covers
     rwa [unpaidB, unpaidS] at covers
-  generalize TradeDone.read d.before f.buyer f.market = A at booked owed unpaidB pa
-  generalize TradeDone.read d.before f.seller f.market = B at booked owed unpaidS pb
-  have pool := bookBoth_money booked owed
+  obtain ⟨wa, wb⟩ := (TradeDone.sound done sane mem).written
+  generalize TradeDone.read d.before f.buyer f.market = A at booked owed unpaidB pa wa
+  generalize TradeDone.read d.before f.seller f.market = B at booked owed unpaidS pb wb
+  have pool := bookBoth_money wa wb booked owed
   have before : funds (marketAt d.before f.market) =
       fundsOf (termsOf (f.m d.before)).toTerms (bookOf (f.m d.before)).pool :=
-    funds_terms (f.m d.before) _ rfl
+    funds_terms (f.m d.before) _ rfl rfl
   have after : funds (marketAt d.after f.market) = fundsOf (termsOf (f.m d.before)).toTerms m'.pool := by
     rw [fd.market]
-    exact funds_terms (marketWith (f.m d.before) m') _ rfl
+    exact funds_terms (marketWith (f.m d.before) m') _ rfl rfl
   have unpaidB' : unpaidIn d.after f.market f.buyer = x.unpaid.toNat :=
     (stored_unpaid fd.buyer).trans (congrArg UInt64.toNat pa.unpaid)
   have unpaidS' : unpaidIn d.after f.market f.seller = y.unpaid.toNat :=

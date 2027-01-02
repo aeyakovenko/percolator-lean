@@ -13,6 +13,7 @@ import Percolator.Core.Proofs.TradeSignedAfter
 import Percolator.Core.Proofs.TradeSignedRead
 import Percolator.Core.Proofs.TradeViews
 import Percolator.Core.Proofs.Program
+import Percolator.Core.Proofs.TradeAccepted
 
 /-!
 # An accepted Op 11 is `Done`
@@ -140,30 +141,12 @@ theorem portfolio_ok (t : Call) (count : 5 ≤ t.metas.length) {a : Impl.TradeRe
 
 /-- The side and the units of a record belong together. -/
 theorem kind_of {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)
-    {l : Rec.Leg} (mem : l ∈ positions c p) : TradeLook.Kind (marketAt c l.market) l := by
-  obtain ⟨-, -, -, each⟩ := sane.2.1 p is
-  obtain ⟨isM, -, -, side, flat, -⟩ := each l mem
-  refine ⟨side, flat, fun some => ?_⟩
-  have sums := sane.1 [p] (by simp) (fun q hq => by rwa [List.mem_singleton.mp hq]) l.market isM
-  have here : l ∈ (positions c p).filter (·.market = l.market) := List.mem_filter.mpr ⟨mem, by simp⟩
-  have part (s : UInt8) (side_ : l.side = s) : l.rawBasis.toNat ≤
-      (((positions c p).filter (·.market = l.market)).map (Positions.units s)).sum := by
-    have one : Positions.units s l = l.rawBasis.toNat := by
-      unfold Positions.units
-      rw [ite_eq_left side_]
-    exact one ▸ PortfolioMoney.le_sum (f := Positions.units s) here
-  unfold heldIn at sums
-  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at sums
-  unfold sideUnits
-  rcases side.resolve_left some with h | h
-  · rw [ite_eq_left (beq_iff_eq.mpr h)]
-    exact Nat.le_trans (part _ h) sums.1
-  · rw [ite_eq_right (by rw [h]; decide)]
-    exact Nat.le_trans (part _ h) sums.2.1
+    {l : Rec.Leg} (mem : l ∈ positions c p) : TradeLook.Kind l :=
+  TradeSide.kind sane is mem
 
 theorem within_of {c : Chain} {pid dex k : Pubkey} (sane : Sane c pid dex) (isM : MarketOf c pid dex k) :
     TradeFine.Within (termsOf (marketAt c k)) (bookOf (marketAt c k)) := by
-  obtain ⟨-, oiL, oiS, -, -, -, -, notional, ⟨-, mmim, -⟩, imb, -, -, minm, -⟩ := sane.limits k isM
+  obtain ⟨-, oiL, oiS, -, -, -, -, -, -, -, notional, ⟨-, mmim, -⟩, imb, -, -, minm, -⟩ := sane.limits k isM
   have maxOi : MAX_OI.toNat = 10 ^ 13 := by decide
   have most : MAX_MKT_NOTIONAL.toNat = 10 ^ 17 := by decide
   have pos : POS_SCALE.toNat = 1000000 := by decide
@@ -414,7 +397,7 @@ theorem market_fine {T M : ByteArray} {e : TrailEntry} {t : Impl.TradeStep.Terms
     {p q : Position} (terms : Impl.TradeRecords.termsOf (Impl.TradeRecords.market.eval e.acct.data) = t)
     (books : Impl.TradeRecords.bookOf (Impl.TradeRecords.market.eval e.acct.data) = book)
     (mine : held T (idAt e) = p) (theirs : held M (idAt e) = q) (sound : TradeEffects.Sound book p q)
-    (within : TradeFine.Within t book) (slot : UInt64) :
+    (pair : TradeFine.Pairs book p q) (within : TradeFine.Within t book) (slot : UInt64) :
     TradeAfter.MarketFine (TradeSignedAfter.offer slot) T M e := by
   have is (o : Order) : TradeSignedAfter.offer slot o () (Impl.TradeRecords.market.eval e.acct.data) (held T (idAt e))
       (held M (idAt e)) = ⟨t, ⟨o.qty, o.price⟩, slot, book, true, p, q⟩ := by
@@ -429,7 +412,7 @@ theorem market_fine {T M : ByteArray} {e : TrailEntry} {t : Impl.TradeStep.Terms
     simp only [TradeBatch.Offer.run, TradeFill.fillTaker_eq, ite_true, Scalar.eval_ok_bind,
       Scalar.eval_ok_pure] at run
     obtain ⟨_, ⟨⟨m, a, b⟩, run, rfl⟩, rfl⟩ := run
-    exact TradeFine.small run sound within
+    exact TradeFine.small run sound pair within
 
 /-- A side with an old price passes its check only if none of its fills adds. -/
 theorem quiet_side {w p1 p2 : Purse} {l : List TradePurse.Fill} {ys : List Position} {X : Purse × List Position}
@@ -590,7 +573,6 @@ theorem freshFor (P : Passing t x done_) (O : Owner t x p c)
     unfold marketAt
     rw [← market, ← (P.marketAll e he).1]
   have kind := kind_of P.sane O.is mem
-  rw [same] at kind
   have fresh_ := TradeLook.fresh_ok kind upTo
   rw [← same] at fresh_
   exact fresh_
@@ -743,18 +725,16 @@ theorem header_of (P : Passing t x done_) {A B : Pubkey} (OA : Owner t x A 1) (O
   obtain ⟨short, shortIs, onlyB⟩ := well.buyer
   obtain ⟨long, longIs, onlyS⟩ := well.seller
   rw [book] at shortIs longIs
-  have shortNat := TradeFill.worth_ok shortIs
-  have longNat := TradeFill.worth_ok longIs
-  rw [mine_] at shortNat
-  rw [theirs] at longNat
+  rw [mine_] at shortIs
+  rw [theirs] at longIs
+  have shortNat := TradeEffects.heldOf_ok so.within.2.1.written shortIs
+  have longNat := TradeEffects.heldOf_ok so.within.2.2.1.written longIs
   have buyerPos : position t.c A z.e.key = TradeEffects.position (bookOf (marketAt t.c z.e.key))
       (TradeDone.read t.c A z.e.key) := TradeDone.position_before P.sane OA.is
   have sellerPos : position t.c B z.e.key = TradeEffects.position (bookOf (marketAt t.c z.e.key))
       (TradeDone.read t.c B z.e.key) := TradeDone.position_before P.sane OB.is
-  have shortHeld : TradeEffects.heldOf (bookOf (marketAt t.c z.e.key)).short
-      (TradeDone.read t.c A z.e.key).short = short.toNat := shortNat.symm
-  have longHeld : TradeEffects.heldOf (bookOf (marketAt t.c z.e.key)).long
-      (TradeDone.read t.c B z.e.key).long = long.toNat := longNat.symm
+  have shortHeld := shortNat.symm
+  have longHeld := longNat.symm
   refine ⟨⟨?_, ?_⟩, ?_, ⟨fun only => ?_, fun only => ?_⟩, fun opens active => ?_⟩
   · exact (call.legOf x z.i).qty.toNat_lt
   · exact UInt64.le_iff_toNat_le.mp well.price_le
@@ -780,9 +760,9 @@ theorem header_of (P : Passing t x done_) {A B : Pubkey} (OA : Owner t x A 1) (O
     change (call.legOf x z.i).qty.toNat ≤ short.toNat at le
     unfold TradeEffects.position
     rcases so.oneSide.1 with none_ | none_
-    · rw [shortHeld, none_, TradeDone.heldOf_nothing]
+    · rw [shortHeld, none_, TradeEffects.heldOf_zero]
       omega
-    · rw [none_, TradeDone.heldOf_nothing] at shortHeld ⊢
+    · rw [none_, TradeEffects.heldOf_zero] at shortHeld ⊢
       omega
   · change ((fillOf x (z.e, z.i)).qty : Int) ≤ position t.c (fillOf x (z.e, z.i)).seller z.e.key
     rw [sellerAt, qty, sellerPos]
@@ -794,9 +774,9 @@ theorem header_of (P : Passing t x done_) {A B : Pubkey} (OA : Owner t x A 1) (O
     change (call.legOf x z.i).qty.toNat ≤ long.toNat at le
     unfold TradeEffects.position
     rcases so.oneSide.2 with none_ | none_
-    · rw [none_, TradeDone.heldOf_nothing] at longHeld ⊢
+    · rw [none_, TradeEffects.heldOf_zero] at longHeld ⊢
       omega
-    · rw [longHeld, none_, TradeDone.heldOf_nothing]
+    · rw [longHeld, none_, TradeEffects.heldOf_zero]
       omega
   · -- somebody adds, so the price has to be young
     refine Decidable.byContradiction fun notYoung => ?_
@@ -810,34 +790,32 @@ theorem header_of (P : Passing t x done_) {A B : Pubkey} (OA : Owner t x A 1) (O
         true := rfl
     rw [buys, ite_eq_left rfl] at filled
     have terms := (P.viewIs _ he).1
-    obtain ⟨heldShort, heldLong, -, -, -, -, -, -, -, hs, hl, -, -, -, adds, -⟩ := filled.parts
-    change heldShort.toNat = TradeSides.worth
-      (Impl.TradeRecords.bookOf (Impl.TradeRecords.market.eval z.e.acct.data)).short.units.toNat
-      (Impl.TradeRecords.bookOf (Impl.TradeRecords.market.eval z.e.acct.data)).short.contracts.toNat
-      (held (x.acct 1).data (idAt z.e)).short.toNat at hs
-    change heldLong.toNat = TradeSides.worth
-      (Impl.TradeRecords.bookOf (Impl.TradeRecords.market.eval z.e.acct.data)).long.units.toNat
-      (Impl.TradeRecords.bookOf (Impl.TradeRecords.market.eval z.e.acct.data)).long.contracts.toNat
-      (held (x.acct 2).data (idAt z.e)).long.toNat at hl
+    obtain ⟨heldShort, heldLong, -, -, -, -, -, -, -, -, -, hs, hl, -, -, -, adds, -⟩ := filled.parts
+    change (Impl.Settle.contractsDown
+      (Impl.TradeRecords.bookOf (Impl.TradeRecords.market.eval z.e.acct.data)).short.factor
+      (held (x.acct 1).data (idAt z.e)).short (held (x.acct 1).data (idAt z.e)).factor).eval = .ok heldShort at hs
+    change (Impl.Settle.contractsDown
+      (Impl.TradeRecords.bookOf (Impl.TradeRecords.market.eval z.e.acct.data)).long.factor
+      (held (x.acct 2).data (idAt z.e)).long (held (x.acct 2).data (idAt z.e)).factor).eval = .ok heldLong at hl
     rw [book, mine_] at hs
     rw [book, theirs] at hl
-    have eShort : heldShort = short := UInt64.toNat_inj.mp (hs.trans shortNat.symm)
-    have eLong : heldLong = long := UInt64.toNat_inj.mp (hl.trans longNat.symm)
+    have eShort : heldShort = short := Except.ok.inj (hs.symm.trans shortIs)
+    have eLong : heldLong = long := Except.ok.inj (hl.symm.trans longIs)
     have buyerShort : (-position t.c A z.e.key).toNat = short.toNat := by
       rw [buyerPos]
       unfold TradeEffects.position
       rcases so.oneSide.1 with none_ | none_
-      · rw [shortHeld, none_, TradeDone.heldOf_nothing]
+      · rw [shortHeld, none_, TradeEffects.heldOf_zero]
         omega
-      · rw [none_, TradeDone.heldOf_nothing] at shortHeld ⊢
+      · rw [none_, TradeEffects.heldOf_zero] at shortHeld ⊢
         omega
     have sellerLong : (position t.c B z.e.key).toNat = long.toNat := by
       rw [sellerPos]
       unfold TradeEffects.position
       rcases so.oneSide.2 with none_ | none_
-      · rw [none_, TradeDone.heldOf_nothing] at longHeld ⊢
+      · rw [none_, TradeEffects.heldOf_zero] at longHeld ⊢
         omega
-      · rw [longHeld, none_, TradeDone.heldOf_nothing]
+      · rw [longHeld, none_, TradeEffects.heldOf_zero]
         omega
     have closes := (TradeMoney.split_ok (call.legOf x z.i).qty heldShort heldLong).1
     have notAll : ¬ (Impl.TradeMoney.split (call.legOf x z.i).qty heldShort heldLong).closes =
@@ -1138,7 +1116,9 @@ theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
   have fine : ∀ e ∈ x.rest,
       TradeAfter.MarketFine (TradeSignedAfter.offer t.c.slot) (x.acct 1).data (x.acct 2).data e :=
     fun e mem => market_fine (viewIs e mem).1 (viewIs e mem).2 (acctA ▸ heldIs A pa allA e mem)
-      (acctB ▸ heldIs B pb allB e mem) (sound e mem) (within_of sane (marketAll e mem).2) t.c.slot
+      (acctB ▸ heldIs B pb allB e mem) (sound e mem)
+      (TradeAccepted.pairs_of (g := ⟨e.key, A, B, 0, 0, false, false⟩) ⟨sane, pa, pb, two, (marketAll e mem).2⟩)
+      (within_of sane (marketAll e mem).2) t.c.slot
   have purse (p : Pubkey) (is : PortfolioOf t.c t.pid t.dex.key p) (good : Good (t.c.acctOrEmpty p).data)
       (room : (portfolioAt t.c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt t.c p).totalIm.toNat ≤ 2 ^ 62) :
       TradeAfter.PurseOf (purseOf t.c p) (portfolioAt t.c p).capital (t.c.acctOrEmpty p).data := by

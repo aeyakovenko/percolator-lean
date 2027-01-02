@@ -81,10 +81,10 @@ private theorem call_keeps {dep : Deployment} {dex k : Pubkey} {a b : Chain} {me
     exact all
   · have live := (numbered.markets dex k is).1
     have within : Within a b k :=
-      (Lend.step ⟨reached, live.1, one⟩ is now).resolve_right fun ⟨_, _, _, _, _, call, signed⟩ => by
+      (Lend.step ⟨reached, live.1, one⟩ is now).resolve_right fun ⟨_, _, _, _, _, _, call, signed⟩ => by
         cases call
         exact priced signed.1
-    obtain ⟨⟨mark, last, long, short⟩, premium⟩ := within.2 now.2.1
+    obtain ⟨⟨mark, last, long, short⟩, premium⟩ := within.2.1 now.2.1
     have cfg : (marketAt b k).fundingCfg = (marketAt a k).fundingCfg ∧
         (marketAt b k).maxMoveBps = (marketAt a k).maxMoveBps := by
       have rules := rules
@@ -97,7 +97,7 @@ private theorem call_keeps {dep : Deployment} {dex k : Pubkey} {a b : Chain} {me
     have owed : fundingOwedBy (marketAt b k) side a.slot.toNat ≤ fundingOwedBy (marketAt a k) side a.slot.toNat := by
       unfold fundingOwedBy
       rcases premium with ⟨ewma, since, due⟩ | ⟨since, due⟩
-      · rw [Proofs.FundingOwedAt.same ewma since due last cfg.1 cfg.2]
+      · rw [Proofs.FundingOwedAt.same ewma since due.1 last cfg.1 cfg.2]
         exact Int.le_refl _
       · rw [Proofs.FundingOwedAt.stamped since]
         rcases due with zero | kept
@@ -114,7 +114,7 @@ private theorem time_keeps {m : Rec.Market} (lim : Limits m) (side : UInt8) {slo
     (highest : Nat) : bill m side later highest ≤
       bill m side slot highest + highest * (Funding.top m * (later - slot) : Nat) := by
   have premium : (Funding.premium m).natAbs ≤ Funding.top m := by
-    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, most, -⟩ := lim
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, most, -⟩ := lim
     exact most
   have grown := Nat.le_trans (Proofs.FundingOwedAt.grows m le) (Nat.mul_le_mul_right _ premium)
   have owed : fundingOwedBy m side later ≤ fundingOwedBy m side slot + (Funding.top m * (later - slot) : Nat) := by

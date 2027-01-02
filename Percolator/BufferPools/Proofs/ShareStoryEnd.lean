@@ -6,8 +6,8 @@ import Percolator.BufferPools.Proofs.ShareStorySteps
 # The premises of the page `ShareValue` hold together
 
 One history of the real Core and the BufferPools program. Both pools of a market get a deposit. Then the price runs
-away: the cross-margin buffer lends 713.822 for a gain, the bankruptcy buffer pays its 100 for a loss, the market is
-resolved while 4.822 are still lent, and at last the System program adds a lamport to an account. For each sentence a
+away: the cross-margin buffer lends 740 for a gain, the bankruptcy buffer pays its 100 for a loss, the market is
+resolved while 11 are still lent, and at last the System program adds a lamport to an account. For each sentence a
 place in this history where all its premises hold, and where it has something to say.
 -/
 set_option autoImplicit false
@@ -67,8 +67,10 @@ theorem step_fifth : CoreStep (climbed 1018 1016 1360488) (climbed 1018 1018 146
   core_step to_fifth (turn_market _ _) rfl (by decide +kernel) (by decide)
 theorem step_sixth : CoreStep (climbed 1020 1018 1469327) (climbed 1020 1020 1586873) :=
   core_step to_sixth (turn_market _ _) rfl (by decide +kernel) (by decide)
-theorem step_top : CoreStep (climbed 1022 1020 1586873) top :=
+theorem step_seventh : CoreStep (climbed 1022 1020 1586873) (climbed 1022 1022 1713822) :=
   core_step to_top (turn_market _ _) rfl (by decide +kernel) (by decide)
+theorem step_top : CoreStep (climbed 1023 1022 1713822) top :=
+  core_step to_last (turn_market _ _) rfl (by decide +kernel) (by decide)
 theorem step_lent : CoreStep top lent :=
   core_step to_lent (turn_ann top _ _) rfl (by decide +kernel) (by decide)
 theorem step_broken : CoreStep lent broken :=
@@ -160,8 +162,9 @@ theorem went_lent : Went bankruptcyBacked lent := by
   have e := (d.wait (c := climbed 1016 1014 1259712) (by decide) rfl).then step_fourth (by decide +kernel)
   have f := (e.wait (c := climbed 1018 1016 1360488) (by decide) rfl).then step_fifth (by decide +kernel)
   have g := (f.wait (c := climbed 1020 1018 1469327) (by decide) rfl).then step_sixth (by decide +kernel)
-  have h := (g.wait (c := climbed 1022 1020 1586873) (by decide) rfl).then step_top (by decide +kernel)
-  exact h.then step_lent (by decide +kernel)
+  have h := (g.wait (c := climbed 1022 1020 1586873) (by decide) rfl).then step_seventh (by decide +kernel)
+  have i := (h.wait (c := climbed 1023 1022 1713822) (by decide) rfl).then step_top (by decide +kernel)
+  exact i.then step_lent (by decide +kernel)
 
 /-- A way of both programs together. -/
 def Both (a b : World) : Prop := ∃ es, HistoryPath (AnyStep poolsDep dep) (chain a) es (chain b)
@@ -243,14 +246,14 @@ theorem shown1 : Pooled poolsDep dep (chain crossMarginBacked) crossMarginBuffer
       by decide +kernel,
     by decide +kernel⟩
 
-/-- 2: the resolve, with 4.822 still lent. The value falls by just that. -/
+/-- 2: the resolve, with 11 still lent. The value falls by just that. -/
 theorem shown2 : Pooled poolsDep dep (chain slotAfter) crossMarginBufferKey ∧
     (poolAt (chain slotAfter) crossMarginBufferKey).poolKind = 0 ∧
     (∃ runs, Step poolsDep dep (chain slotAfter) (.other program) runs (chain ended)) ∧
     Paired dep (chain slotAfter) crossMarginBufferKey ∧
         (marketOf (chain slotAfter) crossMarginBufferKey).status ≠ STATUS_RESOLVED ∧
     (marketOf (chain ended) crossMarginBufferKey).status = STATUS_RESOLVED ∧
-    behind dep (chain slotAfter) crossMarginBufferKey = behind dep (chain ended) crossMarginBufferKey + 4822000 := by
+    behind dep (chain slotAfter) crossMarginBufferKey = behind dep (chain ended) crossMarginBufferKey + 11000000 := by
   have a : PairedWith dep (poolAt (chain slotAfter) crossMarginBufferKey) crossMarginBufferKey (chain slotAfter) :=
       by decide +kernel
   have b : PairedWith dep (poolAt (chain ended) crossMarginBufferKey) crossMarginBufferKey (chain ended) :=
@@ -285,7 +288,7 @@ theorem shown4 : Pooled poolsDep dep (chain lent) bankruptcyBufferKey ∧
     rw [backing_bankruptcyBuffer b (by decide +kernel)]
     decide +kernel
 
-/-- 5: over seven prices, a trade and a loan the bankruptcy buffer pays nothing. -/
+/-- 5: over eight prices, a trade and a loan the bankruptcy buffer pays nothing. -/
 theorem shown5 : Pooled poolsDep dep (chain bankruptcyBacked) bankruptcyBufferKey ∧
     (poolAt (chain bankruptcyBacked) bankruptcyBufferKey).poolKind ≠ 0 ∧
     ∃ es, HistoryPath (fun a e b => ∃ runs, Step poolsDep dep a e runs b ∧ ∀ r ∈ runs, bankruptcyBufferKey ∉ r.signers →

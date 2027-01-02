@@ -52,31 +52,31 @@ def tradedCredit (p : Pubkey) : Nat := (fills.map fun f => share (f.m chain) (f.
 
 theorem locks : ∀ p ∈ [key 50, key 51], ∀ l ∈ others p, l.lockedMm = l.cachedMm := by
   kernel_facts [lost, others, here, margins, otherCredit, tradedCredit, cash, share, unpaid, position, legsIn,
-    marginOf, cushion, im, Fill.m, Fill.loss, Fill.gain, Fill.result, Fill.cost, Fill.fee, Fill.adds, Fill.priceDiff,
+    marginOf, im, Fill.m, Fill.loss, Fill.gain, Fill.result, Fill.cost, Fill.fee, Fill.adds, Fill.priceDiff,
     Fill.bothClose, Fill.handedOver, Fill.bothOpen, Fill.mark, Fill.far, Fill.sizeAfter]
 
 theorem initial_taker : lost (key 50) + ((others (key 50)).map fun l => im l (marketAt chain l.market)).sum +
     margins (key 50) (·.imBps) ≤ cash chain (key 50) + otherCredit (key 50) + tradedCredit (key 50) := by
   kernel_facts [lost, others, here, margins, otherCredit, tradedCredit, cash, share, unpaid, position, legsIn,
-    marginOf, cushion, im, Fill.m, Fill.loss, Fill.gain, Fill.result, Fill.cost, Fill.fee, Fill.adds, Fill.priceDiff,
+    marginOf, im, Fill.m, Fill.loss, Fill.gain, Fill.result, Fill.cost, Fill.fee, Fill.adds, Fill.priceDiff,
     Fill.bothClose, Fill.handedOver, Fill.bothOpen, Fill.mark, Fill.far, Fill.sizeAfter]
 
 theorem initial_maker : lost (key 51) + ((others (key 51)).map fun l => im l (marketAt chain l.market)).sum +
     margins (key 51) (·.imBps) ≤ cash chain (key 51) + otherCredit (key 51) + tradedCredit (key 51) := by
   kernel_facts [lost, others, here, margins, otherCredit, tradedCredit, cash, share, unpaid, position, legsIn,
-    marginOf, cushion, im, Fill.m, Fill.loss, Fill.gain, Fill.result, Fill.cost, Fill.fee, Fill.adds, Fill.priceDiff,
+    marginOf, im, Fill.m, Fill.loss, Fill.gain, Fill.result, Fill.cost, Fill.fee, Fill.adds, Fill.priceDiff,
     Fill.bothClose, Fill.handedOver, Fill.bothOpen, Fill.mark, Fill.far, Fill.sizeAfter]
 
 theorem maintenance_taker : lost (key 50) + margins (key 50) (·.mmBps) ≤
     (portfolioAt chain (key 50)).capital.toNat + ((here (key 50)).map (·.lockedMm.toNat)).sum := by
   kernel_facts [lost, others, here, margins, otherCredit, tradedCredit, cash, share, unpaid, position, legsIn,
-    marginOf, cushion, im, Fill.m, Fill.loss, Fill.gain, Fill.result, Fill.cost, Fill.fee, Fill.adds, Fill.priceDiff,
+    marginOf, im, Fill.m, Fill.loss, Fill.gain, Fill.result, Fill.cost, Fill.fee, Fill.adds, Fill.priceDiff,
     Fill.bothClose, Fill.handedOver, Fill.bothOpen, Fill.mark, Fill.far, Fill.sizeAfter]
 
 theorem maintenance_maker : lost (key 51) + margins (key 51) (·.mmBps) ≤
     (portfolioAt chain (key 51)).capital.toNat + ((here (key 51)).map (·.lockedMm.toNat)).sum := by
   kernel_facts [lost, others, here, margins, otherCredit, tradedCredit, cash, share, unpaid, position, legsIn,
-    marginOf, cushion, im, Fill.m, Fill.loss, Fill.gain, Fill.result, Fill.cost, Fill.fee, Fill.adds, Fill.priceDiff,
+    marginOf, im, Fill.m, Fill.loss, Fill.gain, Fill.result, Fill.cost, Fill.fee, Fill.adds, Fill.priceDiff,
     Fill.bothClose, Fill.handedOver, Fill.bothOpen, Fill.mark, Fill.far, Fill.sizeAfter]
 
 theorem affords : ∀ p ∈ [key 50, key 51], Affords chain (key 50) (key 51) p fills := by
@@ -90,7 +90,7 @@ theorem affords : ∀ p ∈ [key 50, key 51], Affords chain (key 50) (key 51) p 
 theorem canTrade : CanTrade chain (key 50) (key 51) fills :=
   ⟨fits, by
     kernel_facts [cash, Fill.m, Fill.priceDiff, Fill.fee, Fill.adds, Fill.bothClose, Fill.handedOver, Fill.bothOpen,
-      position, legsIn, Fill.mark, Fill.far], by kernel_facts [Fill.m], fun p mem => ⟨ready p mem, affords p mem, by
+      position, legsIn, Fill.mark, Fill.far], by kernel_facts [Fill.m, CountsFit], fun p mem => ⟨ready p mem, affords p mem, by
     revert p
     kernel_facts⟩⟩
 

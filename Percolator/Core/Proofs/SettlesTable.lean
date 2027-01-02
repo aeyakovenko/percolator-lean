@@ -58,7 +58,7 @@ theorem settlesEach : SettlesEach := by
 
 /-- **No rug, 1.** -/
 theorem lockStays_holds : Percolator.Core.Audit.NoRugText.LockStays :=
-  lockStays Proofs.Never.opsStep Proofs.Lock.lockStaysWithUnits_holds settlesEach
+  lockStays Proofs.Never.opsStep Proofs.Lock.lockStaysWithSize_holds settlesEach
 
 end Percolator.Core.Proofs.NoRug
 

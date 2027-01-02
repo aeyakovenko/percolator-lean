@@ -16,22 +16,77 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.DeadSideEnds
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Exact
-open Percolator.Core.Audit.Exit (Unsigned OthersAreYoung lossNow NoContracts UnitHolders Reopened WindsDown
+open Percolator.Core.Audit.Exit (Unsigned OthersAreYoung lossNow NoContracts PositionHolders Reopened WindsDown
   MarketOpensAgain)
 open Percolator.Core.Audit.PortfolioText (Call)
 open Percolator.Core.Proofs.Exit LeanSVM.Verify.ConstructiveChainAuto
 
+private theorem le_total : ∀ (L : List Rat), (∀ y ∈ L, 0 ≤ y) → 0 ≤ L.sum ∧ ∀ x ∈ L, x ≤ L.sum
+  | [], _ => ⟨Rat.le_refl, fun x m => absurd m List.not_mem_nil⟩
+  | a :: L, each => by
+    have rest := le_total L fun y m => each y (List.mem_cons_of_mem _ m)
+    have here := each a List.mem_cons_self
+    rw [List.sum_cons]
+    refine ⟨by grind, fun x m => ?_⟩
+    rcases List.mem_cons.mp m with rfl | m
+    · grind
+    · have := rest.2 x m
+      grind
+
 /-- A position in a market without contracts is worth no contract, so `ClearPosition` may close it. -/
-theorem worthless {l : Rec.Leg} {m : Rec.Market} (none : NoContracts m) (units : sideUnits l m ≠ 0) :
-    contracts l m = 0 := by
-  have zero : sideContracts l m = 0 := by
-    unfold sideContracts
+theorem worthless {c : Chain} {pid dex p mkt : Pubkey} (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p)
+    (is : MarketOf c pid dex mkt) (none : NoContracts (marketAt c mkt)) {l : Rec.Leg} (inside : l ∈ positions c p)
+    (here : l.market = mkt) (open_ : l.side ≠ SIDE_FLAT) : contracts l (marketAt c mkt) = 0 := by
+  have counted := sane.1 [p] (by simp) (by simpa using isP) mkt is
+  have sides := (sane.2.1 p isP).2.2.2 l inside
+  have noneLeft : 0 ≤ withoutHolder c [p] mkt l.side := by
+    rcases sides.2.2.2.1 with flat | long | short
+    · exact absurd flat open_
+    · exact long ▸ counted.2.2.1
+    · exact short ▸ counted.2.2.2.1
+  have zeroOi : (if l.side = SIDE_LONG then (marketAt c mkt).oiLong else (marketAt c mkt).oiShort) = 0 := by
     split
     · exact none.2.1
     · exact none.2.2
+  have noneLeft' : ((((positions c p).filter (·.market = mkt)).map (exactOn l.side (marketAt c mkt))).sum : Rat)
+      ≤ 0 := by
+    unfold withoutHolder at noneLeft
+    dsimp only at noneLeft
+    rw [zeroOi] at noneLeft
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Rat.add_zero] at noneLeft
+    have z : (((0 : UInt64).toNat : Nat) : Rat) = 0 := rfl
+    rw [z] at noneLeft
+    grind
+  have nonneg : ∀ y ∈ ((positions c p).filter (·.market = mkt)).map (exactOn l.side (marketAt c mkt)), 0 ≤ y := by
+    intro y m
+    obtain ⟨x, -, rfl⟩ := List.mem_map.mp m
+    unfold exactOn
+    split
+    · rw [Rat.div_def]
+      refine Rat.mul_nonneg (Rat.mul_nonneg Rat.natCast_nonneg Rat.natCast_nonneg) ?_
+      by_cases hz : x.factor.toNat * Audit.PARTS = 0
+      · rw [hz]
+        change 0 ≤ (0 : Rat)⁻¹
+        rw [Rat.inv_zero]
+        exact Rat.le_refl
+      · exact Rat.le_of_lt (Rat.inv_pos.mpr (Rat.natCast_pos.mpr (Nat.pos_of_ne_zero hz)))
+    · exact Rat.le_refl
+  have this_ : exactOn l.side (marketAt c mkt) l ≤ 0 := Rat.le_trans
+    ((le_total _ nonneg).2 _ (List.mem_map.mpr ⟨l, List.mem_filter.mpr ⟨inside, decide_eq_true here⟩, rfl⟩))
+    noneLeft'
+  have factor : 0 < l.factor.toNat := UInt64.lt_iff_toNat_lt.mp (sides.2.2.2.2.2.1 open_).1
+  have size : l.qty.toNat * (sideFactor l (marketAt c mkt)).toNat = 0 := by
+    refine Classical.byContradiction fun some => ?_
+    unfold exactOn at this_
+    rw [ite_eq_left rfl, Rat.div_def] at this_
+    have top : (0 : Rat) < (l.qty.toNat : Rat) * ((sideFactor l (marketAt c mkt)).toNat : Rat) :=
+      Rat.mul_pos (Rat.natCast_pos.mpr (Nat.pos_of_ne_zero fun z => some (by rw [z, Nat.zero_mul])))
+        (Rat.natCast_pos.mpr (Nat.pos_of_ne_zero fun z => some (by rw [z, Nat.mul_zero])))
+    have bottom : (0 : Rat) < ((l.factor.toNat * Audit.PARTS : Nat) : Rat) :=
+      Rat.natCast_pos.mpr (Nat.mul_pos factor (by decide))
+    exact Rat.not_le.mpr (Rat.mul_pos top (Rat.inv_pos.mpr bottom)) this_
   unfold contracts
-  rw [zero, ite_eq_right fun le => units (UInt64.le_antisymm le (UInt64.zero_le))]
-  simp
+  rw [size, Nat.zero_div]
 
 /-! ### One call -/
 
@@ -74,7 +129,7 @@ theorem stays_or_winds {op : UInt8} (r : Call op) (which : r.isRefresh ∨ r.isC
   have all := Proofs.PortfolioMoney.othersInTheMarket r close h l inside goes
   dsimp only at all
   rw [before, here] at all
-  obtain ⟨-, -, status, -, down, -, -, on, -⟩ := all
+  obtain ⟨-, -, status, -, down, -, -, -, -, on, -⟩ := all
   by_cases winds : (marketAt r.after mkt).status = STATUS_WINDDOWN
   · refine .inr ⟨winds, ?_⟩
     rcases down.mp winds with was | empty
@@ -105,31 +160,6 @@ theorem clear_worthless {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c
       decide, by
       change 1 ≤ PACKET_DATA_SIZE
       decide, nodup⟩
-  have units : sideUnits l (marketAt c mkt) ≠ 0 := by
-    have counted := h.ready.sane.1 [p] (by simp) (by simpa using h.is) mkt is
-    have held : ∀ side, l.side = side → l.rawBasis.toNat ≤ heldIn c [p] mkt (Positions.units side) := by
-      intro side same
-      have le := Proofs.PortfolioMoney.le_sum (f := Positions.units side)
-        (l := (positions c p).filter (·.market = mkt)) (List.mem_filter.mpr ⟨inside, decide_eq_true here⟩)
-      unfold heldIn
-      simpa [Positions.units, same] using le
-    have sides := (h.ready.sane.2.1 p h.is).2.2.2 l inside
-    have positive : l.rawBasis.toNat ≠ 0 := fun zero =>
-      open_ (sides.2.2.2.2.1.mpr (UInt64.toNat_inj.mp zero))
-    intro zero
-    unfold sideUnits at zero
-    rcases sides.2.2.2.1 with flat | long | short
-    · exact open_ flat
-    · rw [long] at zero
-      have le := Nat.le_trans (held _ long) counted.1
-      simp at zero
-      rw [zero] at le
-      exact positive (Nat.le_zero.mp le)
-    · rw [short] at zero
-      have le := Nat.le_trans (held _ short) counted.2.1
-      simp [show (SIDE_SHORT == SIDE_LONG) = false by decide] at zero
-      rw [zero] at le
-      exact positive (Nat.le_zero.mp le)
   have entry : l.entryK = index (marketAt c mkt) l.side := here ▸ (legs l inside).2 open_
   let r : Audit.ClearPosition.Call :=
     { c := c, pid := pid, sg := [], ix := ⟨#[IxOp.clearDeadLeg]⟩, metas := [writable mkt, writable p],
@@ -143,7 +173,7 @@ theorem clear_worthless {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c
   have w0 : metaIsWritable [writable mkt, writable p] mkt = true := by simp [metaIsWritable, writable]
   have w1 : metaIsWritable [writable mkt, writable p] p = true := by simp [metaIsWritable, writable]
   have ok : r.ok := Proofs.ClearPosition.itWorks r l vault rfl w0 w1 saneNow (dexIs ▸ h.ready.backed) (dexIs ▸ h.is)
-    ⟨rfl, dexIs ▸ is, inside, here, open_, entry, .inr ⟨none.1, worthless none units⟩⟩
+    ⟨rfl, dexIs ▸ is, inside, here, open_, entry, .inr ⟨none.1, worthless h.ready.sane h.is is none inside here open_⟩⟩
   have done : r.Happened := ⟨ok, saneNow⟩
   obtain ⟨⟨l', only, money, others⟩, market', portfolio', -, -, rest, sane⟩ :=
     Proofs.ClearPosition.closesOnePosition r done
@@ -214,9 +244,27 @@ theorem clear_worthless {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c
     · unfold marketAt
       rw [gone k first fun e => absurd (x.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)]
       exact ⟨rfl, rfl⟩
+  have sizes := sizes_of (p := p) h.ready.sane sane
+    (fun q ne x => gone q (fun e => absurd (x.2.1.symm.trans (e ▸ is.2.1)) (by decide)) ne) portfolioIff
+    (fun k x side two held => by
+      by_cases first : k = mkt
+      · have eq : marketAt r.after k = r.m' := by
+          rw [first]
+          rfl
+        have before : r.m = marketAt c k := by
+          rw [first]
+          rfl
+        rw [eq] at held ⊢
+        rw [← before]
+        exact clear_cuts_nothing others side two held
+      · have eq : marketAt r.after k = marketAt c k := by
+          unfold marketAt
+          rw [gone k first fun e => absurd (x.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)]
+        rw [eq]
+        exact Nat.le_refl _)
   have move : Move c r.after pid dex p := by
     refine ⟨slot_after r ok, fun k x => ⟨(marketIff k).mpr x, ?_⟩, fun k => (marketIff k).mp, portfolioIff,
-      fun q ne x => ?_, ?_, fun k x _ => ?_, rates⟩
+      fun q ne x => ?_, ?_, fun k x _ => ?_, rates, sizes⟩
     rotate_left 3
     · by_cases first : k = mkt
       · have eq : marketAt r.after k = r.m' := by
@@ -293,17 +341,16 @@ theorem clear_worthless {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c
   have still : NoContracts (marketAt r.after mkt) := by
     have status : r.m'.status = r.m.status := (congrArg (·.status) shape :)
     have active : r.m.status = STATUS_ACTIVE := none.1
-    have kept := others.2.2
-    rw [ite_eq_right (show r.m.status ≠ STATUS_WINDDOWN by rw [active]; decide)] at kept
-    refine ⟨status.trans active, ?_⟩
-    change r.m'.oiLong = 0 ∧ r.m'.oiShort = 0
+    have active' : r.m.status ≠ STATUS_WINDDOWN := by rw [active]; decide
     have zeroLong : r.m.oiLong = 0 := none.2.1
     have zeroShort : r.m.oiShort = 0 := none.2.2
-    split at kept
-    · obtain ⟨long, -, short, -⟩ := kept
-      exact ⟨UInt64.toNat_inj.mp ((Nat.add_zero _).symm.trans (long.trans (by rw [zeroLong]))), short.trans zeroShort⟩
-    · obtain ⟨short, -, long, -⟩ := kept
-      exact ⟨long.trans zeroLong, UInt64.toNat_inj.mp ((Nat.add_zero _).symm.trans (short.trans (by rw [zeroShort])))⟩
+    refine ⟨status.trans active, ?_⟩
+    change r.m'.oiLong = 0 ∧ r.m'.oiShort = 0
+    refine ⟨UInt64.toNat_inj.mp ?_, UInt64.toNat_inj.mp ?_⟩
+    · rw [others.2.2.2.2.2.2.1]
+      simp [active', zeroLong]
+    · rw [others.2.2.2.2.2.2.2]
+      simp [active', zeroShort]
   refine ⟨r.after, fun m c'' next => ?_, ready, move, fun x member inMkt => ?_, mine, still⟩
   · exact of_call Percolator.Core.itself r
       rfl ok next
@@ -363,7 +410,7 @@ theorem settle_dead {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid
       rcases can l inside with down | resolved | active
       · exact .inl down
       · have open_ : l.side ≠ SIDE_FLAT := fun flat => flat_not_broke r1 flat isBroke
-        exact absurd resolved (((h.ready.sane.2.1 p h.is).2.2.2 l inside).2.2.2.2.2.1 open_)
+        exact absurd resolved (((h.ready.sane.2.1 p h.is).2.2.2 l inside).2.2.2.2.2.2.1 open_)
       · exact .inr active
     obtain ⟨ready, move, rest'⟩ := moved Proofs.Exit.keepsCounts h r1 (.inr rfl) ok rfl rfl rfl rfl
       (writableAll _ _ (by decide) (by decide) (by decide)).2.2 (.inr broke)
@@ -486,10 +533,10 @@ theorem reopen {pid dex vault mkt : Pubkey} : ∀ (todo : List Pubkey) {c : Chai
       · exact .inr down
 
 theorem marketOpensAgain : MarketOpensAgain := by
-  intro dep c dex mkt holders reached there vault only few sizes is none young units others
+  intro dep c dex mkt holders reached there vault only few sizes is none young all others
   have ready := reachedReady Proofs.Never.opsStep reached there only few sizes
   have lives := ready.sane.2.2.2 dex (.inl ⟨rfl, there⟩)
-  obtain ⟨once, each, covered⟩ := units
+  obtain ⟨once, each, covered⟩ := all
   have settles : ∀ p ∈ holders, PortfolioOf c dep.progId dex p ∧ Settles c p := fun p held => by
     refine ⟨each p held, fun l inside => ?_⟩
     by_cases here : l.market = mkt
@@ -513,6 +560,7 @@ theorem marketOpensAgain : MarketOpensAgain := by
     exact Decidable.byContradiction fun open_ => member (covered p was ⟨l, inside, here, open_⟩)
   have empty (side : UInt8) (open_ : SIDE_FLAT ≠ side) := DeadSide.nobody_left_of ready'.exact is' side
     fun p isP l inside here same => open_ ((flat p isP l inside here).symm.trans same)
-  exact .inl ⟨none'.1, young', (empty SIDE_LONG (by decide)).1 rfl, (empty SIDE_SHORT (by decide)).2 rfl⟩
+  exact .inl ⟨none'.1, young', fun u => u.elim (fun h => h.2 ((empty SIDE_LONG (by decide)).1 rfl))
+    fun h => h.2 ((empty SIDE_SHORT (by decide)).2 rfl)⟩
 
 end Percolator.Core.Proofs.DeadSideEnds

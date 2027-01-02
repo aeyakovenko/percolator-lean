@@ -39,7 +39,8 @@ theorem coreTakes (kind : PoolKind) {core dex market owner source mint vault tok
     (c'.acctOrEmpty market).data.size = (c.acctOrEmpty market).data.size ∧
     (c.acctOrEmpty market).data.size = Percolator.Rec.Market.size.toNat ∧
     (cashIn kind (marketAt c market)) + amount.toNat < 2 ^ 64 ∧
-    (goalOf kind).Got (c.acctOrEmpty market).data (c'.acctOrEmpty market).data amount ∧
+    (goalOf kind).Got (c.acctOrEmpty market).data (c'.acctOrEmpty market).data amount
+      (Percolator.Core.Audit.Positions.hourOf c) ∧
     MarketOf c' core dex market ∧ c'.acctOrEmpty dex = c.acctOrEmpty dex := by
   obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, accepted, rfl⟩ := ran
   obtain ⟨amountIs, long, byte⟩ := askedIs data
@@ -84,7 +85,7 @@ theorem coreTakes (kind : PoolKind) {core dex market owner source mint vault tok
     cases kind
     all_goals rfl
   rw [held]
-  exact room
+  exact room.1
 
 theorem linkedRun (d : Audit.Deposit) (ok : d.ok) :
     RanLinked d.linked d.cpi (Handler.entry deposit getClockSlot PErr.aliasedAccounts) d.c d.metas d.sg d.ix d.pid
@@ -103,8 +104,8 @@ theorem linkedRun (d : Audit.Deposit) (ok : d.ok) :
 
 /-- The accounts that Core may write to hold afterwards what one instruction of Core left there, and before it what they
 held before the deposit. -/
-theorem coreRan (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
-    ∃ c₀ after, CalleeRan d.core.key Percolator.Core.program d.request d.asked c₀ after ∧
+theorem coreRanAt (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
+    ∃ c₀ after, c₀.sysvars = d.c.sysvars ∧ CalleeRan d.core.key Percolator.Core.program d.request d.asked c₀ after ∧
       ∀ k ∈ [d.dex.key, d.mkt.key, d.src.key, d.vault.key], Same (d.c.acctOrEmpty k) (c₀.acctOrEmpty k) ∧
         ((after.acctOrEmpty k).data.size = (c₀.acctOrEmpty k).data.size → (c₀.acctOrEmpty k).data.size ≤ 1024 →
           Same (d.committed.acctOrEmpty k) (after.acctOrEmpty k)) := by
@@ -116,8 +117,8 @@ theorem coreRan (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
     (fun _ _ _ _ => rfl) rfl d.fits (linkedRun d ok) d.enough read computed rfl deployed.1
   dsimp only at all
   rw [data_eq] at all
-  obtain ⟨c₁, c₀, after, wrote, same, -, run, holds⟩ := all.ran deployed
-  refine ⟨c₀, after, run, fun k member => ?_⟩
+  obtain ⟨c₁, c₀, after, wrote, same, clock, run, holds⟩ := all.ran deployed
+  refine ⟨c₀, after, clock, run, fun k member => ?_⟩
   have different (i j : Fin 10) (other : i ≠ j) : d.key i ≠ d.key j := d.apart_of_distinct count distinct other
   have untouched : c₁.acctOrEmpty k = d.c.acctOrEmpty k := by
     refine wrote.others _ fun written => ?_
@@ -166,6 +167,33 @@ theorem coreRan (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
   · rw [untouched, unresized, size]
   · rw [untouched, ← size]
     exact Nat.le_trans small (by decide)
+
+theorem coreRan (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
+    ∃ c₀ after, CalleeRan d.core.key Percolator.Core.program d.request d.asked c₀ after ∧
+      ∀ k ∈ [d.dex.key, d.mkt.key, d.src.key, d.vault.key], Same (d.c.acctOrEmpty k) (c₀.acctOrEmpty k) ∧
+        ((after.acctOrEmpty k).data.size = (c₀.acctOrEmpty k).data.size → (c₀.acctOrEmpty k).data.size ≤ 1024 →
+          Same (d.committed.acctOrEmpty k) (after.acctOrEmpty k)) :=
+  let ⟨c₀, after, _, run, holds⟩ := coreRanAt d ok deployed
+  ⟨c₀, after, run, holds⟩
+
+/-- What Core's rule for the payment makes of the market, at the hour of the caller's clock. -/
+theorem marketGets (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
+    (goalOf d.kind).Got (d.c.acctOrEmpty d.mkt.key).data (d.committed.acctOrEmpty d.mkt.key).data
+      (byteArrayReadU64 d.ix 1) (Percolator.Core.Audit.Positions.hourOf d.c) := by
+  obtain ⟨c₀, after, clock, run, holds⟩ := coreRanAt d ok deployed
+  have request : d.request = (goalOf d.kind).op :: u64ToLeBytes (byteArrayReadU64 d.ix 1) := by
+    unfold Audit.Deposit.request Audit.Deposit.kind
+    split
+    all_goals rfl
+  rw [request] at run
+  obtain ⟨-, -, -, -, size, sized, -, got, -⟩ := coreTakes d.kind run
+  have mktIs := holds d.mkt.key (.tail _ (.head _))
+  have new := mktIs.2 size (by rw [sized]; decide)
+  have hour : c₀.unixTimestamp = d.c.unixTimestamp := congrArg (·.2.1) clock
+  unfold Percolator.Core.Audit.Positions.hourOf at got ⊢
+  rw [hour] at got
+  rw [new.2.2]
+  exact mktIs.1.2.2.symm ▸ got
 
 /-- The market is still there afterwards, and still belongs to the same dex. -/
 theorem marketStays (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
@@ -237,7 +265,7 @@ theorem moneyArrives : Deposit.TheMoneyArrives := fun d ok deployed => by
   rw [amount] at room
   rw [before] at room
   have took : (goalOf d.kind).Got (d.c.acctOrEmpty d.mkt.key).data (after.acctOrEmpty d.mkt.key).data
-      (UInt64.ofNat d.amount) := mktIs.1.2.2.symm ▸ got
+      (UInt64.ofNat d.amount) (Percolator.Core.Audit.Positions.hourOf c₀) := mktIs.1.2.2.symm ▸ got
   have sum (a : UInt64) (fits : a.toNat + d.amount < 2 ^ 64) :
       (a + UInt64.ofNat d.amount).toNat = a.toNat + d.amount := by
     rw [UInt64.toNat_add, amount, Nat.mod_eq_of_lt fits]
@@ -252,7 +280,12 @@ theorem moneyArrives : Deposit.TheMoneyArrives := fun d ok deployed => by
   all_goals
     have is : marketAt after d.mkt.key = _ := took
     rw [is]
-    exact ⟨sum _ room, rfl⟩
+    refine ⟨?_, ?_⟩
+    · try dsimp only [cashIn, Core.Audit.PayIn.intoBuffer] at room ⊢
+      try rw [(Percolator.Core.Proofs.NewMoney.rolled_keeps _ _).2.2.1]
+      exact sum _ room
+    · try rw [Percolator.Core.Proofs.NewMoney.rolled_eq]
+      rfl
 
 end Percolator.BufferPools.Proofs.DepositArrives
 

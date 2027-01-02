@@ -31,22 +31,36 @@ open Percolator.Core.Proofs.CheckedCall (Listed)
 /-- A position that is up to date has a number of contracts, rounded down too. -/
 theorem worth_ok {m : Impl.TradeRecords.MarketAsk} {q : Position} {cap : UInt64}
     (fresh : (upToDate m q cap).eval = .ok ()) : ∃ had contracts, (checkedAdd q.long q.short).eval = .ok had ∧
-      (Impl.TradeFill.worth (sideOf m q) had).eval = .ok contracts := by
+      (Impl.Settle.contractsDown (sideOf m q).factor had q.factor).eval = .ok contracts := by
   simp only [upToDate, Scalar.eval_ok_bind] at fresh
   obtain ⟨had, sum, up, ceil, -⟩ := fresh
   refine ⟨had, ?_⟩
-  unfold Impl.Settle.contractsOf at ceil
-  unfold Impl.TradeFill.worth
-  rw [Scalar.eval_ite] at ceil ⊢
-  split
-  · exact ⟨had, sum, rfl⟩
-  · next no =>
-    rw [ite_eq_right no] at ceil
-    obtain ⟨some, small, -⟩ := (mulDivCeil_eval_ok_iff ..).mp ceil
-    have floor : had.toNat * (sideOf m q).contracts.toNat / (sideOf m q).units.toNat < 2 ^ 64 :=
-      Nat.lt_of_le_of_lt (Nat.div_le_div_right (by omega)) small
-    obtain ⟨v, ok⟩ := TradeWorks.floor_works some floor
-    exact ⟨v, sum, ok⟩
+  have g := Settle.greatest_toNat q.factor 1
+  have o : (1 : UInt64).toNat = 1 := rfl
+  have small : had.toNat * (sideOf m q).factor.toNat / (Impl.Settle.greatest q.factor 1).toNat < 2 ^ 64 := by
+    have bound := had.toNat_lt
+    by_cases none : had = 0
+    · simp [none]
+    unfold Impl.Settle.contractsOf at ceil
+    rw [Scalar.eval_ite, ite_eq_right (by simpa using none)] at ceil
+    rw [Scalar.eval_ok_bind] at ceil
+    obtain ⟨parts, inside, -⟩ := ceil
+    rw [Scalar.eval_ite] at inside
+    split at inside
+    · next same =>
+      have same : (sideOf m q).factor = q.factor := by simpa using same
+      rw [same, g, o]
+      exact Nat.lt_of_le_of_lt (Nat.div_le_of_le_mul (by
+        rw [Nat.mul_comm]
+        exact Nat.mul_le_mul_right _ (Nat.le_max_left _ _))) bound
+    · obtain ⟨pos, fits, -⟩ := (mulDivCeil_eval_ok_iff ..).mp inside
+      rw [g, o, show max q.factor.toNat 1 = q.factor.toNat by omega]
+      exact Nat.lt_of_le_of_lt (Nat.div_le_div_right (by omega)) fits
+  obtain ⟨parts, ok⟩ := TradeWorks.floor_works (a := had) (b := (sideOf m q).factor)
+    (d := Impl.Settle.greatest q.factor 1) (by omega) small
+  refine ⟨parts / PARTS, sum, ?_⟩
+  simp only [Impl.Settle.contractsDown, Impl.Settle.partsAt, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+  exact ⟨parts, ok, rfl⟩
 
 theorem row_works {d : ByteArray} (limits : Limits (Rec.Market.readBytes d)) {buys : UInt8} {qty limit slot : UInt64}
     {q : Position} {cap : UInt64} (some : limit ≠ 0) (fresh : (upToDate (marketAsk.eval d) q cap).eval = .ok ()) :
@@ -54,7 +68,7 @@ theorem row_works {d : ByteArray} (limits : Limits (Rec.Market.readBytes d)) {bu
   obtain ⟨had, contracts, sum, worth⟩ := worth_ok fresh
   have le : (marketAsk.eval d).mmBps ≤ (marketAsk.eval d).imBps := by
     rw [TradeLook.ask_eval]
-    exact limits.2.2.2.2.2.2.2.2.1.2.1
+    exact limits.2.2.2.2.2.2.2.2.2.2.2.1.2.1
   have sub := (checkedSub_eval_ok_iff (marketAsk.eval d).imBps (marketAsk.eval d).mmBps Err.arithmeticOverflow
     _).mpr ⟨UInt64.le_iff_toNat_le.mp le, rfl, Settle.sub_toNat (UInt64.le_iff_toNat_le.mp le)⟩
   simp only [offerCalc, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Scalar.eval_ok_require, bne_iff_ne]

@@ -94,12 +94,24 @@ structure Fit (kind : PoolKind) (poolsDep : Pubkey) (c : Chain) (pool : Pubkey) 
       (UInt64.ofNat (cashAt kind c pool)) ∧ (c.acctOrEmpty l.into).lamports ≠ 0
   sizes : ∀ m ∈ metasFor c pool l, (c.acctOrEmpty m.key).data.size ≤ MAX_PERMITTED_DATA_LENGTH
 
+/-- What keeps a market's sums countable, however much of its money is new. -/
+def Bounded (m : Percolator.Rec.Market) : Prop :=
+  m.realizedPool.toNat + m.crossMarginBuffer.toNat ≤ Percolator.Core.Audit.Positions.most ∧
+    m.maxFrontBps.toNat ≤ BPS_DEN.toNat
+
+theorem countable_of {m : Percolator.Rec.Market} (h : Bounded m) : Percolator.Core.Audit.PotPayout.Countable m := by
+  refine ⟨?_, Nat.div_le_of_le_mul ?_⟩
+  · unfold Percolator.Core.Audit.Positions.funds
+    exact Nat.le_trans (Nat.add_le_add_left (Nat.min_le_left ..) _) h.1
+  · rw [Nat.mul_comm BPS_DEN.toNat]
+    exact Nat.mul_le_mul (Nat.le_trans (Nat.sub_le ..) (Nat.min_le_right ..)) h.2
+
 structure Ready (kind : PoolKind) (poolsDep : Pubkey) (c : Chain) (pool : Pubkey) (ls : List Leaver) : Prop where
   pot : PotInOrder kind poolsDep c pool
   once : (ls.map (·.receipt)).Nodup
   each : ∀ l ∈ ls, Fit kind poolsDep c pool l
   held : (ls.map fun l => sharesAt c l.receipt).sum ≤ (poolAt c pool).totalShares.toNat
-  countable : Percolator.Core.Audit.PotPayout.Countable (mktAt c pool)
+  bounded : Bounded (mktAt c pool)
   /-- No gain needs the cross-margin buffer. -/
   free : kind = .crossMarginBuffer → (mktAt c pool).status = STATUS_RESOLVED ∨ (mktAt c pool).totalPosPnl = 0
   /-- The open positions ask nothing of the bankruptcy buffer. -/
@@ -124,6 +136,15 @@ theorem word2 (op : UInt8) (a b : UInt64) :
     all_goals rfl
 
 variable {kind : PoolKind} {poolsDep : Pubkey} {c : Chain} {pool : Pubkey} {l : Leaver} {ls : List Leaver}
+
+/-- What the call sees of the market differs only in what is new in it. -/
+theorem view_keeps (kind : PoolKind) (hour : UInt64) (m : Percolator.Rec.Market) :
+    ((potOf kind).view hour m).status = m.status ∧ ((potOf kind).view hour m).totalPosPnl = m.totalPosPnl ∧
+    ((potOf kind).view hour m).realizedPool = m.realizedPool ∧
+    ((potOf kind).view hour m).crossMarginBuffer = m.crossMarginBuffer ∧
+    ((potOf kind).view hour m).maxFrontBps = m.maxFrontBps := by
+  cases kind
+  all_goals exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- All that `Allowed`, `WithdrawRealCore.Ready` and the answers need, of any withdrawal with these fields. -/
 theorem facts {d : Withdraw kind} (ready : Ready kind poolsDep c pool (l :: ls)) (chain : d.c = c) (pid : d.pid =
@@ -249,22 +270,41 @@ theorem facts {d : Withdraw kind} (ready : Ready kind poolsDep c pool (l :: ls))
   have realReady : WithdrawRealCore.Ready d := by
     unfold WithdrawRealCore.Ready
     have dexB : Percolator.Rec.Dex.readBytes d.dex.old.data = dexAt c (poolAt c pool).dex := by rw [old3]; rfl
-    refine ⟨old3 ▸ k9 ▸ dexRec, old4 ▸ k9 ▸ ⟨mktLive, mktOwner, mktSize, mktMark⟩, by rw [mktR, k3]; exact mktDex,
-      by rw [mktR, k0]; exact mktKey, by rw [k0]; exact pot.notZero, by rw [k7, dexB]; rfl,
+    refine ⟨old3 ▸ k9 ▸ dexRec, old4 ▸ k9 ▸ ⟨mktLive, mktOwner, mktSize, mktMark⟩,
+      by rw [Percolator.Core.Audit.PotPayout.view_dex, mktR, k3]; exact mktDex,
+      by rw [Percolator.Core.Audit.PotPayout.view_key, mktR, k0]; exact mktKey, by rw [k0]; exact pot.notZero, by rw [k7, dexB]; rfl,
       by rw [k6, dexB]; exact dexMint.symm, old5 ▸ intoLive, old7 ▸ pot.vault.1, ?_, ?_, ?_, pid ▸ pot.notToken, ?_⟩
     · rw [mktR]
       have asked (isBankruptcyBuffer : potOf kind = .bankruptcyBuffer) := by
         have none_ := ready.nothing (by cases kind <;> first | rfl | exact nomatch isBankruptcyBuffer)
         exact And.intro (show Percolator.Core.Audit.Positions.bankruptcyBufferAsks (mktAt c pool) ≤
           (mktAt c pool).bankruptcyBuffer.toNat - (UInt64.ofNat d.payout).toNat from none_.1 ▸ Nat.zero_le _) none_.2
-      refine ⟨fun open_ => ?_, fun _ => ready.countable, asked⟩
-      have free := ready.free
-      cases kind
-      · rcases free rfl with resolved | none_
-        · exact absurd resolved open_
-        · rw [none_]
-          exact Nat.le_trans (Nat.min_le_left ..) (Nat.zero_le _)
-      · exact Nat.min_le_right ..
+      have seen := view_keeps kind (Percolator.Core.Audit.Positions.hourOf d.c) (mktAt c pool)
+      refine ⟨fun open_ => ?_, fun isBuffer => ⟨countable_of ?_, countable_of ?_⟩,
+        fun isB => by
+          cases kind
+          · exact nomatch isB
+          · exact asked isB⟩
+      · have free := ready.free
+        cases kind
+        · rcases free rfl with resolved | none_
+          · exact absurd (seen.1.trans resolved) open_
+          · rw [seen.2.1, none_]
+            exact Nat.le_trans (Nat.min_le_left ..) (Nat.zero_le _)
+        · exact Nat.min_le_right ..
+      · unfold Bounded
+        rw [seen.2.2.1, seen.2.2.2.1, seen.2.2.2.2]
+        exact ready.bounded
+      · cases kind
+        · have fits : UInt64.ofNat d.payout ≤ (mktAt c pool).crossMarginBuffer := by
+            rw [UInt64.le_iff_toNat_le, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt most cashLt)]
+            exact most
+          refine ⟨?_, ready.bounded.2⟩
+          change (mktAt c pool).realizedPool.toNat +
+            ((mktAt c pool).crossMarginBuffer - UInt64.ofNat d.payout).toNat ≤ _
+          rw [UInt64.toNat_sub_of_le _ _ fits]
+          exact Nat.le_trans (Nat.add_le_add_left (Nat.sub_le ..) _) ready.bounded.1
+        · exact nomatch isBuffer
     · rw [dexB, k9, k3, old7, old6, old5, k7, k6]; exact less
     · intro a member
       simp only [List.mem_cons, List.not_mem_nil, or_false] at member
@@ -366,29 +406,16 @@ theorem bytes_keep {a b : ChainAcct} (h : OnlyBalance a b) :
   · exact LeanSVM.Verify.DslSubWordAndSize.byteArrayReadPubkey_congr fun i h => at_ 76 i (by omega)
 
 /-- Less cash of a pot keeps the market's sums countable. -/
-theorem countable_less (kind : PoolKind) {a b : Percolator.Rec.Market} (only : OnlyCashChanges kind a b)
-    (less : cashIn kind b ≤ cashIn kind a) (h : Percolator.Core.Audit.PotPayout.Countable a) :
-    Percolator.Core.Audit.PotPayout.Countable b := by
+theorem bounded_less (kind : PoolKind) {a b : Percolator.Rec.Market} (only : OnlyCashChanges kind a b)
+    (less : cashIn kind b ≤ cashIn kind a) (h : Bounded a) : Bounded b := by
   cases kind
   · unfold OnlyCashChanges at only
     unfold cashIn at less
     dsimp only at less
-    have front : min (b.crossMarginBuffer.toNat + b.crossMarginLent.toNat) Percolator.Core.Audit.Positions.most *
-          b.maxFrontBps.toNat /
-          BPS_DEN.toNat ≤
-        min (a.crossMarginBuffer.toNat + a.crossMarginLent.toNat) Percolator.Core.Audit.Positions.most *
-          a.maxFrontBps.toNat /
-          BPS_DEN.toNat := by
-      rw [show b.crossMarginLent = a.crossMarginLent from (congrArg (·.crossMarginLent) only :),
-        show b.maxFrontBps = a.maxFrontBps from (congrArg (·.maxFrontBps) only :)]
-      exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (by omega))
-    refine ⟨Nat.le_trans ?_ h.1, Nat.le_trans front h.2⟩
-    unfold Percolator.Core.Audit.Positions.funds
-    rw [show b.realizedPool = a.realizedPool from (congrArg (·.realizedPool) only :)]
-    have lent : b.crossMarginLent = a.crossMarginLent := (congrArg (·.crossMarginLent) only :)
-    rw [lent] at front ⊢
-    exact Nat.add_le_add_left (Nat.le_min.mpr ⟨Nat.le_trans (Nat.min_le_left ..) less,
-      Nat.le_trans (Nat.min_le_right ..) (Nat.sub_le_sub_right front _)⟩) _
+    unfold Bounded
+    rw [show b.realizedPool = a.realizedPool from (congrArg (·.realizedPool) only :),
+      show b.maxFrontBps = a.maxFrontBps from (congrArg (·.maxFrontBps) only :)]
+    exact ⟨Nat.le_trans (Nat.add_le_add_left less _) h.1, h.2⟩
   · unfold OnlyCashChanges at only
     rw [only]
     exact h
@@ -852,10 +879,10 @@ theorem one_leaves {d : Withdraw kind} (ready : Ready kind poolsDep c pool (l ::
     omega
   · have only_ := onlyCash
     rw [mktR, ← mktAtThen] at only_
-    exact countable_less kind only_ (by
+    exact bounded_less kind only_ (by
       have := cashThen
       unfold cashAt at this
-      omega) ready.countable
+      omega) ready.bounded
   · intro crossMarginBuffer
     have only_ := onlyCash
     rw [mktR, ← mktAtThen] at only_
@@ -895,8 +922,8 @@ theorem ready_congr {kind : PoolKind} {poolsDep : Pubkey} {a b : Chain} {pool : 
   have shares_ : sharesAt a = sharesAt b := by funext k; unfold sharesAt; rw [receipts]
   have owes : owed kind a = owed kind b := by funext k r; unfold owed; rw [pools, mkts, receipts, shares_]
   have metas : metasFor a = metasFor b := by funext k l; unfold metasFor; rw [pools, receipts, vaults]
-  obtain ⟨pot, once, each, held, countable, free, nothing⟩ := ready
-  refine ⟨?_, once, fun l member => ?_, by rw [shares_, pools]; exact held, mkts ▸ countable,
+  obtain ⟨pot, once, each, held, bounded, free, nothing⟩ := ready
+  refine ⟨?_, once, fun l member => ?_, by rw [shares_, pools]; exact held, mkts ▸ bounded,
     mkts ▸ free, mkts ▸ nothing⟩
   · obtain ⟨isPool, ofKind, signs, notZero, core, notToken, market, dex, vault⟩ := pot
     exact ⟨by unfold IsPool; rw [accts]; exact isPool, pools ▸ ofKind, pools ▸ signs, notZero, pools ▸ core,

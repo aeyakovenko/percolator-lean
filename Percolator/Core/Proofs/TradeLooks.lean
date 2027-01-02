@@ -29,30 +29,36 @@ open Percolator.Core.Proofs.CreditSafe (fundsNat shareNat)
 theorem poolFunds_works {t : Impl.Settle.Terms} {p : Impl.Settle.Pool} (bps : t.lendBps.toNat ≤ 10000)
     (money : p.crossMarginBuffer.toNat + p.cash.toNat < 2 ^ 64) :
     ∃ funds, (Impl.Settle.poolFunds t p).eval = .ok funds ∧ funds.toNat = fundsNat t p := by
-  have small : (TradeBook.backing p).toNat * t.lendBps.toNat / 10000 < 2 ^ 64 := by
-    have := (TradeBook.backing p).toNat_lt
-    have := Nat.mul_le_mul_left (TradeBook.backing p).toNat bps
+  generalize hx : Impl.Settle.excess (TradeBook.backing p) t.newMoney = x
+  have small : x.toNat * t.lendBps.toNat / 10000 < 2 ^ 64 := by
+    have := x.toNat_lt
+    have := Nat.mul_le_mul_left x.toNat bps
     omega
-  have hq := (bpsFloor_eval_ok_iff (TradeBook.backing p) t.lendBps _).mpr ⟨small, rfl, UInt64.toNat_ofNat_of_lt' small⟩
+  have hq := (bpsFloor_eval_ok_iff x t.lendBps _).mpr ⟨small, rfl, UInt64.toNat_ofNat_of_lt' small⟩
   have ql := UInt64.toNat_ofNat_of_lt' small
-  generalize UInt64.ofNat ((TradeBook.backing p).toNat * t.lendBps.toNat / 10000) = l at hq ql
+  generalize UInt64.ofNat (x.toNat * t.lendBps.toNat / 10000) = l at hq ql
   have i := Settle.least_toNat p.crossMarginBuffer (Impl.Settle.excess l p.lent)
   rw [Settle.excess_toNat] at i
   have f := Settle.add_toNat (a := p.cash) (b :=
       Impl.Settle.least p.crossMarginBuffer (Impl.Settle.excess l p.lent)) (by omega)
   refine ⟨_, ?_, f.trans ?_⟩
   · simp only [Impl.Settle.poolFunds, Scalar.eval_ok_bind]
+    rw [show Impl.Settle.excess (p.crossMarginBuffer + Impl.Settle.least p.lent (Impl.Settle.most - p.crossMarginBuffer))
+      t.newMoney = x from hx]
     exact ⟨l, hq, (checkedAdd_eval_ok_iff ..).mpr ⟨by omega, rfl, f⟩⟩
-  · rw [i, ql, TradeBook.backing_toNat]
+  · rw [i, ql, ← hx, Settle.excess_toNat, TradeBook.backing_toNat]
     rfl
 
 /-- The terms that the first pass uses for the money of the market `d`. -/
 def lends (d : ByteArray) : Impl.Settle.Terms :=
-  ⟨0, 0, 0, 0, (marketAsk.eval d).word0 >>> 48, isActive (marketAsk.eval d).word0⟩
+  ⟨0, 0, 0, 0, (marketAsk.eval d).word0 >>> 48, (Rec.Market.readBytes d).newMoney,
+    isActive (marketAsk.eval d).word0⟩
 
 theorem lends_is (d : ByteArray) : lends d =
-    ⟨0, 0, 0, 0, (Rec.Market.readBytes d).maxFrontBps.toUInt64, (Rec.Market.readBytes d).status == STATUS_ACTIVE⟩ := by
-  change (⟨0, 0, 0, 0, byteArrayReadU64 d 0 >>> 48, isActive (byteArrayReadU64 d 0)⟩ : Impl.Settle.Terms) = _
+    ⟨0, 0, 0, 0, (Rec.Market.readBytes d).maxFrontBps.toUInt64, (Rec.Market.readBytes d).newMoney,
+      (Rec.Market.readBytes d).status == STATUS_ACTIVE⟩ := by
+  change (⟨0, 0, 0, 0, byteArrayReadU64 d 0 >>> 48, (Rec.Market.readBytes d).newMoney,
+    isActive (byteArrayReadU64 d 0)⟩ : Impl.Settle.Terms) = _
   rw [TradeViews.active_is, TradeViews.top_of]
   rfl
 
@@ -65,7 +71,7 @@ theorem funds_works : ∃ funds, (Impl.Settle.poolFunds (lends d) (bookOf (Rec.M
   have lend := (limits_of limits).bps.2.2
   rw [lends_is]
   obtain ⟨v, ok, is⟩ := poolFunds_works (t := ⟨0, 0, 0, 0, (Rec.Market.readBytes d).maxFrontBps.toUInt64,
-    (Rec.Market.readBytes d).status == STATUS_ACTIVE⟩) (p := (bookOf (Rec.Market.readBytes d)).pool) lend money
+    (Rec.Market.readBytes d).newMoney, (Rec.Market.readBytes d).status == STATUS_ACTIVE⟩) (p := (bookOf (Rec.Market.readBytes d)).pool) lend money
   exact ⟨v, ok, is⟩
 
 /-- The credit of a gain can be computed. -/
@@ -86,10 +92,10 @@ omit limits money
 
 /-- What `upToDate` asks of a held position `y`, in the numbers of the market `m`. -/
 structure Fine (m : Rec.Market) (y : Position) : Prop where
-  mm : y.mm.toNat = Settle.marginNat (termsOf m).toTerms (sideAt (bookOf m) y) (y.long + y.short) (termsOf m).mmBps
-  im : y.im.toNat = Settle.marginNat (termsOf m).toTerms (sideAt (bookOf m) y) (y.long + y.short) (termsOf m).imBps
+  mm : y.mm.toNat = Settle.marginNat (termsOf m).toTerms (sideAt (bookOf m) y) (y.long + y.short) y.factor (termsOf m).mmBps
+  im : y.im.toNat = Settle.marginNat (termsOf m).toTerms (sideAt (bookOf m) y) (y.long + y.short) y.factor (termsOf m).imBps
   oneSide : y.long = 0 ∨ y.short = 0
-  part : y.long + y.short ≤ (sideAt (bookOf m) y).units
+  part : TradeWorks.Within (sideAt (bookOf m) y) (y.long + y.short) y.factor
   booked : y.long + y.short = 0 ∨ y.entryK = (sideAt (bookOf m) y).k
   lock : y.lock ≤ y.mm
 
@@ -121,22 +127,44 @@ theorem upToDate_of {d : ByteArray} (limits : Limits (Rec.Market.readBytes d)) {
         rfl
   let t : Impl.Settle.Terms := { mark := (marketAsk.eval d).mark, imBps := (marketAsk.eval d).imBps
                                  mmBps := (marketAsk.eval d).mmBps, minMargin := (marketAsk.eval d).minMargin
-                                 lendBps := 0, active := true }
+                                 lendBps := 0, newMoney := 0, active := true }
+  have within : TradeWorks.Within s (y.long + y.short) y.factor := by
+    rcases which with ⟨e, -⟩ | rfl
+    · exact .inl e
+    · exact part
   have small : s.contracts.toNat ≤ 10 ^ 13 ∧ s.contracts.toNat * t.mark.toNat ≤ 10 ^ 23 ∧
-      (y.long + y.short).toNat ≤ s.units.toNat := by
-    rcases which with ⟨e, rfl⟩ | rfl
-    · rw [e]
-      exact ⟨Nat.zero_le _, by rw [z, Nat.zero_mul]; exact Nat.zero_le _, Nat.le_refl _⟩
-    · refine ⟨?_, ?_, UInt64.le_iff_toNat_le.mp part⟩
-      all_goals
-        unfold sideAt
-        split
-      · exact limits.long.2.2.1
-      · exact limits.short.2.2.1
-      · exact limits.long.2.2.2
-      · exact limits.short.2.2.2
-  have margins : y.mm.toNat = Settle.marginNat t s (y.long + y.short) t.mmBps ∧
-      y.im.toNat = Settle.marginNat t s (y.long + y.short) t.imBps := by
+      Settle.contractsNat s (y.long + y.short) y.factor ≤ s.contracts.toNat := by
+    refine ⟨?_, ?_, ?_⟩
+    rotate_left 2
+    · unfold Settle.contractsNat
+      rcases within with e | ⟨pos, fit⟩
+      · rw [e, z, Nat.zero_mul, Settle.ceilDiv_eq]
+        have parts : 0 < PARTS.toNat := by decide
+        rcases Nat.eq_zero_or_pos (y.factor.toNat * PARTS.toNat) with none | some
+        · rw [none]
+          exact Nat.zero_le _
+        · rw [Nat.zero_add, Nat.div_eq_of_lt (by omega)]
+          exact Nat.zero_le _
+      · have := TradeWorks.ceilDiv_le (a := (y.long + y.short).toNat * s.factor.toNat) (b := s.contracts.toNat)
+          (d := y.factor.toNat * PARTS.toNat) (e := 1) (Nat.mul_pos pos (by decide)) (by decide)
+          (by rwa [Nat.mul_one])
+        rwa [show Settle.ceilDiv s.contracts.toNat 1 = s.contracts.toNat by
+          rw [Settle.ceilDiv_eq, Nat.add_sub_cancel, Nat.div_one]] at this
+    all_goals
+      rcases which with ⟨-, rfl⟩ | rfl
+    · exact Nat.zero_le _
+    · unfold sideAt
+      split
+      · exact limits.long.1
+      · exact limits.short.1
+    · rw [show (0 : UInt64).toNat = 0 from rfl, Nat.zero_mul]
+      exact Nat.zero_le _
+    · unfold sideAt
+      split
+      · exact limits.long.2
+      · exact limits.short.2
+  have margins : y.mm.toNat = Settle.marginNat t s (y.long + y.short) y.factor t.mmBps ∧
+      y.im.toNat = Settle.marginNat t s (y.long + y.short) y.factor t.imBps := by
     rcases which with ⟨e, rfl⟩ | rfl
     · have a := mmIs'
       have b := imIs'
@@ -146,12 +174,12 @@ theorem upToDate_of {d : ByteArray} (limits : Limits (Rec.Market.readBytes d)) {
       rw [ite_eq_left rfl]
       exact ⟨a, b⟩
     · exact ⟨mmIs', imIs'⟩
-  obtain ⟨_, works, -, -⟩ := TradeWorks.setMargins_works (t := t) (s := s) (x := ⟨0, y.long + y.short, 0, 0, 0, 0⟩)
-    ⟨limits.bps.1, limits.bps.2.1⟩ limits.minimum small.1 small.2.1 small.2.2
+  obtain ⟨_, works, -, -⟩ := TradeWorks.setMargins_works (t := t) (s := s) (x := ⟨0, y.long + y.short, y.factor, 0, 0, 0, 0⟩)
+    ⟨limits.bps.1, limits.bps.2.1⟩ limits.minimum small.1 small.2.1 within.written small.2.2
   simp only [Impl.Settle.setMargins, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at works
   obtain ⟨contracts, h1, mm, h2, im, h3, -⟩ := works
-  have mmIs := Settle.marginFor_ok (Settle.contractsOf_ok h1) h2
-  have imIs := Settle.marginFor_ok (Settle.contractsOf_ok h1) h3
+  have mmIs := Settle.marginFor_ok (Settle.contractsOf_ok within.written h1) h2
+  have imIs := Settle.marginFor_ok (Settle.contractsOf_ok within.written h1) h3
   have fits : y.long.toNat + y.short.toNat < 2 ^ 64 := by
     have a := y.long.toNat_lt
     have b := y.short.toNat_lt
@@ -187,6 +215,6 @@ theorem upToDate_works {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex
     (bookOf (Rec.Market.readBytes (c.acctOrEmpty k).data)) y at n
   change Limits (Rec.Market.readBytes (c.acctOrEmpty k).data) at limits
   generalize (c.acctOrEmpty k).data = d at n limits ⊢
-  exact upToDate_of limits ⟨n.now.mm, n.now.im, n.oneSide, n.part, n.now.quiet.booked, n.lock⟩ full
+  exact upToDate_of limits ⟨n.now.mm, n.now.im, n.oneSide, n.fit, n.now.quiet.booked, n.lock⟩ full
 
 end Percolator.Core.Proofs.TradeLooks

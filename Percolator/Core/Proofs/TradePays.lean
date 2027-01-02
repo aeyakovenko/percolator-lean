@@ -19,8 +19,8 @@ open Percolator.Core.Impl.TradeFill
 
 /-- A trader with no position and no money in the market gains and loses nothing by its price. -/
 private theorem nothing (k : UInt64) (p : Impl.Settle.Pool) :
-    Proofs.TradeCredit.gainOf k p (Proofs.TradeReduces.asTrader ⟨0, 0, 0, 0, 0, 0, 0⟩) = 0 ∧
-    Proofs.TradeWorks.lossOf k p (Proofs.TradeReduces.asTrader ⟨0, 0, 0, 0, 0, 0, 0⟩) = 0 := by
+    Proofs.TradeCredit.gainOf k p (Proofs.TradeReduces.asTrader ⟨0, 0, 0, 0, 0, 0, 0, 0⟩) = 0 ∧
+    Proofs.TradeWorks.lossOf k p (Proofs.TradeReduces.asTrader ⟨0, 0, 0, 0, 0, 0, 0, 0⟩) = 0 := by
   have units : ((0 : UInt64) + 0).toNat = 0 := rfl
   have unpaid : (0 : UInt64).toNat = 0 := rfl
   unfold Proofs.TradeCredit.gainOf Proofs.TradeWorks.lossOf Proofs.Settle.booked Proofs.Settle.accrued
@@ -31,13 +31,16 @@ private theorem nothing (k : UInt64) (p : Impl.Settle.Pool) :
 /-- A fill between two traders with nothing in the market takes no money out of it. -/
 private theorem fill_adds {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
     {ta tb : Tally} (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb)))
-    (za : a = ⟨0, 0, 0, 0, 0, 0, 0⟩) (zb : b = ⟨0, 0, 0, 0, 0, 0, 0⟩) :
+    (za : a = ⟨0, 0, 0, 0, 0, 0, 0, 0⟩) (zb : b = ⟨0, 0, 0, 0, 0, 0, 0, 0⟩) :
     m.pool.cash.toNat + m.pool.crossMarginBuffer.toNat + m.fees.toNat ≤
       m'.pool.cash.toNat + m'.pool.crossMarginBuffer.toNat + m'.fees.toNat := by
-  obtain ⟨p1, x, debt, -, ka, kb⟩ := Proofs.TradeEffects.fill_money h
-  obtain ⟨p2, x2, debt2, -, da, db, -⟩ := Proofs.TradeEffects.fill_settled h
-  obtain ⟨s, -, costA, costB, fees⟩ := Proofs.TradeEffects.fill_cost h
-  have money := Proofs.TradeEffects.fill_conserves h
+  have sound : Proofs.TradeEffects.Sound m a b := by
+    rw [za, zb]
+    exact ⟨⟨.inl rfl, .inl rfl⟩, .inl rfl, .inl rfl, .inl rfl, .inl rfl⟩
+  obtain ⟨p1, x, debt, -, ka, kb⟩ := Proofs.TradeEffects.fill_money h sound
+  obtain ⟨p2, x2, debt2, -, da, db, -⟩ := Proofs.TradeEffects.fill_settled h sound
+  obtain ⟨s, -, costA, costB, fees⟩ := Proofs.TradeEffects.fill_cost h sound
+  have money := Proofs.TradeEffects.fill_conserves h sound.written.1 sound.written.2
   unfold Proofs.TradeEffects.Conserved at money
   unfold Proofs.TradeEffects.Kept at ka kb
   subst za zb
@@ -76,7 +79,7 @@ theorem paysOnlyItsOwn {d : Deal} {matcher : List Pubkey} (done : Done d matcher
   rotate_left
   · exact ⟨d.b, List.mem_cons_of_mem _ List.mem_cons_self, done.records.2, held _ hb⟩
   exfalso
-  have none : ∀ p, p = d.a ∨ p = d.b → read d.before p f.market = ⟨0, 0, 0, 0, 0, 0, 0⟩ := fun p one => by
+  have none : ∀ p, p = d.a ∨ p = d.b → read d.before p f.market = ⟨0, 0, 0, 0, 0, 0, 0, 0⟩ := fun p one => by
     have empty : legsIn d.before p f.market = [] := by
       rcases one with rfl | rfl
       · exact ha

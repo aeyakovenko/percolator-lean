@@ -196,7 +196,7 @@ theorem premiumAt_abs (m : Rec.Market) (slot : Nat) :
   · rw [Int.sign_eq_one_of_pos h, Int.natAbs_one, Nat.one_mul]
     omega
 
-theorem area_toNat (q speed len : UInt64) (hq : q.toNat ≤ 10 ^ 12) (hs : speed.toNat ≤ 10 ^ 12)
+theorem area_toNat (q speed len : UInt64) (hq : q.toNat ≤ 10 ^ 12) (hs : speed.toNat ≤ 10 ^ 13)
     (hl : len.toNat ≤ 720000) :
     (Impl.Funding.area q speed len).toNat =
       ((List.range len.toNat).map (fun j => q.toNat - speed.toNat * j)).sum := by
@@ -218,7 +218,7 @@ theorem area_toNat (q speed len : UInt64) (hq : q.toNat ≤ 10 ^ 12) (hs : speed
     rw [count]
     unfold fadingSlots
     split <;> omega
-  have most : speed.toNat * n.toNat ≤ 2 * 10 ^ 12 := by
+  have most : speed.toNat * n.toNat ≤ 2 * 10 ^ 13 := by
     cases h : n.toNat with
     | zero => simp
     | succ k =>
@@ -226,7 +226,7 @@ theorem area_toNat (q speed len : UInt64) (hq : q.toNat ≤ 10 ^ 12) (hs : speed
       rw [Nat.mul_add, Nat.mul_one]
       omega
   have whole : q.toNat * n.toNat ≤ 10 ^ 12 * 720000 := Nat.mul_le_mul hq short
-  have faded : speed.toNat * n.toNat * (n.toNat - 1) ≤ 2 * 10 ^ 12 * 720000 := Nat.mul_le_mul most (by omega)
+  have faded : speed.toNat * n.toNat * (n.toNat - 1) ≤ 2 * 10 ^ 13 * 720000 := Nat.mul_le_mul most (by omega)
   have half : speed.toNat * n.toNat * (n.toNat - 1) / 2 ≤ q.toNat * n.toNat := by
     have twice := sum_above q.toNat speed.toNat n.toNat (fun j h => before_zero (len := len.toNat) (by omega))
     omega
@@ -307,6 +307,47 @@ theorem owedAt_bound (m : Rec.Market) (slot : Nat) (within : Bounded m) (past : 
     · simp [h]
     · rw [Int.sign_eq_one_of_pos h]
       decide
+  omega
+
+/-- What the invariant of a market says of what has stood since the last price. -/
+def StoodBounded (m : Rec.Market) : Prop :=
+  (Audit.Funding.stood m).natAbs ≤ Audit.Funding.top m *
+    min (SLOTS_PER_8H.toNat * 10) (m.premiumSlot.toNat - m.lastOracleSlot.toNat)
+
+/-- **A trade keeps that too**: what has stood at `slot` is within the bound for a premium set at `slot`. -/
+theorem stoodAt_bound (m : Rec.Market) (slot : Nat) (within : Bounded m) (before : StoodBounded m)
+    (past : m.premiumSlot.toNat ≤ slot) : (Audit.Funding.stoodAt m slot).natAbs ≤
+      Audit.Funding.top m * min (SLOTS_PER_8H.toNat * 10) (slot - m.lastOracleSlot.toNat) := by
+  have more := added_le m slot
+  have both : added m slot ≤ Audit.Funding.top m *
+      (Audit.Funding.counted m slot - max m.lastOracleSlot.toNat m.premiumSlot.toNat) := by
+    rw [Nat.mul_comm (Audit.Funding.top m)]
+    exact Nat.le_trans more (Nat.mul_le_mul_left _ within.1)
+  have slots : min (SLOTS_PER_8H.toNat * 10) (m.premiumSlot.toNat - m.lastOracleSlot.toNat) +
+      (Audit.Funding.counted m slot - max m.lastOracleSlot.toNat m.premiumSlot.toNat) ≤
+      min (SLOTS_PER_8H.toNat * 10) (slot - m.lastOracleSlot.toNat) := by
+    unfold Audit.Funding.counted
+    rw [eighty_page]
+    omega
+  have grown := Nat.mul_le_mul_left (Audit.Funding.top m) slots
+  rw [Nat.mul_add] at grown
+  have change : (Audit.Funding.owedAt m slot - Audit.Funding.owed m).natAbs ≤ added m slot := by
+    have e : Audit.Funding.owedAt m slot - Audit.Funding.owed m =
+        (Audit.Funding.premium m).sign * added m slot := by
+      rw [owedAt_added]
+      omega
+    rw [e, Int.natAbs_mul, Int.natAbs_natCast]
+    refine Nat.le_trans (Nat.mul_le_mul_right _ ?_) (Nat.le_of_eq (Nat.one_mul _))
+    rcases Int.lt_trichotomy (Audit.Funding.premium m) 0 with h | h | h
+    · rw [Int.sign_eq_neg_one_of_neg h]
+      decide
+    · rw [h]
+      decide
+    · rw [Int.sign_eq_one_of_pos h]
+      decide
+  unfold Audit.Funding.stoodAt
+  unfold StoodBounded at before
+  refine Nat.le_trans (Int.natAbs_add_le _ _) ?_
   omega
 
 /-- The program's `owedAt` on a market is the page's. -/
@@ -404,5 +445,27 @@ theorem owedAt_int (m : Rec.Market) (slot : UInt64) (move : m.maxMoveBps.toNat �
       omega
     rw [Int.sign_eq_neg_one_of_neg this, sub_toNat (by omega)]
     omega
+
+/-- The word that a trade writes of what has stood is the page's sum. -/
+theorem stood_int (m : Rec.Market) (slot owedNew : UInt64) (move : m.maxMoveBps.toNat ≤ 1500)
+    (within : Bounded m) (before : StoodBounded m) (past : m.premiumSlot.toNat ≤ slot.toNat)
+    (new : (owedNew.toNat : Int) - PREM_ZERO.toNat = Audit.Funding.owedAt m slot.toNat) :
+    ((m.premiumStood + owedNew - m.fundingOwed).toNat : Int) - PREM_ZERO.toNat =
+      Audit.Funding.stoodAt m slot.toNat := by
+  have z := zero_nat
+  have largest := top_le m move
+  have bound : (Audit.Funding.stoodAt m slot.toNat).natAbs ≤ 150000000000 * 720000 :=
+    Nat.le_trans (stoodAt_bound m _ within before past) (Nat.mul_le_mul largest (by rw [eighty_page]; omega))
+  have eq : (m.premiumStood.toNat : Int) + owedNew.toNat - m.fundingOwed.toNat =
+      PREM_ZERO.toNat + Audit.Funding.stoodAt m slot.toNat := by
+    unfold Audit.Funding.stoodAt Audit.Funding.stood
+    rw [← new]
+    unfold Audit.Funding.owed
+    omega
+  have a := m.premiumStood.toNat_lt
+  have b := owedNew.toNat_lt
+  have c := m.fundingOwed.toNat_lt
+  rw [UInt64.toNat_sub, UInt64.toNat_add]
+  omega
 
 end Percolator.Core.Proofs.FundingArith

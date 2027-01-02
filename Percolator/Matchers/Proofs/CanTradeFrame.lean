@@ -65,7 +65,7 @@ theorem canTrade_frame {c c' : Chain} {a b : Pubkey} {fills : List Fill} (slot :
     refine ⟨hm, ?_, diff, ?_, fun p listed => ⟨adds p, fee p, cost p, ?_, gain p listed, loss p listed, ?_⟩⟩
     · simp only [Fill.Fits, Young, hm, mark, far, close, opened, at_ _ buyer, at_ _ seller, slot]
     · simp only [Fill.Outside, hm, mark, far]
-    · simp only [Fill.sizeAfter, at_ _ listed]
+    · simp only [Fill.sizeAfter, at_ _ listed, hm, legsAt _ listed]
     · simp only [Fill.debt, loss _ listed, legsAt _ listed]
   have ma : a ∈ [a, b] := List.mem_cons_self
   have mb : b ∈ [a, b] := List.mem_cons_of_mem _ List.mem_cons_self

@@ -33,8 +33,9 @@ theorem isPortfolio {k : Pubkey} (h : PortfolioOf chain (key 1) (key 10) k) : k 
   exact all a mem h
 
 theorem sums : ∀ k ∈ [key 11, key 12, key 13], let m := marketAt chain k
-    heldIn chain [key 20, key 21] k (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-    heldIn chain [key 20, key 21] k (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+    heldIn chain [key 20, key 21] k (holds SIDE_LONG) ≤ m.holdersLong.toNat ∧
+    heldIn chain [key 20, key 21] k (holds SIDE_SHORT) ≤ m.holdersShort.toNat ∧
+    0 ≤ withoutHolder chain [key 20, key 21] k SIDE_LONG ∧ 0 ≤ withoutHolder chain [key 20, key 21] k SIDE_SHORT ∧
     heldIn chain [key 20, key 21] k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
     heldIn chain [key 20, key 21] k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
   kernel_facts
@@ -50,7 +51,8 @@ theorem once : ∀ p ∈ [key 20, key 21], ((positions chain p).map (·.marketId
 theorem real : ∀ p ∈ [key 20, key 21], ∀ l ∈ positions chain p,
     MarketOf chain (key 1) (key 10) l.market ∧ l.marketId = (marketAt chain l.market).marketId ∧
     (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧ (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧
-    (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
+    (l.side = SIDE_FLAT ↔ l.qty = 0) ∧
+    (l.side ≠ SIDE_FLAT → 0 < l.factor ∧ sideFactor l (marketAt chain l.market) ≤ l.factor) ∧
     (l.side ≠ SIDE_FLAT → (marketAt chain l.market).status ≠ STATUS_RESOLVED) ∧
     l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by kernel_facts
 

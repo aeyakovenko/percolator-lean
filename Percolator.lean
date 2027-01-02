@@ -5,6 +5,7 @@ import Percolator.Core.Proofs.TradeRequestBytes
 import Percolator.Core.Proofs.TradeOthers
 import Percolator.Core.Proofs.PortfolioFresh
 import Percolator.Core.Proofs.Program
+import Percolator.Core.Proofs.Described
 import Percolator.TestMatcher
 import Percolator.Oracle.Impl.Formats
 import Percolator.BufferPoolsModule
@@ -208,6 +209,7 @@ import Percolator.BufferPools.Abi.BufferPools
 import Percolator.Oracles.Abi.EwmaOracle
 import Percolator.Oracles.Proofs.EwmaCrankReal
 import Percolator.Oracles.Proofs.EwmaHistory
+import Percolator.Oracles.Proofs.EwmaDrift
 import Percolator.Oracles.Proofs.AdapterCrank
 import Percolator.Oracles.Proofs.AdapterCrankPromises
 import Percolator.Oracles.Proofs.AdapterCrankReal
@@ -413,6 +415,7 @@ import Percolator.Core.Proofs.CoveredTrade
 import Percolator.Core.Proofs.TradeAttempts
 import Percolator.Core.Proofs.TradeShows
 import Percolator.Core.Proofs.RowTables
+import Percolator.Core.Proofs.NewMoneyHistory
 import Percolator.Core.Proofs.TakeoverBooked
 import Percolator.Core.Proofs.TakeoverRow
 import Percolator.Core.Proofs.TradeSignedRow
@@ -483,6 +486,8 @@ import Percolator.Core.Proofs.TakeoverTaker
 import Percolator.Core.Proofs.TakeoverDirect
 import Percolator.Core.Proofs.TakeoverCalls
 import Percolator.Core.Proofs.TakeoverAttempts
+import Percolator.Core.Proofs.AtMostAMillionth
+import Percolator.Core.Proofs.NeverBigger
 import Percolator.Core.Proofs.TakeoverCallWorks
 import Percolator.Core.Proofs.TakeoverExamples
 import Percolator.Core.Proofs.TakeoverFilled
@@ -530,10 +535,12 @@ import Percolator.Core.Proofs.TradeWithMatcherStep
 import Percolator.Core.Proofs.TradeWithMatcherWords
 import Percolator.Matchers.Proofs.LimitExternal
 import Percolator.Core.Proofs.StoryBothWays
+import Percolator.Core.Proofs.StoryCalm
 import Percolator.Core.Proofs.StoryTwice
 import Percolator.Core.Proofs.StoryTwoVaults
 import Percolator.Core.Proofs.StoryClose
 import Percolator.Core.Proofs.StoryCrossMargin
+import Percolator.Core.Proofs.StoryCut
 import Percolator.Core.Proofs.StoryEmptySide
 import Percolator.Core.Proofs.StoryEverybodyOut
 import Percolator.Core.Proofs.StoryMatcher

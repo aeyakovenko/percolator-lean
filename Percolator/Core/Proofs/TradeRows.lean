@@ -24,7 +24,8 @@ structure Row where
   (key : Pubkey) (id : UInt64) (now : Option Position)
 
 /-- The record of position `y` in this market. -/
-def recordOf (key : Pubkey) (id : UInt64) (y : Position) : Rec.Leg := filled (opened noPosition id key) y
+def recordOf (key : Pubkey) (id : UInt64) (y : Position) : Rec.Leg :=
+  filled (opened noPosition id key) y
 
 /-- What `d` holds in this market. -/
 def Row.In (r : Row) (d : ByteArray) : Prop :=
@@ -34,7 +35,7 @@ def Row.In (r : Row) (d : ByteArray) : Prop :=
 
 /-- A portfolio as every operation leaves it: a free place is all zeros, and no market is held twice. -/
 structure Good (d : ByteArray) : Prop where
-  size : d.size = 904
+  size : d.size = 968
   free : ∀ j < 8, (positionIn d j).active = 0 → positionIn d j = noPosition
   once : ∀ i < 8, ∀ j < 8, (positionIn d i).active ≠ 0 → (positionIn d j).active ≠ 0 →
     (positionIn d i).marketId = (positionIn d j).marketId → i = j
@@ -90,7 +91,7 @@ theorem sum_upd {d d' : ByteArray} {j : Nat} {l : Rec.Leg} (upd : Upd d d' j l) 
 def held (d : ByteArray) (id : UInt64) : Position :=
   match (List.range 8).find? fun j => (positionIn d j).active != 0 && (positionIn d j).marketId == id with
   | some j => positionOf (positionIn d j)
-  | none => ⟨0, 0, 0, 0, 0, 0, 0⟩
+  | none => ⟨0, 0, 0, 0, 0, 0, 0, 0⟩
 
 theorem held_some {d : ByteArray} (good : Good d) {id : UInt64} {j : Nat} (lt : j < 8)
     (used : (positionIn d j).active ≠ 0) (is : (positionIn d j).marketId = id) :
@@ -108,7 +109,7 @@ theorem held_some {d : ByteArray} (good : Good d) {id : UInt64} {j : Nat} (lt : 
 
 theorem held_none {d : ByteArray} {id : UInt64}
     (no : ∀ j < 8, (positionIn d j).active ≠ 0 → (positionIn d j).marketId ≠ id) :
-    held d id = ⟨0, 0, 0, 0, 0, 0, 0⟩ := by
+    held d id = ⟨0, 0, 0, 0, 0, 0, 0, 0⟩ := by
   unfold held
   split
   · next i first =>
@@ -135,9 +136,9 @@ theorem Rows.untouched {d₀ d : ByteArray} {rows : List Row} (h : Rows d₀ d r
 /-! ### One fill -/
 
 theorem opened_position (id : UInt64) (key : Pubkey) :
-    positionOf (opened noPosition id key) = ⟨0, 0, 0, 0, 0, 0, 0⟩ := by
+    positionOf (opened noPosition id key) = ⟨0, 0, 0, 0, 0, 0, 0, 0⟩ := by
   have flat : ¬ SIDE_FLAT = SIDE_LONG ∧ ¬ SIDE_FLAT = SIDE_SHORT := by decide
-  change (⟨if SIDE_FLAT = SIDE_LONG then 0 else 0, if SIDE_FLAT = SIDE_SHORT then 0 else 0, 0, 0, 0, 0, 0⟩ :
+  change (⟨if SIDE_FLAT = SIDE_LONG then 0 else 0, if SIDE_FLAT = SIDE_SHORT then 0 else 0, 0, 0, 0, 0, 0, 0⟩ :
     Position) = _
   rw [ite_eq_right flat.1, ite_eq_right flat.2]
 
@@ -152,7 +153,8 @@ theorem recordOf_used (key : Pubkey) (id : UInt64) (y : Position) : (recordOf ke
 
 /-- One place got a record of a market that no other place has. -/
 theorem Rows.put {d₀ d d' : ByteArray} {rows : List Row} (h : Rows d₀ d rows) {key : Pubkey} {id : UInt64}
-    {y : Position} (new : id ∉ rows.map (·.id)) {j : Nat} (lt : j < 8) (upd : Upd d d' j (recordOf key id y))
+    {y : Position} (new : id ∉ rows.map (·.id)) {j : Nat} (lt : j < 8)
+    (upd : Upd d d' j (recordOf key id y))
     (was : (positionIn d j).active = 0 ∨ (positionIn d j).marketId = id)
     (only : ∀ k < 8, k ≠ j → (positionIn d k).active ≠ 0 → (positionIn d k).marketId ≠ id) :
     Rows d₀ d' (rows ++ [⟨key, id, some y⟩]) := by
@@ -225,14 +227,14 @@ structure Reads (f : Rec.Leg → UInt64) (g : Position → UInt64) : Prop where
   new : ∀ k i y, f (recordOf k i y) = g y
   none : ∀ y, y.lock = 0 → y.mm = 0 → y.im = 0 → g y = 0
 
-theorem Reads.zero {f : Rec.Leg → UInt64} {g : Position → UInt64} (r : Reads f g) : g ⟨0, 0, 0, 0, 0, 0, 0⟩ = 0 :=
+theorem Reads.zero {f : Rec.Leg → UInt64} {g : Position → UInt64} (r : Reads f g) : g ⟨0, 0, 0, 0, 0, 0, 0, 0⟩ = 0 :=
   r.none _ rfl rfl rfl
 
 theorem reads_lock : Reads (·.lockedMm) (·.lock) := ⟨fun _ => rfl, fun _ _ _ => rfl, fun _ h _ _ => h⟩
 theorem reads_mm : Reads (·.cachedMm) (·.mm) := ⟨fun _ => rfl, fun _ _ _ => rfl, fun _ _ h _ => h⟩
 theorem reads_im : Reads (·.cachedIm) (·.im) := ⟨fun _ => rfl, fun _ _ _ => rfl, fun _ _ _ h => h⟩
 
-theorem empty_position : positionOf noPosition = ⟨0, 0, 0, 0, 0, 0, 0⟩ := opened_position 0 Pubkey.zero
+theorem empty_position : positionOf noPosition = ⟨0, 0, 0, 0, 0, 0, 0, 0⟩ := opened_position 0 Pubkey.zero
 
 section Fill
 variable {n : Nat} {len : UInt64} {la lr lm ll : Nat} {α M P L A γ σ o ρ τ φ π μ κ : Type}
@@ -242,8 +244,8 @@ variable {n : Nat} {len : UInt64} {la lr lm ll : Nat} {α M P L A γ σ o ρ τ 
 position held now. -/
 theorem Rows.fill {d₀ d t : ByteArray} {rows : List Row} (rs : Rows d₀ d rows) (good : Good d₀) {key : Pubkey}
     {id : UInt64} (new : id ∉ rows.map (·.id)) {j : Nat} (ok : h.place (holdings a) d id key = .ok (j, t)) :
-    positionOf (positionIn t j) = held d₀ id ∧ j < 8 ∧ t.size = 904 ∧
-    ∀ y : Position, let d' := OfferCall.put t (136 + j * 96) (positionWords y)
+    positionOf (positionIn t j) = held d₀ id ∧ j < 8 ∧ t.size = 968 ∧
+    ∀ y : Position, let d' := OfferCall.put t (136 + j * 104) (positionWords y)
       Rows d₀ d' (rows ++ [⟨key, id, some y⟩]) ∧
       ∀ f g, Reads f g → sumRec f d' + (g (held d₀ id)).toNat = sumRec f d + (g y).toNat := by
   rw [← rs.untouched good new]
@@ -275,8 +277,8 @@ theorem Rows.fill {d₀ d t : ByteArray} {rows : List Row} (rs : Rows d₀ d row
 
 /-! ### The top-up -/
 
-theorem find_there {d : ByteArray} (good : Good d) {key : Pubkey} {id : UInt64} {y : Position} {j : Nat} (lt : j < 8)
-    (is : positionIn d j = recordOf key id y) : h.find (holdings a) d id key = .ok (some j) := by
+theorem find_there {d : ByteArray} (good : Good d) {key : Pubkey} {id : UInt64} {y : Position}
+    {j : Nat} (lt : j < 8) (is : positionIn d j = recordOf key id y) : h.find (holdings a) d id key = .ok (some j) := by
   cases found : h.find (holdings a) d id key with
   | error e =>
     unfold OfferCall.find at found

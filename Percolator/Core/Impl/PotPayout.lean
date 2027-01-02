@@ -5,6 +5,7 @@ import LeanSVM.Verify.HandlerForm
 import LeanSVM.Verify.VerifiedCpiHandler
 import Percolator.Records
 import Percolator.Core.Impl.Settle
+import Percolator.Core.Impl.NewMoney
 
 /-!
 # Core Op 9 `WithdrawCrossMarginBuffer` and Op 25 `WithdrawBankruptcyBuffer`: the key of a pot takes money out of it
@@ -12,7 +13,7 @@ import Percolator.Core.Impl.Settle
 One handler for both; the pot is which key and which sum of the market. The dex is only read.
 While a market is not resolved, cross-margin buffer that it needs to pay the gains it owes cannot leave.
 While positions are open, the bankruptcy buffer cannot fall below the market's share of what they are worth, and none of
-it leaves while a side has units but no contract.
+it leaves while a side has positions but no contract.
 -/
 set_option autoImplicit false
 
@@ -30,9 +31,11 @@ structure Backing where
   /-- Cross-margin buffer: what the gains of the market need, what it owes, and what it has to pay them
       (`Settle.poolFunds`). -/
   (lendBps cash owed lent : UInt64 := 0)
+  /-- Cross-margin buffer: its new money, moved on to the hour of the clock. -/
+  (newMoney : NewMoney := ⟨0, 0, 0⟩)
   /-- Bankruptcy buffer: the price, the contracts of both sides, and the share of their value that stays. -/
   (mark longs shorts stayBps : UInt64 := 0)
-  /-- Bankruptcy buffer: a side has units but no contract. Those positions are not cleared yet (`ClearPosition`). -/
+  /-- Bankruptcy buffer: a side has positions but no contract. Those positions are not cleared yet (`ClearPosition`). -/
   (uncleared : Bool := false)
 
 /-- What the instruction reads. -/
@@ -41,17 +44,17 @@ structure Seen where
   (decimals bump : UInt8)
   (backing : Backing)
 
-/-- What the market can pay winners with `crossMarginBuffer` in it. -/
-@[inline] def funds (v : Seen) (crossMarginBuffer : UInt64) : Scalar UInt64 :=
+/-- What the market can pay winners with `crossMarginBuffer` in it, `newMoney` of it new. -/
+@[inline] def funds (v : Seen) (crossMarginBuffer newMoney : UInt64) : Scalar UInt64 :=
   let b := v.backing
-  Settle.poolFunds ⟨0, 0, 0, 0, b.lendBps, false⟩ ⟨b.cash, crossMarginBuffer, b.owed, b.lent⟩
+  Settle.poolFunds ⟨0, 0, 0, 0, b.lendBps, newMoney, false⟩ ⟨b.cash, crossMarginBuffer, b.owed, b.lent⟩
 
 /-! How much has to stay in a pot: each pot has its own rule, which refuses a `rest` that is too small. -/
 
 /-- Cross-margin buffer: what the market can pay toward the gains it owes does not fall. -/
 @[inline] def crossMarginBufferStays (v : Seen) (rest : UInt64) : Scalar Unit := do
-  let before ← funds v v.held
-  let after ← funds v rest
+  let before ← funds v v.held v.backing.newMoney.money
+  let after ← funds v rest (v.backing.newMoney.take v.amount).money
   Scalar.require (Settle.least v.backing.owed before <= after) PErr.insufficientFunds
 
 /-- Bankruptcy buffer: the market's share of what the open positions of the larger side are worth, rounded up. All of it
@@ -90,7 +93,8 @@ open PotPayout in
     the pot holds, `behind` and `stays` are its rule for what has to stay, and `set` writes what is left. -/
 @[inline] def withdraw (op : UInt8) (keyIsNobody : Query (Fin PotPayout.count) 9 Bool)
     (myKey : Query (Fin PotPayout.count) 9 Bool) (held : Query (Fin PotPayout.count) 9 UInt64)
-    (behind : Query (Fin PotPayout.count) 9 Backing) (stays : Seen → UInt64 → Scalar Unit) (set : UInt64 → Writes)
+    (behind : Query (Fin PotPayout.count) 9 Backing) (stays : Seen → UInt64 → Scalar Unit)
+    (set : Seen → UInt64 → Writes)
     (_ : UInt64) :
     Handler 1 (Fin PotPayout.count) 9 Seen UInt64 where
   targets  := fun _ => mkt
@@ -110,38 +114,45 @@ open PotPayout in
     let b ← behind
     return ⟨amount, ← held, ← Dex.q.decimals dex, ← Dex.q.vaultBump dex, b⟩
   compute  := fun v _ => left stays v
-  fields   := fun _ _ _ rest => set rest
+  fields   := fun _ v _ rest => set v rest
   event    := fun v _ _ => ⟨op.toUInt64, v.amount, 0, 0, 0⟩
   after    := splAfter payment
 
 open PotPayout in
 /-- The cross-margin buffer stands behind the gains of its market until it is resolved. -/
-@[inline] def crossMarginBacked : Query (Fin PotPayout.count) 9 Backing := do
+@[inline] def crossMarginBacked (hour : UInt64) : Query (Fin PotPayout.count) 9 Backing := do
   let status ← Market.q.status mkt
   let owed ← Market.q.totalPosPnl mkt
   return { lendBps := (← Market.q.maxFrontBps mkt).toUInt64, cash := ← Market.q.realizedPool mkt,
-           owed := if status == STATUS_RESOLVED then 0 else owed, lent := ← Market.q.crossMarginLent mkt }
+           owed := if status == STATUS_RESOLVED then 0 else owed, lent := ← Market.q.crossMarginLent mkt,
+           newMoney :=
+             (⟨← Market.q.newMoney mkt, ← Market.q.newNow mkt, ← Market.q.newWindow mkt⟩ : NewMoney).rolled hour }
 
 open PotPayout in
 /-- The bankruptcy buffer stands behind the open positions of its market. -/
 @[inline] def bankruptcyBacked : Query (Fin PotPayout.count) 9 Backing := do
   let longs ← Market.q.oiLong mkt
   let shorts ← Market.q.oiShort mkt
-  let rawLong ← Market.q.rawBasisLong mkt
-  let rawShort ← Market.q.rawBasisShort mkt
+  let holdersLong ← Market.q.holdersLong mkt
+  let holdersShort ← Market.q.holdersShort mkt
   return { mark := ← Market.q.markPrice mkt, longs, shorts, stayBps := ← Market.q.minBankruptcyBufferBps mkt,
-           uncleared := longs == 0 && rawLong != 0 || shorts == 0 && rawShort != 0 }
+           uncleared := longs == 0 && holdersLong != 0 || shorts == 0 && holdersShort != 0 }
 
 open PotPayout in
-@[inline] def crossMarginBuffer (now : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 :=
+/-- Op 9. New money leaves first. -/
+@[inline] def crossMarginBuffer (clock : Handler.ClockNow) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 :=
   withdraw IxOp.withdrawCrossMarginBuffer (keyIsZero (Market.q.crossMarginBufferAuth mkt))
     (same (Market.q.crossMarginBufferAuth mkt) (.account auth)) (Market.q.crossMarginBuffer mkt)
-    crossMarginBacked crossMarginBufferStays (fun v => Market.set [.crossMarginBuffer v]) now
+    (crossMarginBacked (clock.unixTime / 3600)) crossMarginBufferStays
+    (fun v rest =>
+      let m := v.backing.newMoney.take v.amount
+      Market.set [.crossMarginBuffer rest, .newMoney m.money, .newNow m.now, .newWindow m.window])
+    clock.slot
 
 open PotPayout in
 @[inline] def bankruptcyBuffer (now : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 :=
   withdraw IxOp.withdrawBankruptcyBuffer (keyIsZero (Market.q.bankruptcyBufferAuth mkt))
     (same (Market.q.bankruptcyBufferAuth mkt) (.account auth)) (Market.q.bankruptcyBuffer mkt)
-    bankruptcyBacked bankruptcyBufferStays (fun v => Market.set [.bankruptcyBuffer v]) now
+    bankruptcyBacked bankruptcyBufferStays (fun _ v => Market.set [.bankruptcyBuffer v]) now
 
 end Percolator.Core.Impl.PotPayout

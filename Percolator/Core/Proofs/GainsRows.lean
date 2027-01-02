@@ -23,7 +23,7 @@ open Percolator.Core.Audit.NoRugText
 theorem owed_covers {c : Chain} {pid dex k : Pubkey} {ps : List Pubkey} (sane : Sane c pid dex)
     (market : MarketOf c pid dex k) (once : ps.Nodup) (are : ∀ p ∈ ps, PortfolioOf c pid dex p) :
     (ps.map (unpaidIn c k)).sum ≤ (marketAt c k).totalPosPnl.toNat :=
-  (sane.1 ps once are k market).2.2.1
+  (sane.1 ps once are k market).2.2.2.2.1
 
 theorem gone_covers (a b : Chain) (k : Pubkey) : ∀ ps : List Pubkey,
     (ps.map (unpaidIn a k)).sum ≤
@@ -224,7 +224,7 @@ theorem closeMarket_funds : GainsOpStep IxOp.closeMarket :=
 
 open Percolator.Core.Audit.Cranks in
 theorem price_funds : GainsOpStep IxOp.updateOracle :=
-  gains_of_funds Percolator.Core.itself fun d ok _ dex k is _ => by
+  gains_of_funds Percolator.Core.itself fun d ok sane dex k is _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
@@ -232,10 +232,13 @@ theorem price_funds : GainsOpStep IxOp.updateOracle :=
     have record := (price_checks call done).2.2.2.2.2.1
     obtain ⟨_, -, now, data, -, only⟩ := price_written call done
     refine .of_keys is [call.mkt.key] (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
+    have was := List.mem_singleton.mp m
     refine .of_record (a := call.mkt.before) (b := call.mkt.after) rfl rfl (data.2.2.trans record.2.2.1) (fun _ => ?_)
-      (List.mem_singleton.mp m)
-    rw [now]
-    exact Nat.min_le_right _ _
+      was
+    have lim : Limits (marketAt call.c call.mkt.key) := was ▸ ((sane dex).2.2.1 k is).1
+    change _ ≤ funds call.mkt.after
+    rw [(Percolator.Core.Audit.Cranks.price_effect call lim done).1]
+    exact Nat.le_trans (Nat.min_le_right _ _) (Proofs.NewMoney.funds_rolled call.mkt.before (hourOf call.c))
 
 open Percolator.Core.Audit.Cranks in
 theorem windDown_funds : GainsOpStep IxOp.startWindDown :=
@@ -299,6 +302,27 @@ theorem claim_funds : GainsOpStep IxOp.claimResolved :=
       · exact resolved.2.1
     · exact absurd (List.mem_singleton.mp m) (not_size is old.2.2.1 sizes.2.1)
 
+/-- A deposit that fits lowers nothing that the market can pay. -/
+private theorem funds_into (m : Rec.Market) (amount : UInt64)
+    (fits : m.crossMarginBuffer.toNat + m.crossMarginLent.toNat + amount.toNat ≤ most)
+    (sum : m.crossMarginBuffer.toNat + amount.toNat < 2 ^ 64) : funds m ≤ funds (Audit.PayIn.intoBuffer m amount) := by
+  have added := Proofs.Settle.add_toNat sum
+  have young : (UInt64.ofNat (min (m.newMoney.toNat + amount.toNat) most)).toNat =
+      min (m.newMoney.toNat + amount.toNat) most := by
+    refine UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt (Nat.min_le_right _ _) ?_)
+    decide
+  have counts : counted m ≤ counted (Audit.PayIn.intoBuffer m amount) := by
+    unfold counted inBuffer Audit.PayIn.intoBuffer
+    dsimp only
+    rw [added, young]
+    omega
+  have share := Nat.div_le_div_right (c := BPS_DEN.toNat) (Nat.mul_le_mul_right m.maxFrontBps.toNat counts)
+  change _ ≤ m.realizedPool.toNat + min (m.crossMarginBuffer + amount).toNat
+    (counted (Audit.PayIn.intoBuffer m amount) * m.maxFrontBps.toNat / BPS_DEN.toNat - m.crossMarginLent.toNat)
+  unfold funds
+  rw [added]
+  omega
+
 theorem deposit_funds (kind : Audit.PayIn.Goal) : GainsOpStep kind.op :=
   gains_of_funds Percolator.Core.itself fun d ok _ dex k is _ => by
     let call : Audit.PayIn.Call kind := { d with enough := Nat.le_of_eq (Audit.PayIn.exactCount kind d ok).symm }
@@ -315,31 +339,27 @@ theorem deposit_funds (kind : Audit.PayIn.Goal) : GainsOpStep kind.op :=
     · cases kind with
       | portfolio => exact absurd here (not_size is takes.1.2.2.1 sizes.2.1)
       | crossMarginBuffer =>
-        have gained : marketAt call.after call.goal.key = { marketAt call.c call.goal.key with
-            crossMarginBuffer := (marketAt call.c call.goal.key).crossMarginBuffer + call.amount } := got
-        refine .of_record rfl gained
+        have gained : Rec.Market.readBytes call.goal.new.data = Audit.PayIn.intoBuffer
+            (rolled (Rec.Market.readBytes call.goal.old.data) (hourOf call.c)) call.amount := got
+        obtain ⟨_, _, _, _, only_⟩ :=
+          Audit.PayIn.into_only (Rec.Market.readBytes call.goal.old.data) (hourOf call.c) call.amount
+        refine .of_record rfl (gained.trans only_)
           (data.2.2.trans
             (show (call.c.acctOrEmpty call.goal.key).data.size = _ by
               rw [← here]; exact is.2.1))
           (fun _ => ?_) here
-        have fits : (marketAt call.c call.goal.key).crossMarginBuffer.toNat + call.amount.toNat < 2 ^ 64 :=
-          (Audit.PayIn.onlyIf.1 _ call done).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-        refine Nat.le_trans (Nat.min_le_right _ _) ?_
-        have sum := Proofs.Settle.add_toNat fits
-        change funds (marketAt call.c call.goal.key) ≤ funds _
-        unfold funds
-        dsimp only
-        rw [sum]
-        have : min ((marketAt call.c call.goal.key).crossMarginBuffer.toNat +
-              (marketAt call.c call.goal.key).crossMarginLent.toNat) most * (marketAt call.c
-                  call.goal.key).maxFrontBps.toNat
-              / BPS_DEN.toNat ≤
-            min ((marketAt call.c call.goal.key).crossMarginBuffer.toNat + call.amount.toNat +
-              (marketAt call.c call.goal.key).crossMarginLent.toNat) most * (marketAt call.c
-                  call.goal.key).maxFrontBps.toNat
-              / BPS_DEN.toNat :=
-          Nat.div_le_div_right (Nat.mul_le_mul_right _ (by omega))
-        omega
+        rw [← only_]
+        have fits := (Audit.PayIn.onlyIf.1 _ call done).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+        have keeps := Proofs.NewMoney.rolled_keeps (marketAt call.c call.goal.key) (hourOf call.c)
+        refine Nat.le_trans (Nat.min_le_right _ _)
+          (Nat.le_trans (Proofs.NewMoney.funds_rolled _ (hourOf call.c)) (funds_into _ call.amount ?_ ?_))
+        · change (rolled (marketAt call.c call.goal.key) (hourOf call.c)).crossMarginBuffer.toNat +
+            (rolled (marketAt call.c call.goal.key) (hourOf call.c)).crossMarginLent.toNat + call.amount.toNat ≤ most
+          rw [keeps.2.2.1, keeps.2.2.2]
+          exact fits.2 rfl
+        · change (rolled (marketAt call.c call.goal.key) (hourOf call.c)).crossMarginBuffer.toNat + _ < 2 ^ 64
+          rw [keeps.2.2.1]
+          exact fits.1
       | bankruptcyBuffer =>
         have gained : marketAt call.after call.goal.key = { marketAt call.c call.goal.key with
             bankruptcyBuffer := (marketAt call.c call.goal.key).bankruptcyBuffer + call.amount } := got
@@ -362,15 +382,25 @@ theorem potPayout_funds (pot : Audit.PotPayout.Pot) : GainsOpStep pot.op :=
       (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with here | here | here
-    · have moved : marketAt call.after call.mkt.key = pot.take (marketAt call.c call.mkt.key) call.amount := now
-      refine .of_record rfl moved
+    · have moved : marketAt call.after call.mkt.key = pot.take call.market call.amount := now
+      obtain ⟨_, _, _, _, _, _, only_⟩ := Audit.PotPayout.take_only call
+      refine .of_record rfl (moved.trans only_)
         (data.2.2.trans
           (show (call.c.acctOrEmpty call.mkt.key).data.size = _ by
             rw [← here]; exact is.2.1))
         (fun open_ => ?_) here
-      have was : (marketAt call.c call.mkt.key).status ≠ STATUS_RESOLVED := by
-        cases pot <;> exact open_
-      exact stays was
+      rw [← only_]
+      have seen : call.market.status = call.mkt.before.status ∧ call.market.totalPosPnl = call.mkt.before.totalPosPnl ∧
+          funds call.mkt.before ≤ funds call.market := by
+        cases pot with
+        | crossMarginBuffer =>
+          have keeps := Proofs.NewMoney.rolled_keeps (marketAt call.c call.mkt.key) (hourOf call.c)
+          exact ⟨keeps.1, keeps.2.1, Proofs.NewMoney.funds_rolled _ _⟩
+        | bankruptcyBuffer => exact ⟨rfl, rfl, Nat.le_refl _⟩
+        | reward => exact ⟨rfl, rfl, Nat.le_refl _⟩
+      have stayed := stays (by rw [seen.1]; exact open_)
+      rw [seen.2.1] at stayed
+      exact Nat.le_trans (Nat.le_min.mpr ⟨Nat.min_le_left _ _, Nat.le_trans (Nat.min_le_right _ _) seen.2.2⟩) stayed
     · exact absurd here (not_size is moves.destination.2.1 sizes.1)
     · exact absurd here (not_size is moves.source.2.1 sizes.1)
 

@@ -175,38 +175,168 @@ def Fine : Prop :=
   let m := d.market.before
   (o.percProg, o.market, o.dex, o.marketId) = (d.core.key, d.market.key, m.dex, m.marketId)
 
-/-- The premium that the program reads is the one of the page. -/
-theorem premium_is (m : Percolator.Rec.Market) (slot : UInt64) :
-    UInt64.ofNat (PREM_ZERO.toNat + Core.Audit.Funding.premiumAt m slot.toNat).toNat =
-      Core.Proofs.FundingArith.stored m slot := by
-  have h := Core.Proofs.FundingArith.stored_int m slot
-  rw [show (PREM_ZERO.toNat : Int) + Core.Audit.Funding.premiumAt m slot.toNat =
-      ((Core.Proofs.FundingArith.stored m slot).toNat : Int) by omega, Int.toNat_natCast, UInt64.ofNat_toNat]
+open Percolator.Core.Proofs.FundingArith in
+/-- The program's sum of every slot since the last price is `stoodAt` of the page. -/
+theorem stoodAt_int (m : Percolator.Rec.Market) (slot : UInt64)
+    (premium : (Core.Audit.Funding.premium m).natAbs ≤ PREM_FULL.toNat)
+    (stood : (Core.Audit.Funding.stood m).natAbs ≤ MAX_STOOD.toNat) :
+    ((Core.Impl.Funding.owedAt (Core.Impl.Funding.speed m.fundingCfg (Core.Impl.Funding.top m.fundingCfg m.maxMoveBps))
+      m.premiumEwma m.premiumSlot m.premiumStood m.lastOracleSlot slot).toNat : Int) - PREM_ZERO.toNat =
+      Core.Audit.Funding.stoodAt m slot.toNat := by
+  have z := zero_nat
+  rw [show PREM_FULL.toNat = 1000000000000 by decide] at premium
+  rw [show MAX_STOOD.toNat = 1000000000000000000 by decide] at stood
+  have largest : Core.Audit.Funding.top m ≤ 6553500000000 := by
+    have cap := cap_le m.fundingCfg
+    have scale : PREM_FULL.toNat / 10000 = 100000000 := by decide
+    unfold Core.Audit.Funding.top Core.Audit.Funding.capBps
+    rw [scale]
+    omega
+  have speedMost : Core.Audit.Funding.speed m ≤ 6553500000000 := by
+    unfold Core.Audit.Funding.speed
+    split
+    · omega
+    · exact Nat.le_trans (Nat.div_le_self _ _) largest
+  have since := Core.Proofs.Settle.excess_toNat m.lastOracleSlot m.premiumSlot
+  have last := m.lastOracleSlot.toNat_lt
+  have now := slot.toNat_lt
+  have counted : (m.lastOracleSlot + Core.Impl.Settle.least (Core.Impl.Settle.excess slot m.lastOracleSlot)
+      (SLOTS_PER_8H * 10)).toNat = Core.Audit.Funding.counted m slot.toNat := by
+    have a : (Core.Impl.Settle.least (Core.Impl.Settle.excess slot m.lastOracleSlot) (SLOTS_PER_8H * 10)).toNat =
+        min (slot.toNat - m.lastOracleSlot.toNat) 720000 := by
+      rw [Core.Proofs.Settle.least_toNat, Core.Proofs.Settle.excess_toNat, eighty_nat]
+    unfold Core.Audit.Funding.counted
+    rw [eighty_page, Core.Proofs.Settle.add_toNat (by omega), a]
+  have len : (Core.Impl.Settle.excess (Core.Impl.Settle.excess (m.lastOracleSlot +
+      Core.Impl.Settle.least (Core.Impl.Settle.excess slot m.lastOracleSlot) (SLOTS_PER_8H * 10)) m.premiumSlot)
+      (Core.Impl.Settle.excess m.lastOracleSlot m.premiumSlot)).toNat =
+      Core.Audit.Funding.counted m slot.toNat - m.premiumSlot.toNat -
+        (max m.lastOracleSlot.toNat m.premiumSlot.toNat - m.premiumSlot.toNat) := by
+    rw [Core.Proofs.Settle.excess_toNat, Core.Proofs.Settle.excess_toNat, counted, since]
+    omega
+  have short : Core.Audit.Funding.counted m slot.toNat - m.premiumSlot.toNat -
+      (max m.lastOracleSlot.toNat m.premiumSlot.toNat - m.premiumSlot.toNat) ≤ 720000 := by
+    unfold Core.Audit.Funding.counted
+    rw [eighty_page]
+    omega
+  have q : (Core.Impl.Funding.left (Core.Impl.Funding.sizeOf m.premiumEwma)
+      (Core.Impl.Funding.speed m.fundingCfg (Core.Impl.Funding.top m.fundingCfg m.maxMoveBps))
+      (Core.Impl.Settle.excess m.lastOracleSlot m.premiumSlot)).toNat = Core.Audit.Funding.size m
+        (max m.lastOracleSlot.toNat m.premiumSlot.toNat - m.premiumSlot.toNat) := by
+    rw [left_toNat, sizeOf_toNat, speed_toNat, since]
+    unfold Core.Audit.Funding.size
+    rw [show m.lastOracleSlot.toNat - m.premiumSlot.toNat =
+      max m.lastOracleSlot.toNat m.premiumSlot.toNat - m.premiumSlot.toNat by omega]
+  have qMost : (Core.Impl.Funding.left (Core.Impl.Funding.sizeOf m.premiumEwma)
+      (Core.Impl.Funding.speed m.fundingCfg (Core.Impl.Funding.top m.fundingCfg m.maxMoveBps))
+      (Core.Impl.Settle.excess m.lastOracleSlot m.premiumSlot)).toNat ≤ 1000000000000 := by
+    rw [q]
+    unfold Core.Audit.Funding.size
+    omega
+  have sum : (Core.Impl.Funding.area (Core.Impl.Funding.left (Core.Impl.Funding.sizeOf m.premiumEwma)
+      (Core.Impl.Funding.speed m.fundingCfg (Core.Impl.Funding.top m.fundingCfg m.maxMoveBps))
+      (Core.Impl.Settle.excess m.lastOracleSlot m.premiumSlot))
+      (Core.Impl.Funding.speed m.fundingCfg (Core.Impl.Funding.top m.fundingCfg m.maxMoveBps))
+      (Core.Impl.Settle.excess (Core.Impl.Settle.excess (m.lastOracleSlot +
+        Core.Impl.Settle.least (Core.Impl.Settle.excess slot m.lastOracleSlot) (SLOTS_PER_8H * 10))
+        m.premiumSlot) (Core.Impl.Settle.excess m.lastOracleSlot m.premiumSlot))).toNat =
+      added m slot.toNat := by
+    rw [area_toNat _ _ _ (by omega) (by rw [speed_toNat]; omega) (by omega), len, q, speed_toNat]
+    unfold added
+    dsimp only
+    rw [List.range'_eq_map_range, List.map_map]
+    refine congrArg List.sum (List.map_congr_left fun j _ => ?_)
+    unfold Core.Audit.Funding.size
+    simp only [Function.comp_apply, Nat.mul_add]
+    omega
+  have most : added m slot.toNat ≤ 720000 * 1000000000000 := by
+    refine Nat.le_trans (added_le m slot.toNat) (Nat.mul_le_mul ?_ premium)
+    unfold Core.Audit.Funding.counted
+    rw [eighty_page]
+    omega
+  have field : (m.premiumStood.toNat : Int) = PREM_ZERO.toNat + Core.Audit.Funding.stood m := by
+    unfold Core.Audit.Funding.stood
+    omega
+  have is : Core.Audit.Funding.stoodAt m slot.toNat =
+      Core.Audit.Funding.stood m + (Core.Audit.Funding.premium m).sign * added m slot.toNat := by
+    unfold Core.Audit.Funding.stoodAt
+    rw [owedAt_added]
+    omega
+  rw [is]
+  unfold Core.Impl.Funding.owedAt
+  dsimp only
+  generalize Core.Impl.Funding.area _ _ _ = x at sum ⊢
+  split <;> rename_i h <;> rw [UInt64.le_iff_toNat_le] at h
+  · rw [Core.Proofs.Settle.add_toNat (by omega), Int.natCast_add, field, sum]
+    by_cases zero : Core.Audit.Funding.premium m = 0
+    · have : added m slot.toNat = 0 := by
+        have := added_le m slot.toNat
+        rw [zero] at this
+        simpa using this
+      simp [zero, this]
+      omega
+    · have : 0 < Core.Audit.Funding.premium m := by
+        unfold Core.Audit.Funding.premium at zero ⊢
+        omega
+      rw [Int.sign_eq_one_of_pos this]
+      omega
+  · have : Core.Audit.Funding.premium m < 0 := by
+      unfold Core.Audit.Funding.premium
+      omega
+    rw [Int.sign_eq_neg_one_of_neg this, Core.Proofs.Settle.sub_toNat (by omega)]
+    omega
+
+/-- The sum that the program reads is the one of the page, in a market that has room. -/
+theorem stood_is (m : Percolator.Rec.Market) (slot : UInt64)
+    (premium : (Core.Audit.Funding.premium m).natAbs ≤ PREM_FULL.toNat)
+    (stood : (Core.Audit.Funding.stood m).natAbs ≤ MAX_STOOD.toNat) :
+    UInt64.ofNat (PREM_ZERO.toNat + Core.Audit.Funding.stoodAt m slot.toNat).toNat =
+      Core.Impl.Funding.owedAt (Core.Impl.Funding.speed m.fundingCfg (Core.Impl.Funding.top m.fundingCfg m.maxMoveBps))
+        m.premiumEwma m.premiumSlot m.premiumStood m.lastOracleSlot slot := by
+  have h := stoodAt_int m slot premium stood
+  rw [show (PREM_ZERO.toNat : Int) + Core.Audit.Funding.stoodAt m slot.toNat =
+      ((Core.Impl.Funding.owedAt
+        (Core.Impl.Funding.speed m.fundingCfg (Core.Impl.Funding.top m.fundingCfg m.maxMoveBps))
+        m.premiumEwma m.premiumSlot m.premiumStood m.lastOracleSlot slot).toNat : Int) by omega,
+    Int.toNat_natCast, UInt64.ofNat_toNat]
+
+/-- The program's two checks of the size are `Room`. -/
+theorem room_iff (m : Percolator.Rec.Market) :
+    (Core.Impl.Funding.sizeOf m.premiumEwma <= PREM_FULL &&
+      Core.Impl.Funding.sizeOf m.premiumStood <= MAX_STOOD) = true ↔
+    (Core.Audit.Funding.premium m).natAbs ≤ PREM_FULL.toNat ∧
+      (Core.Audit.Funding.stood m).natAbs ≤ MAX_STOOD.toNat := by
+  have written : (Core.Impl.Funding.sizeOf m.premiumStood).toNat = (Core.Audit.Funding.stood m).natAbs :=
+    Core.Proofs.FundingArith.sizeOf_toNat { m with premiumEwma := m.premiumStood }
+  rw [Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq, UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le,
+    Core.Proofs.FundingArith.sizeOf_toNat, written]
 
 /-- The view of a crank for which the feed says `q`. -/
 def viewOf (q : Quote) : CrankView := ⟨(d.facts q).cfg, (d.facts q).mkt, q⟩
 
 theorem view_iff {quote : CrankCfg → Query (Fin 5) 2 Quote} {v : CrankView} :
-    (crankViewQ d.c.slot quote).eval d.inputs = .ok v ↔ Fine d ∧
+    (crankViewQ d.c.slot quote).eval d.inputs = .ok v ↔ Fine d ∧ d.Room ∧
       ∃ q, (quote (d.facts ⟨false, 0, 0⟩).cfg).eval d.inputs = .ok q ∧ v = viewOf d q := by
-  unfold crankViewQ crankMarketQ crankCfgQ crankMktQ Fine
+  unfold crankViewQ crankMarketQ crankCfgQ crankMktQ Fine Crank.Room
   constructor
   · intro h
     svm_query_ok [LeanSVM.Verify.DslIxSysvar.queryU16] at h
-    obtain ⟨⟨h2, h3, hd, hm⟩, q, hq, rfl⟩ := h
+    obtain ⟨⟨h2, h3, hd, hm⟩, mk, ⟨small, rfl⟩, q, hq, rfl⟩ := h
+    have room := (room_iff d.market.before).mp small
     exact ⟨Prod.ext (of_decide_eq_true h2).symm (Prod.ext (of_decide_eq_true h3).symm
-      (Prod.ext (of_decide_eq_true hd).symm hm.symm)), q, hq, by
+      (Prod.ext (of_decide_eq_true hd).symm hm.symm)), room, q, hq, by
         unfold viewOf Crank.facts
         dsimp only
-        rw [premium_is]
+        rw [stood_is _ _ room.1 room.2]
         rfl⟩
-  · rintro ⟨same, q, hq, rfl⟩
+  · rintro ⟨same, room, q, hq, rfl⟩
     svm_query_ok [LeanSVM.Verify.DslIxSysvar.queryU16]
     exact ⟨⟨decide_eq_true (congrArg (·.1) same).symm, decide_eq_true (congrArg (·.2.1) same).symm,
-      decide_eq_true (congrArg (·.2.2.1) same).symm, (congrArg (·.2.2.2) same).symm⟩, q, hq, by
+      decide_eq_true (congrArg (·.2.2.1) same).symm, (congrArg (·.2.2.2) same).symm⟩,
+      _, ⟨(room_iff d.market.before).mpr room, rfl⟩, q, hq, by
       unfold viewOf Crank.facts
       dsimp only
-      rw [premium_is]
+      rw [stood_is _ _ room.1 room.2]
       rfl⟩
 
 theorem feed_iff {kind : UInt8} : (liveFeedQ (l := 2) kind).eval d.inputs = .ok () ↔
@@ -236,13 +366,13 @@ theorem live_iff {see : Now → Query (Fin 5) 2 Seen} {q : Quote} {now : Now}
   exact ⟨fun ⟨_, feed, says⟩ => ⟨(feed_iff d).mp feed, says⟩, fun ⟨feed, says⟩ => ⟨(), (feed_iff d).mpr feed, says⟩⟩
 
 theorem read_iff {v : CrankView} (less : d.kind ≤ FEED_SWITCHBOARD) :
-    (handler d.kind d.c.unixTimestamp d.c.slot).read.eval d.inputs = .ok v ↔ Fine d ∧
+    (handler d.kind d.c.unixTimestamp d.c.slot).read.eval d.inputs = .ok v ↔ Fine d ∧ d.Room ∧
       ∃ q, d.Reads q ∧ v = viewOf d q := by
   change (readOf d.kind d.c.unixTimestamp d.c.slot).eval d.inputs = .ok v ↔ _
   unfold readOf
   rcases small less with is | is | is | is
   · rw [ite_eq_right (other is), ite_eq_right (other is), ite_eq_right (other is)]
-    refine (view_iff d).trans (and_congr_right fun _ => exists_congr fun q =>
+    refine (view_iff d).trans (and_congr_right fun _ => and_congr_right fun _ => exists_congr fun q =>
       and_congr_left fun _ => ?_)
     have h := live_iff d (see := seeCustom (2 : Fin 5)) (q := q) (now := ⟨d.c.slot, 0⟩) (by
         unfold reader
@@ -254,7 +384,7 @@ theorem read_iff {v : CrankView} (less : d.kind ≤ FEED_SWITCHBOARD) :
     rw [is]
     exact Iff.rfl
   · rw [ite_eq_left is]
-    refine (view_iff d).trans (and_congr_right fun _ => exists_congr fun q =>
+    refine (view_iff d).trans (and_congr_right fun _ => and_congr_right fun _ => exists_congr fun q =>
       and_congr_left fun _ => ?_)
     have h := live_iff d (q := q) (now := ⟨d.c.slot, d.c.unixTimestamp⟩)
       (see := (seePyth (2 : Fin 5) · true (.field 0 Rec.Oracle.liveFeedIdOff))) (by
@@ -264,7 +394,7 @@ theorem read_iff {v : CrankView} (less : d.kind ≤ FEED_SWITCHBOARD) :
     rw [is]
     exact Iff.rfl
   · rw [ite_eq_right (other is), ite_eq_left is]
-    refine (view_iff d).trans (and_congr_right fun _ => exists_congr fun q =>
+    refine (view_iff d).trans (and_congr_right fun _ => and_congr_right fun _ => exists_congr fun q =>
       and_congr_left fun _ => ?_)
     have h := live_iff d (see := seeChainlink (2 : Fin 5)) (q := q) (now := ⟨d.c.slot, d.c.unixTimestamp⟩) (by
         unfold reader
@@ -273,7 +403,7 @@ theorem read_iff {v : CrankView} (less : d.kind ≤ FEED_SWITCHBOARD) :
     rw [is]
     exact Iff.rfl
   · rw [ite_eq_right (other is), ite_eq_right (other is), ite_eq_left is]
-    refine (view_iff d).trans (and_congr_right fun _ => exists_congr fun q =>
+    refine (view_iff d).trans (and_congr_right fun _ => and_congr_right fun _ => exists_congr fun q =>
       and_congr_left fun _ => ?_)
     have h := live_iff d (see := seeSwitchboard (2 : Fin 5)) (q := q) (now := ⟨d.c.slot, 0⟩) (by
         unfold reader

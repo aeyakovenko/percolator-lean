@@ -90,7 +90,7 @@ theorem looks_fit {t : ByteArray} {slot : UInt64} : ∀ {es : List TrailEntry} {
       change _ + freedOf (entryPosition t s.d e) < _
       omega)
     obtain ⟨-, same, q, settled⟩ := PortfolioWritten.add_ok one
-    have more := (settleOne_exact settled).1
+    have more := (settleOne_exact room.written settled).1
     change _ = _ + freedOf (entryPosition t s.d e) at more
     dsimp only at more
     obtain ⟨s', rest⟩ := looks_fit (es := es) (s := s1) same (fun a m => each a (List.mem_cons_of_mem _ m))
@@ -107,7 +107,9 @@ theorem looks_fit {t : ByteArray} {slot : UInt64} : ∀ {es : List TrailEntry} {
 
 /-- What a turn leaves of the free money. -/
 theorem turn_free {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tally} (one : Turn comp cap last tally)
-    {s : State} {m : Seen} {l : Place} {v : Written} (h : (comp s m l).eval = .ok v) :
+    {s : State} {m : Seen} {l : Place} {v : Written}
+    (written_ : Proofs.Settle.Written m.p.trader.qty m.p.trader.factor)
+    (h : (comp s m l).eval = .ok v) :
     v.free.toNat = s.a.toNat - debtOf (whole m s.d) ∧ v.slot = s.d ∧ ∃ q q' shut, (last s m l q).eval = .ok (q', shut) ∧
       q.trader.cash.toNat ≤ needOf (whole m s.d) ∧ q.trader.mm.toNat = needOf (whole m s.d) ∧
       q.trader.im.toNat = openOf (whole m s.d) ∧
@@ -115,7 +117,7 @@ theorem turn_free {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tally}
   obtain ⟨free, spare, q, q', shut, settled, done, written, -⟩ := one h
   simp only [settleAndPayOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at settled
   obtain ⟨⟨w, q1⟩, h1, ⟨f, q2⟩, h2, rfl, rfl, rfl⟩ := settled
-  obtain ⟨-, debt, b⟩ := settleOne_exact h1
+  obtain ⟨-, debt, b⟩ := settleOne_exact (q := whole m s.d) written_ h1
   obtain ⟨left, -, b2⟩ := payOne_exact b debt h2
   obtain ⟨isFree, isSlot, -⟩ := written.state
   obtain ⟨-, -, mm, im, lock⟩ := written.trader
@@ -172,11 +174,11 @@ theorem step_ok {t : ByteArray} {e : TrailEntry} {g : Walk.Done} {v : Written} {
 
 /-- What that turn leaves. -/
 theorem step_did {t : ByteArray} {e : TrailEntry} {g g1 : Walk.Done} {v : Written} {i : Nat} (once : Once t)
-    (size : g.table.size = 904) (kept : Kept t g.table) (names : Names t e i)
+    (size : g.table.size = 968) (kept : Kept t g.table) (names : Names t e i)
     (same : positionIn g.table i = positionIn t i)
     (computed : (comp g.state ((seen (placeAt t i)).eval e.acct.data) (placeAt t i)).eval = .ok v)
     (step : (walk len chk dec comp words cap (markIf marks)).writeStep g e = .ok g1) :
-    g1.table.size = 904 ∧ g1.state = stateAfter v ∧ Kept t g1.table ∧
+    g1.table.size = 968 ∧ g1.state = stateAfter v ∧ Kept t g1.table ∧
       ∀ k ≠ i, positionIn g1.table k = positionIn g.table k := by
   obtain ⟨j, w, turned, next, table, -, legJ, legK⟩ := turn size step
   have isI : j = i := by
@@ -199,8 +201,10 @@ theorem step_did {t : ByteArray} {e : TrailEntry} {g g1 : Walk.Done} {v : Writte
 
 /-- The second pass runs to the end, if each turn can be computed from the free money that the turns before left. -/
 theorem writes_fit {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tally} (one : Turn comp cap last tally)
-    {t : ByteArray} {slot : UInt64} (once : Once t) (es : List TrailEntry) : ∀ (g : Walk.Done),
-    g.table.size = 904 → g.state.d = slot → Kept t g.table → (es.map (·.key)).Nodup →
+    {t : ByteArray} {slot : UInt64} (once : Once t) (es : List TrailEntry)
+    (written_ : ∀ e ∈ es, Proofs.Settle.Written (entryPosition t slot e).trader.qty
+      (entryPosition t slot e).trader.factor) : ∀ (g : Walk.Done),
+    g.table.size = 968 → g.state.d = slot → Kept t g.table → (es.map (·.key)).Nodup →
     (∀ e ∈ es, Names t e (recordOf t e.key) ∧ positionIn g.table (recordOf t e.key) = positionIn t (recordOf t e.key)) →
     (∀ pre e post, es = pre ++ e :: post → ∀ s : State, s.d = slot →
       s.a.toNat = g.state.a.toNat - total debtOf (pre.map (entryPosition t slot)) →
@@ -216,11 +220,12 @@ theorem writes_fit {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tally
     obtain ⟨g1, step⟩ := step_ok (len := len) (chk := chk) (dec := dec) (words := words) (cap := cap) (marks :=
         marks) once kept names same computed
     obtain ⟨size1, next, kept1, legK⟩ := step_did (cap := cap) (marks := marks) once size kept names same computed step
-    obtain ⟨left, isSlot, -⟩ := turn_free one computed
+    obtain ⟨left, isSlot, -⟩ := turn_free one (m := seenAt t e.key e.acct) (written_ e (List.mem_cons_self ..))
+      computed
     have free1 : g1.state.a.toNat = g.state.a.toNat - debtOf (entryPosition t slot e) := by
       rw [next, ← now]
       exact left
-    have rest := ih g1 size1 (by rw [next]; exact isSlot.trans now) kept1 distinct.2 (fun a m => by
+    have rest := ih (fun a m => written_ a (List.mem_cons_of_mem _ m)) g1 size1 (by rw [next]; exact isSlot.trans now) kept1 distinct.2 (fun a m => by
       obtain ⟨n, s⟩ := each a (List.mem_cons_of_mem _ m)
       refine ⟨n, (legK _ fun eq => ?_).trans s⟩
       have key := n.market
@@ -247,7 +252,7 @@ theorem pure_shrinks : Shrinks PortfolioWritten.lastPay := fun h => by
   exact ⟨Nat.le_refl _, Nat.le_refl _, Nat.le_refl _⟩
 
 theorem close_shrinks : Shrinks PortfolioWritten.lastClose := fun {s m l q q' shut} h => by
-  have stays : q' = q ∨ q'.trader = ⟨0, 0, 0, 0, 0, 0⟩ := by
+  have stays : q' = q ∨ q'.trader = ⟨0, 0, 0, 0, 0, 0, 0⟩ := by
     simp only [PortfolioWritten.lastClose, Scalar.eval_ok_bind] at h
     obtain ⟨t, -, h⟩ := h
     rw [Scalar.eval_ite] at h
@@ -276,7 +281,7 @@ theorem none_small : Small noPosition := ⟨Nat.zero_le _, Nat.zero_le _, Nat.ze
 /-- After the second pass every record is small, so the sums over them fit. -/
 theorem sums_fit {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tally} (one : Turn comp cap last tally)
     (shrinks : Shrinks last) {t : ByteArray} (once : Once t) {es : List TrailEntry} {g g' : Walk.Done}
-    (table : g.table = t) (size : t.size = 904) (distinct : (es.map (·.key)).Nodup)
+    (table : g.table = t) (size : t.size = 968) (distinct : (es.map (·.key)).Nodup)
     (free : ∀ k < 8, (positionIn t k).active = 0 → positionIn t k = noPosition)
     (each : ∀ e ∈ es, Names t e (recordOf t e.key) ∧ ∀ slot, Room (entryPosition t slot e))
     (all : ∀ k < 8, (positionIn t k).active ≠ 0 → ∃ e ∈ es, (positionIn t k).market = e.key)
@@ -296,7 +301,8 @@ theorem sums_fit {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tally} 
     have computed := now.computed
     rw [named p lt] at computed
     obtain ⟨-, -, q, q', _, done, lock, mm, im, a, b, c⟩ :=
-      turn_free one (m := seenAt g.table es[p].key es[p].acct) computed
+      turn_free one (m := seenAt g.table es[p].key es[p].acct) room.written
+        computed
     obtain ⟨m1, m2⟩ := margins_small room
     obtain ⟨s1, s2, s3⟩ := shrinks done
     change _ ≤ needOf (entryPosition g.table (state p).d es[p]) at lock

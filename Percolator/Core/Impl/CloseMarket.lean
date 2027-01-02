@@ -19,8 +19,8 @@ open CloseMarket in
 /-- Op 26: anybody closes a resolved market that holds and owes nothing. Its lamports go to the account that the
 market names in `rentTo`.
 
-Open interest, raw basis and lent cross-margin buffer are not read: in a resolved market nobody has a position any more
-and nothing is lent (`Sane`). -/
+Open interest, the numbers of positions and the lent cross-margin buffer are not read: in a resolved market nobody has
+a position any more and nothing is lent (`Sane`). -/
 @[inline] def closeMarketBase (_ : UInt64) : Handler 1 (Fin CloseMarket.count) 1 Unit Unit where
   targets := fun _ => mkt
   specs := [(mkt, Market.account { writable := true }), (dest, { writable := true })]

@@ -65,7 +65,7 @@ theorem refresh_call {c : Chain} {pid dex vault p : Pubkey} (h : Proofs.Exit.Hol
       rcases can l inside with down | resolved | active
       · exact .inl down
       · have open_ : l.side ≠ SIDE_FLAT := fun flat => Proofs.Exit.flat_not_broke r1 flat isBroke
-        exact absurd resolved (((h.ready.sane.2.1 p h.is).2.2.2 l inside).2.2.2.2.2.1 open_)
+        exact absurd resolved (((h.ready.sane.2.1 p h.is).2.2.2 l inside).2.2.2.2.2.2.1 open_)
       · exact .inr active
     exact ⟨_, r1, .inr rfl, ok, rfl, rfl, rfl, rfl, rfl,
       (writableAll _ _ (by decide) (by decide) (by decide)).2.2, .inr broke⟩
@@ -262,7 +262,7 @@ theorem clear_positions (r : Audit.ClearPosition.Call) (happ : r.Happened) {vaul
   have its : l'.market = r.mkt.key := only.2.2.2.1
   have positive : ∀ x, x ∈ positions r.after r.pfl.key →
       (x ∈ positions r.c r.pfl.key ∧ x.marketId ≠ l'.marketId) ∨
-        (x = { l' with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 } ∧
+        (x = { l' with side := SIDE_FLAT, qty := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 } ∧
           0 < l'.posPnl) := fun x m => (money.2.2 x).mp m
   have old : ∀ x ∈ positions r.after r.pfl.key, x.market ≠ r.mkt.key → x ∈ positions r.c r.pfl.key := by
     intro x member other
@@ -282,7 +282,7 @@ theorem clear_positions (r : Audit.ClearPosition.Call) (happ : r.Happened) {vaul
       rw [Proofs.Exit.one_here h.ready.sane isM h.is first its]
       simp
     have mine : ∀ x ∈ positions r.after r.pfl.key, x.market = r.mkt.key →
-        x = { l' with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 } ∧
+        x = { l' with side := SIDE_FLAT, qty := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 } ∧
           0 < l'.posPnl := fun x member here => by
       rcases positive x member with ⟨old_, apart⟩ | flat_
       · exact absurd (by rw [(h.leg old_).2, (h.leg first).2, here, its]) apart
@@ -290,7 +290,7 @@ theorem clear_positions (r : Audit.ClearPosition.Call) (happ : r.Happened) {vaul
     rw [was]
     unfold gainKept
     by_cases some : 0 < l'.posPnl
-    · have made : { l' with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 } ∈
+    · have made : { l' with side := SIDE_FLAT, qty := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 } ∈
           positions r.after r.pfl.key := (money.2.2 _).mpr (.inr ⟨rfl, some⟩)
       rw [Proofs.Exit.one_here sane market' portfolio' made its]
       simp

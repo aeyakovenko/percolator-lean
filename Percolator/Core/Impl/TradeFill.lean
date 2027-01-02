@@ -14,7 +14,7 @@ both portfolios are up to date in their other markets, reads the numbers, and wr
 namespace Percolator.Core.Impl.TradeFill
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator
-open Percolator.Core.Impl.Settle (Side Pool least greatest excess setMargins plus)
+open Percolator.Core.Impl.Settle (Side Pool least greatest excess setMargins plus contractsDown)
 open Percolator.Core.Impl.TradeStep (Terms)
 open Percolator.Core.Impl.TradeMoney (split Split.charged Split.takenOff pay)
 open Percolator.Core.Impl.TradeSides (move)
@@ -28,16 +28,19 @@ open Percolator.Core.Impl.TradeBook (bookBoth)
 structure Order where
   (qty price : UInt64)
 
-/-- Numbers of the market that a fill changes. `openLegs` counts the positions with units. -/
+/-- Numbers of the market that a fill changes. `openLegs` counts the positions with contracts, also those under one
+    contract, and `holdersLong` and `holdersShort` those of each side. -/
 structure Book where
   (long short : Side)
   pool : Pool
-  (openLegs fees premium premiumSlot fundingOwed : UInt64)
+  (holdersLong holdersShort openLegs fees premium premiumSlot fundingOwed premiumStood : UInt64)
 
 /-- A trader's position in this market. -/
 structure Position where
-  /-- Units on each side. At most one of the two is not 0. -/
+  /-- Size on each side, in millionths of a contract. At most one of the two is not 0. -/
   (long short : UInt64)
+  /-- The factor of that side when the size was written. -/
+  factor : UInt64
   /-- `lock` is the money locked for this position. -/
   (entryK unpaid mm im lock : UInt64)
 
@@ -59,37 +62,47 @@ structure Purse where
   (free locked allMm allIm : UInt64)
   sum : Tally
 
-/-- Contracts that `units` of a side are worth, rounded down. -/
-@[inline] def worth (s : Side) (units : UInt64) : Scalar UInt64 :=
-  Scalar.ite (s.units ≤ s.contracts) (Scalar.pure units) (mulDivFloor units s.contracts s.units)
-
-/-- The position after the fill, with `long` or `short` units. `money` is what is left of its lock, and the gain that
-    the market paid. As much of the lock stays as the maintenance margin needs; the second result is the rest. -/
+/-- The position after the fill, with `long` or `short` as its size. `money` is what is left of its lock, and the gain
+that the market paid. As much of the lock stays as the maintenance margin needs; the second result is the rest. -/
 @[inline] def place (t : Terms) (b : Book) (lock money unpaid long short : UInt64) :
     Scalar (Position × UInt64) := do
   let side : Side := ⟨pick long b.long.k (pick short b.short.k 0), pick long b.long.contracts b.short.contracts,
-    pick long b.long.units b.short.units⟩
-  let y ← setMargins t.toTerms side ⟨0, long + short, 0, 0, 0, 0⟩
+    pick long b.long.factor (pick short b.short.factor 0)⟩
+  let y ← setMargins t.toTerms side ⟨0, long + short, side.factor, 0, 0, 0, 0⟩
   let lock := least (least lock money) y.mm
-  return ({ long, short, entryK := side.k, unpaid, mm := y.mm, im := y.im, lock }, money - lock)
+  return ({ long, short, factor := side.factor, entryK := side.k, unpaid, mm := y.mm, im := y.im, lock }, money - lock)
+
+/-- 1 for a position. -/
+@[inline] def count (n : UInt64) : UInt64 := if n = 0 then 0 else 1
+
+/-- The number of positions after two of them change from `a`, `b` to `a'`, `b'`. -/
+@[inline] def recount (n a b a' b' : UInt64) : Scalar UInt64 := do
+  let fewer ← checkedSub n (count a + count b)
+  checkedAdd fewer (count a' + count b')
 
 /-- The buyer `a` buys from the seller `b`, in one market. -/
 @[inline] def fill (t : Terms) (o : Order) (slot : UInt64) (m : Book) (a b : Position) :
     Scalar (Book × (Position × Tally) × (Position × Tally)) := do
   let price := pick o.price o.price t.mark
-  let heldShort ← worth m.short a.short
-  let heldLong ← worth m.long b.long
+  let heldShort ← contractsDown m.short.factor a.short a.factor
+  let heldLong ← contractsDown m.long.factor b.long b.factor
   Scalar.require (0 < o.qty) PErr.invalidParams
   let s := split o.qty heldShort heldLong
   let maxGap ← bpsFloor t.mark (t.imBps - t.mmBps)
   let near : Bool := excess price t.mark + excess t.mark price ≤ maxGap
   Scalar.require (s.closes = o.qty || near) PErr.execPriceClamp
   Scalar.require (s.opens = 0 || t.active) PErr.invalidStatus
+  -- nothing is opened while a side is put out
+  Scalar.require (s.opens = 0 || (m.long.factor != 0 && m.short.factor != 0)) PErr.invalidStatus
   -- Both losses are booked first, then both gains.
   let (pool, x, y, debtA, debtB) ← bookBoth t.toTerms (pick a.long m.long.k m.short.k) (pick b.long m.long.k m.short.k)
-    m.pool ⟨a.lock, a.long + a.short, a.entryK, a.unpaid, 0, 0⟩ ⟨b.lock, b.long + b.short, b.entryK, b.unpaid, 0, 0⟩
-  let (long, sold, bought) ← move m.long b.long heldLong (s.takenOff false) (s.charged true)
-  let (short, covered, shorted) ← move m.short a.short heldShort (s.takenOff true) (s.charged false)
+    m.pool ⟨a.lock, a.long + a.short, a.factor, a.entryK, a.unpaid, 0, 0⟩
+    ⟨b.lock, b.long + b.short, b.factor, b.entryK, b.unpaid, 0, 0⟩
+  -- long: the seller takes off, the buyer adds; short: the buyer takes off, the seller adds
+  let (long, sellerLong, buyerLong) ← move m.long b.long b.factor heldLong (s.takenOff false) a.long a.factor
+    (s.charged true)
+  let (short, buyerShort, sellerShort) ← move m.short a.short a.factor heldShort (s.takenOff true) b.short b.factor
+    (s.charged false)
   let contracts := greatest long.contracts short.contracts
   let value ← mulDivCeil contracts t.mark POS_SCALE
   Scalar.require (s.opens = 0 || (contracts ≤ t.maxContracts && contracts ≤ MAX_OI && value ≤ MAX_MKT_NOTIONAL))
@@ -98,17 +111,24 @@ structure Purse where
   -- only a fill that opens or hands over moves the premium, and only where there is a fee. What the old premium added
   -- up to is written down first; a market where nobody held a unit owes nothing.
   let change : UInt64 := if s.over + s.opens != 0 && t.feeBps != 0 then 1 else 0
-  let owed := pick (m.long.units ||| m.short.units)
+  let owed := pick (m.holdersLong ||| m.holdersShort)
     (Funding.owedAt t.premSpeed m.premium m.premiumSlot m.fundingOwed t.lastSlot slot) PREM_ZERO
-  let count (n : UInt64) : UInt64 := if n = 0 then 0 else 1
-  let fewer ← checkedSub m.openLegs (count (a.long + a.short) + count (b.long + b.short))
-  let openLegs ← checkedAdd fewer
-    (count (a.long + bought + (a.short - covered)) + count (b.long - sold + (b.short + shorted)))
+  -- what was written down since the last price; it starts again in a market where nobody held a unit
+  let stood := pick (m.holdersLong ||| m.holdersShort) (m.premiumStood + owed - m.fundingOwed) PREM_ZERO
+  let holdersLong ← recount m.holdersLong a.long b.long buyerLong sellerLong
+  let holdersShort ← recount m.holdersShort a.short b.short buyerShort sellerShort
+  let openLegs ← recount m.openLegs (a.long + a.short) (b.long + b.short) (buyerLong + buyerShort)
+    (sellerLong + sellerShort)
+  -- a side without positions is whole again, and without any position no contract is open
+  let any := holdersLong ||| holdersShort
+  let long : Side := ⟨long.k, pick any long.contracts 0, pick holdersLong long.factor FACTOR_ONE⟩
+  let short : Side := ⟨short.k, pick any short.contracts 0, pick holdersShort short.factor FACTOR_ONE⟩
   let m : Book :=
-    { long, short, pool, openLegs, fees := z.fees, premium := pick change z.premium m.premium
-      premiumSlot := pick change slot m.premiumSlot, fundingOwed := pick change owed m.fundingOwed }
-  let (a, freedA) ← place t m a.lock x.cash x.unpaid (a.long + bought) (a.short - covered)
-  let (b, freedB) ← place t m b.lock y.cash y.unpaid (b.long - sold) (b.short + shorted)
+    { long, short, pool, holdersLong, holdersShort, openLegs, fees := z.fees, premium := pick change z.premium m.premium
+      premiumSlot := pick change slot m.premiumSlot, fundingOwed := pick change owed m.fundingOwed
+      premiumStood := pick change stood m.premiumStood }
+  let (a, freedA) ← place t m a.lock x.cash x.unpaid buyerLong buyerShort
+  let (b, freedB) ← place t m b.lock y.cash y.unpaid sellerLong sellerShort
   let needsA := s.charged true != 0 || !(near || z.buyerPays ≤ z.buyerGets)
   let needsB := s.charged false != 0 || !(near || z.sellerPays ≤ z.sellerGets)
   return (m, (a, ⟨debtA, freedA, z.buyerGets, z.buyerPays, needsA⟩),
@@ -117,7 +137,8 @@ structure Purse where
 /-- `x` if `b` is not 0, otherwise `y`. Number by number, because the compiler cannot yet choose between two whole
     records. -/
 @[inline] def pickPosition (b : UInt64) (x y : Position) : Position :=
-  ⟨pick b x.long y.long, pick b x.short y.short, pick b x.entryK y.entryK, pick b x.unpaid y.unpaid, pick b x.mm y.mm,
+  ⟨pick b x.long y.long, pick b x.short y.short, pick b x.factor y.factor, pick b x.entryK y.entryK,
+    pick b x.unpaid y.unpaid, pick b x.mm y.mm,
     pick b x.im y.im, pick b x.lock y.lock⟩
 
 @[inline] def pickTally (b : UInt64) (x y : Tally) : Tally :=

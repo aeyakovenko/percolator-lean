@@ -88,13 +88,19 @@ theorem held_le {d : ByteArray} (good : TradeRows.Good d) {f : Rec.Leg → UInt6
 def SoundFor (f : Offer) : Prop :=
   if f.buys then TradeEffects.Sound f.book f.x f.y else TradeEffects.Sound f.book f.y f.x
 
+theorem written_of {f : Offer} (sound : SoundFor f) : f.Written := by
+  unfold SoundFor at sound
+  split at sound
+  · exact sound.written
+  · exact ⟨sound.written.2, sound.written.1⟩
+
 theorem placed_fine {t : Impl.TradeStep.Terms} {b : Impl.TradeFill.Book} {lock money unpaid long short : UInt64}
     {x : Position} {freed : UInt64} (p : TradeFill.Placed t b lock money unpaid long short x freed)
     (one : x.long = 0 ∨ x.short = 0) : Fine x := by
   refine ⟨one, fun l s => ?_, UInt64.le_iff_toNat_le.mpr (by have := p.lock; omega)⟩
-  have none_ : long + short = 0 := by rw [← p.units.1, ← p.units.2, l, s]; rfl
-  have m := p.mm
-  have i := p.im
+  have none_ : long + short = 0 := by rw [← p.size.1, ← p.size.2, l, s]; rfl
+  have m := p.mm (.inl none_)
+  have i := p.im (.inl none_)
   rw [none_] at m i
   exact ⟨UInt64.toNat_inj.mp m, UInt64.toNat_inj.mp i⟩
 
@@ -108,14 +114,14 @@ theorem run_fine {f : Offer} {r : Result} (ok : f.run.eval = .ok r) (sound : Sou
   all_goals
     simp only [e, ite_true, ite_false, Bool.false_eq_true] at done sound filled ⊢
     have one := TradeEffects.one_side_after filled sound
-    obtain ⟨_, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, -, -, -, -, -, -, pa, pb, -⟩ := done
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, -, -, -, -, -, -, pa, pb, -⟩ := done
   · exact ⟨placed_fine pb one.2, placed_fine pa one.1⟩
   · exact ⟨placed_fine pa one.1, placed_fine pb one.2⟩
 
 /-! ### The sums over the records -/
 
 theorem sum_ok {n : Nat} {a : Fin n} {d : ByteArray} {off : Nat} {f : Rec.Leg → UInt64} {v : UInt64}
-    (reads : ∀ j, byteArrayReadU64 d (136 + j * 96 + off) = f (positionIn d j))
+    (reads : ∀ j, byteArrayReadU64 d (136 + j * 104 + off) = f (positionIn d j))
     (ok : OfferCall.sumOf (holdings a) d off = .ok v) : v.toNat = sumRec f d := by
   unfold OfferCall.sumOf at ok
   have same : ((List.range (holdings a).count.toNat).map fun j =>
@@ -408,19 +414,22 @@ theorem after_ok (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecords.
     have run := (fills p hp).1
     rw [← hO] at run
     exact (markets _ (member _ (List.fst_mem_of_mem_zipIdx hp))).small _ _ _ run
+  have written : ∀ p ∈ done.zipIdx, (O p).Written := fun p hp => by
+    rw [← hO]
+    exact written_of ((markets _ (member _ (List.fst_mem_of_mem_zipIdx hp))).sound _ _)
   have inT : Within p (takers (results vs')) := by
     refine within_ok purseT goodT doneIds (by omega) oldA (fun w hw => ?_) fun w hw => ?_
     all_goals
       rw [res, takers, List.map_map] at hw
       obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hw
-    · exact (run_keeps (fills p hp).1).1.lock.1
+    · exact (run_keeps (written p hp) (fills p hp).1).1.lock.1
     · exact (margins p hp).1
   have inM : Within q (lps (results vs')) := by
     refine within_ok purseM goodM doneIds (by omega) oldB (fun w hw => ?_) fun w hw => ?_
     all_goals
       rw [res, lps, List.map_map] at hw
       obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hw
-    · exact (run_keeps (fills p hp).1).2.1.lock.1
+    · exact (run_keeps (written p hp) (fills p hp).1).2.1.lock.1
     · exact (margins p hp).2
   -- the settlement
   change (Scalar.eval _) = _ at settled_

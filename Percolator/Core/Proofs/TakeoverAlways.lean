@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TakeoverAllowed
+import Percolator.Core.Proofs.TakeoverKeeps
 import Percolator.Core.Proofs.MoneyFits
 
 /-! # Sentence 2, the part about the numbers: a takeover that is allowed is never refused -/
@@ -22,15 +23,21 @@ theorem small_margins {t : Impl.TradeStep.Terms} {m : Book} {x : Position} (limi
   have side : (sideAt m x).contracts.toNat ≤ 10 ^ 13 ∧ (sideAt m x).contracts.toNat * t.mark.toNat ≤ 10 ^ 23 := by
     unfold sideAt
     split
-    · exact limits.long.2.2
-    · exact limits.short.2.2
+    · exact limits.long
+    · exact limits.short
+  have inside : Settle.contractsNat (sideAt m x) (x.long + x.short) x.factor ≤ (sideAt m x).contracts.toNat := by
+    unfold Settle.contractsNat
+    rcases n.fit with z | ⟨pos, le⟩
+    · rw [z, show (0 : UInt64).toNat = 0 from rfl, Nat.zero_mul, Settle.ceilDiv_eq, Nat.zero_add]
+      exact Nat.le_trans (Nat.le_of_eq (Nat.div_eq_zero_iff.mpr (by omega))) (Nat.zero_le _)
+    · exact TakeoverHelps.ceil_le (Nat.mul_pos pos (by decide)) le
   obtain ⟨y, g, -, b⟩ := TradeWorks.setMargins_works (t := t.toTerms) (s := sideAt m x)
-    (x := ⟨0, x.long + x.short, 0, 0, 0, 0⟩) ⟨limits.bps.1, limits.bps.2.1⟩ limits.minimum side.1 side.2
-    (UInt64.le_iff_toNat_le.mp n.part)
+    (x := ⟨0, x.long + x.short, x.factor, 0, 0, 0, 0⟩) ⟨limits.bps.1, limits.bps.2.1⟩ limits.minimum side.1 side.2
+    n.fit.written inside
   refine ⟨?_, ?_⟩
   · rw [n.now.mm, n.now.im]
     exact TakeoverRuns.margin_order limits.order
-  · rw [n.now.im, ← (Settle.setMargins_ok g).2.2]
+  · rw [n.now.im, ← (Settle.setMargins_ok n.fit.written g).2.2]
     exact b
 
 /-- The sums in the header, as sums over the positions. -/
@@ -124,7 +131,7 @@ theorem taken_works {held asks need smallest : UInt64} (le : need ≤ held)
   rw [e, s, e]
   exact k
 
-theorem empty_read : positionOf noPosition = ⟨0, 0, 0, 0, 0, 0, 0⟩ := rfl
+theorem empty_read : positionOf noPosition = ⟨0, 0, 0, 0, 0, 0, 0, 0⟩ := rfl
 
 /-- The money of a market and two portfolios is in one vault. -/
 theorem money_fits {c : Chain} {pid dex vault k a b : Pubkey} (covers : VaultCovers c pid dex vault) (two : a ≠ b)
@@ -146,7 +153,7 @@ theorem money_fits {c : Chain} {pid dex vault k a b : Pubkey} (covers : VaultCov
 theorem legs_counted {h : Hit} (sane : Sane h.before h.pid h.dex) (is : PortfolioOf h.before h.pid h.dex h.loser)
     (isM : MarketOf h.before h.pid h.dex h.market) (some : h.x.side ≠ SIDE_FLAT) :
     1 ≤ (bookOf h.m).openLegs.toNat := by
-  obtain ⟨-, -, -, count⟩ := sane.1 [h.loser] (by simp) (fun q hq => List.mem_singleton.mp hq ▸ is) _ isM
+  obtain ⟨-, -, -, -, -, count⟩ := sane.1 [h.loser] (by simp) (fun q hq => List.mem_singleton.mp hq ▸ is) _ isM
   rcases one_record (k := h.market) sane is with e | ⟨l, e, -, -⟩
   · refine absurd ?_ some
     unfold Hit.x positionAt
@@ -161,6 +168,32 @@ theorem legs_counted {h : Hit} (sane : Sane h.before h.pid h.dex) (is : Portfoli
     rw [ite_eq_right (x ▸ some)] at count
     exact count
 
+/-- The loser is one of the holders on the side of the position, and of no other. -/
+theorem holder_counted {h : Hit} (sane : Sane h.before h.pid h.dex) (is : PortfolioOf h.before h.pid h.dex h.loser)
+    (isM : MarketOf h.before h.pid h.dex h.market) :
+    (Impl.TradeFill.count (positionOf h.x).long).toNat ≤ h.m.holdersLong.toNat ∧
+      (Impl.TradeFill.count (positionOf h.x).short).toNat ≤ h.m.holdersShort.toNat := by
+  have t : Tidy h.x := tidy sane is _
+  have sums := sane.1 [h.loser] (by simp) (fun q hq => List.mem_singleton.mp hq ▸ is) _ isM
+  have one (k : UInt8) (ne : k ≠ SIDE_FLAT) : heldIn h.before [h.loser] h.market (holds k) = holds k h.x := by
+    unfold heldIn Hit.x positionAt
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    change ((legsIn h.before h.loser h.market).map (holds k)).sum = _
+    rcases one_record (k := h.market) sane is with e | ⟨l, e, -, -⟩
+    · rw [e]
+      have : holds k noPosition = 0 := by
+        unfold holds
+        rw [ite_eq_right (fun e => ne (e.symm.trans rfl))]
+      exact this.symm
+    · rw [e]
+      simp
+  have counts := holds_counted t
+  have number (q : UInt64) : (Impl.TradeFill.count q).toNat = TradeEffects.counted q := by
+    unfold Impl.TradeFill.count TradeEffects.counted
+    split <;> rfl
+  rw [number, number, counts.1, counts.2, ← one SIDE_LONG (by decide), ← one SIDE_SHORT (by decide)]
+  exact ⟨sums.1, sums.2.1⟩
+
 -- Otherwise Lean compares two records by reading their bytes.
 attribute [local irreducible] TradeDone.read TradeDone.purseOf TakeoverText.positionAt marketAt portfolioAt
 
@@ -174,18 +207,22 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
       TakeoverText.cash l + h.gains h.loser < l.totalMm.toNat ∨
         l.capital.toNat + h.x.lockedMm.toNat + h.x.posPnl.toNat < h.x.cachedMm.toNat * 3 / 5)
     (contract : 0 < h.held)
-    (rule : h.qty = h.needed ∨ (h.smallest ≤ h.qty ∧ h.smallest ≤ (h.held - h.qty) / 2))
+    (rule : h.qty = h.needed ∨
+      (h.smallest ≤ h.qty ∧ h.smallest ≤ (h.held - h.qty) / 2 ∧ h.neededAfter ≤ h.needed - h.qty))
     (ready : let t := portfolioAt h.before h.taker
       h.y = noPosition ∧ t.totalLockedMm = t.totalMm ∧
         t.totalIm.toNat + h.x.cachedIm.toNat ≤ TakeoverText.cash t)
-    (legs : h.m.activeLegs.toNat < 2 ^ 63) {gains other : UInt64}
+    (fit : CountsFit h.m) {gains other : UInt64}
     (gainsAre : gains.toNat = min (h.gains h.loser) (2 ^ 64 - 1)) :
     ∃ r, (Impl.Takeover.takeOver (termsOf h.m) h.m.liqFeeBps h.asks gains true other (bookOf h.m)
       (read h.before h.loser h.market) (read h.before h.taker h.market)
       (purseOf h.before h.loser) (purseOf h.before h.taker)).eval = .ok r := by
+  have legs : h.m.activeLegs.toNat < 2 ^ 63 := Nat.lt_trans fit.1 (by decide)
+  have holdersL : h.m.holdersLong.toNat < 2 ^ 63 := Nat.lt_trans fit.2.1 (by decide)
+  have holdersS : h.m.holdersShort.toNat < 2 ^ 63 := Nat.lt_trans fit.2.2 (by decide)
   have tx : Tidy h.x := tidy sane is1 _
   have ex : read h.before h.loser h.market = positionOf h.x := read_is _ _ _
-  have ey : read h.before h.taker h.market = ⟨0, 0, 0, 0, 0, 0, 0⟩ :=
+  have ey : read h.before h.taker h.market = ⟨0, 0, 0, 0, 0, 0, 0, 0⟩ :=
     (read_is _ _ _).trans ((congrArg positionOf ready.1).trans empty_read)
   have limits := limits_of (sane.limits _ isM)
   have n := numbers sane is1 isM up1
@@ -194,6 +231,7 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
   have sum2 := small_sums sane is2 up2
   have money := money_fits covers two isM is1 is2
   have one := legs_counted sane is1 isM some
+  have mine := holder_counted sane is1 isM
   obtain ⟨p1, p2, p3⟩ := purse_is h.before h.loser
   obtain ⟨q1, q2, q3⟩ := purse_is h.before h.taker
   have q4 : (purseOf h.before h.taker).allIm = (portfolioAt h.before h.taker).totalIm := by
@@ -203,29 +241,27 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
     unfold TradeDone.purseOf
     rfl
   have rate : h.m.liqFeeBps.toNat ≤ 10 ^ 4 := by
-    obtain ⟨-, -, -, -, -, -, -, -, ⟨fee, order, -⟩, top, -⟩ := sane.limits _ isM
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, ⟨fee, order, -⟩, top, -⟩ := sane.limits _ isM
     exact UInt64.le_iff_toNat_le.mp (UInt64.le_trans fee (UInt64.le_trans order top))
   have mark : 0 < (termsOf h.m).mark := UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun e =>
     priced (UInt64.toNat_inj.mp e))
-  obtain ⟨sc, su⟩ := side_of tx some h.m
+  obtain ⟨sc, sf⟩ := side_of tx some h.m
   have units := units_of tx
-  have raw : h.x.rawBasis ≠ 0 := fun e => some (tx.empty.mpr e)
+  have raw : h.x.qty ≠ 0 := fun e => some (tx.empty.mpr e)
+  have fx : (positionOf h.x).factor = h.x.factor := rfl
   change Numbers (termsOf h.m) (bookOf h.m) _ at n
   rw [ex] at n holds ⊢
   rw [ey]
-  have side : (⟨0, (sideAt (bookOf h.m) (positionOf h.x)).contracts, (sideAt (bookOf h.m) (positionOf h.x)).units⟩ :
+  have side : (⟨0, (sideAt (bookOf h.m) (positionOf h.x)).contracts, (sideAt (bookOf h.m) (positionOf h.x)).factor⟩ :
       Impl.Settle.Side) = h.side := by
-    rw [sc, su]
+    rw [sc, sf]
     rfl
-  have words : h.held = TradeSides.worth (sideAt (bookOf h.m) (positionOf h.x)).units.toNat
-      (sideAt (bookOf h.m) (positionOf h.x)).contracts.toNat
-      ((positionOf h.x).long + (positionOf h.x).short).toNat := by
-    rw [sc, su, units]
-    exact contracts_is _
-  refine TakeoverRuns.nobody_is_blocked limits mark rate ?_ n.part n.now
-    ⟨⟨holds.lock, holds.mm, holds.im⟩, ⟨by omega, sum1.2⟩, holds.fresh⟩ (words ▸ contract) ?_ ?_ fresh ?_ sum2 ?_ money
-    ⟨one, legs⟩
-  · -- one side has units, the other has none
+  have heldWords : h.held = h.x.qty.toNat * (sideFactor h.x h.m).toNat / (h.x.factor.toNat * Percolator.PARTS.toNat) :=
+    rfl
+  refine TakeoverRuns.nobody_is_blocked limits mark rate ?_ n.fit n.now
+    ⟨⟨holds.lock, holds.mm, holds.im⟩, ⟨by omega, sum1.2⟩, holds.fresh⟩ ?_ ?_ ?_ fresh ?_ sum2 ?_ money
+    ⟨⟨mine.1, holdersL⟩, mine.2, holdersS⟩ ⟨one, legs⟩
+  · -- one side has a size, the other has none
     intro e
     rcases n.oneSide with z | z
     · have w : (positionOf h.x).short = 0 := e ▸ z
@@ -234,28 +270,77 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
     · have w : (positionOf h.x).long = 0 := e.symm ▸ z
       rw [z, w] at units
       exact raw units.symm
+  · rw [units, fx, sf, ← heldWords]
+    exact contract
   · refine allowed_works (by omega) holds.lock short ?_
     rw [p1, p2, p3]
     refine why.imp (fun k => ?_) id
     unfold TakeoverText.cash at k
     have := (portfolioAt h.before h.loser).totalMm.toNat_lt
     omega
-  · intro s held smallest need h1 h2 h3
+  · intro s held size smallest need h1 h1b h2 h3
     have es : s = h.side := side
-    rw [es] at h1 h2 h3
-    rw [units] at h1
-    obtain ⟨w1, w2, w3⟩ := words_of h1 h2 h3
-    refine taken_works ?_ ?_
-    · rw [UInt64.le_iff_toNat_le]
+    rw [es] at h1 h1b h2 h3 ⊢
+    rw [units, fx] at h1 h1b ⊢
+    obtain ⟨w1, w2, w3⟩ := words_of tx.written h1 h2 h3
+    have sized : contractsUp h.x h.m = size.toNat := size_words tx.written h1b
+    have up : held.toNat ≤ size.toNat := by
+      rw [← w1, ← sized]
+      exact contracts_le_up _ _
+    have needLe : need.toNat ≤ held.toNat := by
       rcases TakeoverPiece.needed_ok h3 with e | ⟨_, -, -, -, k⟩
       · rw [e]
         exact Nat.le_refl _
       · omega
-    · have w4 : h.qty = min h.asks.toNat need.toNat := by
-        unfold Hit.qty
-        rw [w3]
-      rw [w1, w2, w3, w4] at rule
-      exact rule
+    have w4 : h.qty = min h.asks.toNat need.toNat := by
+      unfold Hit.qty
+      rw [w3]
+    have amounts_ : min h.asks.toNat need.toNat = need.toNat ∨ (smallest.toNat ≤ min h.asks.toNat need.toNat ∧
+        smallest.toNat ≤ (held.toNat - min h.asks.toNat need.toNat) / 2) := by
+      rw [← w1, ← w2, ← w3, ← show h.qty = min h.asks.toNat h.needed from rfl]
+      exact rule.imp id fun k => ⟨k.1, k.2.1⟩
+    obtain ⟨qty, taken_⟩ := taken_works (UInt64.le_iff_toNat_le.mpr needLe) amounts_
+    refine ⟨qty, taken_, ?_⟩
+    have q := (TakeoverPiece.taken_ok taken_).1
+    have qtyIs : h.qty = qty.toNat := by rw [w4, q]
+    have qtyLe : qty ≤ held := UInt64.le_iff_toNat_le.mpr (by omega)
+    by_cases all : qty = need
+    · exact .inl all
+    refine .inr fun fee kept mm still feeRun keptIs mmIs stillRun => ?_
+    have less : h.neededAfter ≤ h.needed - h.qty := by
+      rcases rule with e | k
+      · exact absurd (UInt64.toNat_inj.mp (show qty.toNat = need.toNat by omega)) all
+      · exact k.2.2
+    obtain ⟨-, feeNat⟩ := Takeover.feeFor_ok feeRun
+    have lockIs : (positionOf h.x).lock = h.x.lockedMm := rfl
+    have feeIs : h.fee = fee.toNat := by
+      unfold Hit.fee
+      rw [feeNat, qtyIs, sized, lockIs]
+      rfl
+    have fits : fee ≤ h.x.lockedMm := UInt64.le_iff_toNat_le.mpr (by
+      have : h.x.lockedMm.toNat * qty.toNat / size.toNat ≤ h.x.lockedMm.toNat :=
+        Nat.div_le_of_le_mul (by
+          rw [Nat.mul_comm size.toNat]
+          exact Nat.mul_le_mul_left _ (by omega))
+      rw [lockIs] at feeNat
+      omega)
+    have keptRest : kept = h.rest.qty := by
+      have pos : 0 < h.x.factor.toNat := tx.written.resolve_left raw
+      have parts : TradeSides.partsNat h.side.factor h.x.qty h.x.factor =
+          h.x.qty.toNat * (sideFactor h.x h.m).toNat / h.x.factor.toNat := by
+        unfold TradeSides.partsNat
+        rw [Nat.max_eq_left (by omega)]
+        rfl
+      change _ = (h.x.qty.toNat * (sideFactor h.x h.m).toNat / h.x.factor.toNat - h.qty * Audit.PARTS).toUInt64
+      rw [← parts, ← keptIs, qtyIs, show Percolator.PARTS.toNat = Audit.PARTS from rfl, Nat.add_sub_cancel]
+      exact UInt64.ofNat_toNat.symm
+    have mmRest : mm.toNat = marginNeeded h.rest h.m h.m.mmBps := by
+      rw [mmIs, keptRest]
+      exact rest_margin h h.m.mmBps
+    have after := after_words h2 w1 qtyIs qtyLe feeIs fits mmRest stillRun
+    have sub := Settle.sub_toNat (a := need) (b := qty) (by omega)
+    rw [UInt64.le_iff_toNat_le, sub, ← after, ← w3, ← qtyIs]
+    exact less
   · rw [q2, q3]
     exact ready.2.1
   · rw [q1, q2, q4]

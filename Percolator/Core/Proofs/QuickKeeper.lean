@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.QuickKeeperArith
 import Percolator.Core.Proofs.QuickKeeperLocks
+import Percolator.Core.Proofs.FactorTop
 
 /-! # What a keeper that is quick enough saves the bankruptcy buffer (percolator-lean#450)
 
@@ -12,7 +13,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.QuickKeeper
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
-open Percolator.Core.Proofs.Lent (held open_)
+open Percolator.Core.Proofs.Lent (held)
 open Percolator.Core.Proofs.LateKeeper
 open Percolator.Core.Proofs.Never (path_append)
 
@@ -68,45 +69,112 @@ theorem Ready.more {c : Chain} {pid dex k : Pubkey} {start allowed allowed' N G 
   Int.le_trans (ready ps once all) (Int.mul_le_mul_of_nonneg_right (by omega)
     (Int.mul_nonneg (by decide) (Int.natCast_nonneg _)))
 
+theorem int_sum_zero {α : Type} (f : α → Int) : ∀ L : List α, (∀ x ∈ L, f x = 0) → (L.map f).sum = 0
+  | [], _ => rfl
+  | x :: L, zero => by
+    rw [List.map_cons, List.sum_cons, zero x List.mem_cons_self,
+      int_sum_zero f L fun y h => zero y (List.mem_cons_of_mem _ h), Int.add_zero]
+
 /-! ### The start -/
 
-/-- The units of a position are a part of its side. -/
-theorem part_of {c : Chain} {pid dex k p : Pubkey} (sane : Sane c pid dex) (market : MarketOf c pid dex k)
-    (is : PortfolioOf c pid dex p) {l : Rec.Leg} (mem : l ∈ held c p k) :
-    l.rawBasis ≠ 0 ∧ l.rawBasis ≤ sideUnits l (marketAt c k) ∧
-      l.rawBasis.toNat ≤ (if l.side = SIDE_LONG then (marketAt c k).rawBasisLong
-        else (marketAt c k).rawBasisShort).toNat := by
-  obtain ⟨inside, side, at_⟩ := mem_held.mp mem
-  have shape := (sane.2.1 p is).2.2.2 l inside
-  have sums := sane.1 [p] (by simp) (by simpa using is) k market
-  have one (s : UInt8) (on : l.side = s) : l.rawBasis.toNat ≤ heldIn c [p] k (units s) := by
-    have : units s l ≤ (((positions c p).filter (·.market = k)).map (units s)).sum :=
-      Proofs.SaneStep.le_sum (units s) (List.mem_filter.mpr ⟨inside, decide_eq_true at_⟩)
-    unfold heldIn
-    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
-    refine Nat.le_trans (Nat.le_of_eq ?_) this
-    unfold units
-    rw [ite_eq_left on]
-  have ne : SIDE_SHORT ≠ SIDE_LONG := by decide
-  refine ⟨fun z => side (shape.2.2.2.2.1.mpr z), ?_⟩
-  unfold sideUnits
-  rcases shape.2.2.2.1 with flat | long | short_
-  · exact absurd flat side
-  · have le := Nat.le_trans (one _ long) sums.1
-    simp only [long, beq_self_eq_true, ite_true]
-    exact ⟨UInt64.le_iff_toNat_le.mpr le, le⟩
-  · have le := Nat.le_trans (one _ short_) sums.2.1
-    simp only [short_, beq_iff_eq, ne, ite_false]
-    exact ⟨UInt64.le_iff_toNat_le.mpr le, le⟩
-
 /-- In an uncut market a settled position with a full lock lacks nothing. -/
-theorem full_wants {c : Chain} {pid dex k p : Pubkey} (sane : Sane c pid dex) (market : MarketOf c pid dex k)
+theorem full_wants {c : Chain} {pid dex k p : Pubkey} (sane : Sane c pid dex) (tops : Tops c pid)
     (is : PortfolioOf c pid dex p) (uncut : Uncut (marketAt c k)) {l : Rec.Leg} (mem : l ∈ held c p k)
     (settled : l.entryK = index (marketAt c k) l.side) (lock : mm l (marketAt c k) ≤ l.lockedMm.toNat)
     {move N free : Nat} {G : Nat → Nat} (cover : Cover move (marketAt c k).mmBps.toNat N free G) {j : Nat}
     (le : j ≤ free) : wants N (G j) (marketAt c k) l = 0 := by
-  obtain ⟨some, part, -⟩ := part_of sane market is mem
-  exact wants_full settled (margin_covers cover le (Nat.le_trans (mm_uncut uncut some part) lock))
+  obtain ⟨inside, side, -⟩ := mem_held.mp mem
+  have shape := (sane.2.1 p is).2.2.2 l inside
+  have some : l.qty ≠ 0 := fun z => side (shape.2.2.2.2.1.mpr z)
+  obtain ⟨same, pos⟩ := written_at_one sane is uncut mem (tops.held is k l mem)
+  exact wants_full settled (qty_le_contracts same pos)
+    (margin_covers cover le (Nat.le_trans (mm_value some) lock))
+
+/-! ### How far the index is from where a position was settled -/
+
+/-- No position of the market was settled more than `D` index units above where its side stands now. -/
+def Near (c : Chain) (pid dex k : Pubkey) (D : Nat) : Prop := ∀ p, PortfolioOf c pid dex p → ∀ l ∈ held c p k,
+  (l.entryK.toNat : Int) - (index (marketAt c k) l.side).toNat ≤ D
+
+/-- So near, no booking takes everything: on an uncut side the index has moved by less than a field holds. -/
+theorem near_fit {c : Chain} {pid dex k p : Pubkey} {D : Nat} (sane : Sane c pid dex) (tops : Tops c pid)
+    (is : PortfolioOf c pid dex p) (uncut : Uncut (marketAt c k)) (near : Near c pid dex k D)
+    (small : D ≤ 10000000000000000) {l : Rec.Leg} (mem : l ∈ held c p k) :
+    -(2 ^ 64 - 1) < (((index (marketAt c k) l.side).toNat : Int) - l.entryK.toNat) * (Audit.FACTOR_ONE : Nat) /
+      (l.factor.toNat : Int) := by
+  obtain ⟨same, pos⟩ := written_at_one sane is uncut mem (tops.held is k l mem)
+  have one : l.factor.toNat = Audit.FACTOR_ONE := by
+    rw [← same]
+    unfold sideFactor
+    split
+    · exact uncut.1
+    · exact uncut.2
+  have := near p is l mem
+  rw [one, Int.mul_ediv_cancel _ (by omega)]
+  omega
+
+theorem near_losses {c : Chain} {pid dex k : Pubkey} {D : Nat} (sane : Sane c pid dex) (tops : Tops c pid)
+    (uncut : Uncut (marketAt c k)) (near : Near c pid dex k D) (small : D ≤ 10000000000000000) :
+    LossesFit c pid dex k := by
+  intro p is l mem at_
+  have mem : l ∈ held c p k := List.mem_filter.mpr ⟨mem, decide_eq_true at_⟩
+  obtain ⟨inside, side, -⟩ := mem_held.mp mem
+  have shape := (sane.2.1 p is).2.2.2 l inside
+  have some : l.qty ≠ 0 := fun z => side (shape.2.2.2.2.1.mpr z)
+  have fit := near_fit sane tops is uncut near small mem
+  obtain ⟨same, pos⟩ := written_at_one sane is uncut mem (tops.held is k l mem)
+  have one : l.factor.toNat = Audit.FACTOR_ONE := by
+    rw [← same]
+    unfold sideFactor
+    split
+    · exact uncut.1
+    · exact uncut.2
+  have exact_ : (((index (marketAt c k) l.side).toNat : Int) - l.entryK.toNat) * (Audit.FACTOR_ONE : Nat) /
+      (l.factor.toNat : Int) = ((index (marketAt c k) l.side).toNat : Int) - l.entryK.toNat := by
+    rw [one, Int.mul_ediv_cancel _ (by omega)]
+  have low := near p is l mem
+  have moved_ := moved_exact l (index (marketAt c k) l.side) fit
+  rw [moved_, exact_]
+  have unit : ((POS_SCALE.toNat : Int) * K_SCALE.toNat * (Audit.PARTS : Nat)) = 10000000000000000 := by decide
+  have most : Impl.Settle.most.toNat = 18446744073709551615 := by decide
+  rw [unit, most]
+  refine (Int.le_ediv_iff_mul_le (by decide)).mpr ?_
+  have q : l.qty.toNat < 18446744073709551616 := l.qty.toNat_lt
+  have d : -(10000000000000000 : Int) ≤
+      min (((index (marketAt c k) l.side).toNat : Int) - l.entryK.toNat) (2 ^ 64 - 1) := by omega
+  have := Int.mul_le_mul_of_nonneg_left d (Int.natCast_nonneg l.qty.toNat)
+  omega
+
+/-- A price update of an uncut market moves the index of a position's side down by at most a full step. -/
+theorem index_fall (dep : Deployment) (dex k p : Pubkey) (a b : Chain) (e : TxEntry) (s : Step dep dex k a e b)
+    (price : UpdatesPrice k e) (is : PortfolioOf a dep.progId dex p) (uncut : Uncut (marketAt a k)) {l : Rec.Leg}
+    (mem : l ∈ held a p k) :
+    ((index (marketAt a k) l.side).toNat : Int) - (index (marketAt b k) l.side).toNat ≤ fullStep (marketAt a k) := by
+  have sane := (Never.reached_sane Never.opsStep s.reached).2 dex
+  have tops : Tops a dep.progId := FactorTop.reached_top dep a s.reached
+  obtain ⟨isSide, -, -, -, holders⟩ := position_facts dep dex k p a s.reached is l mem
+  obtain ⟨same, pos⟩ := written_at_one sane is uncut mem (tops.held is k l mem)
+  have one : (factorOf (marketAt a k) l.side).toNat = Audit.FACTOR_ONE := by
+    rw [← sideFactor_eq]
+    unfold sideFactor
+    split
+    · exact uncut.1
+    · exact uncut.2
+  obtain ⟨down, -, sides⟩ := price_sides dep dex k a b e s price holders
+  have fall := (sides l.side isSide).2
+  rw [one, Int.natCast_mul] at fall
+  have unit : Audit.FACTOR_ONE = 1000000000000000000 := by decide +kernel
+  rw [unit] at fall
+  omega
+
+theorem full_step_small {m : Rec.Market} (limits : Positions.Limits m) :
+    fullStep m ≤ MAX_PRICE.toNat * m.maxMoveBps.toNat := by
+  have price : m.markPrice.toNat ≤ MAX_PRICE.toNat :=
+    UInt64.le_iff_toNat_le.mp limits.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have scale_ : K_SCALE.toNat = 10000 := by decide
+  unfold fullStep
+  rw [scale_]
+  exact Nat.le_trans (Nat.div_mul_le_self _ _) (Nat.mul_le_mul_right _ price)
 
 /-! ### An instruction that is no price update -/
 
@@ -135,14 +203,17 @@ theorem mark_stays (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntr
 
 /-- The rounding of the two portfolios that an instruction can change. -/
 theorem want_step (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntry) (s : Step dep dex k a e b)
-    (quiet : ¬ UpdatesPrice k e) (uncut : Uncut (marketAt a k)) {move N free : Nat} {G : Nat → Nat}
-    (cover : Cover move (marketAt a k).mmBps.toNat N free G) {j : Nat} (le : j ≤ free) :
+    (quiet : ¬ UpdatesPrice k e) (uncut : Uncut (marketAt a k)) {move N free D : Nat} {G : Nat → Nat}
+    (cover : Cover move (marketAt a k).mmBps.toNat N free G) {j : Nat} (le : j ≤ free)
+    (near : Near a dep.progId dex k D) (small : D ≤ 10000000000000000) :
     ∃ two : List Pubkey, two.length = 2 ∧ ∀ p, PortfolioOf b dep.progId dex p → want b k N (G j) p ≤ 0 ∨
       PortfolioOf a dep.progId dex p ∧
         want b k N (G j) p ≤ want a k N (G j) p + if p ∈ two then 2 * (scale * N) else 0 := by
   obtain ⟨two, count, each⟩ := few dep dex k a b e s quiet uncut
   have saneA := (Never.reached_sane Never.opsStep s.reached).2 dex
   have saneB := (Never.reached_sane Never.opsStep (g6_reached_after dep a b e s.reached s.step)).2 dex
+  have topsA : Tops a dep.progId := FactorTop.reached_top dep a s.reached
+  have topsB : Tops b dep.progId := FactorTop.reached_top dep b (g6_reached_after dep a b e s.reached s.step)
   have at_ : ∀ side, index (marketAt b k) side = index (marketAt a k) side := index_stays dep dex k a b e s quiet
   have mark := mark_stays dep dex k a b e s quiet
   have extra : 0 ≤ 2 * (scale * (N : Int)) :=
@@ -180,7 +251,7 @@ theorem want_step (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntry
   · have := old l' before
     omega
   have full (lock : l'.cachedMm.toNat ≤ l'.lockedMm.toNat) : wants N (G j) (marketAt b k) l' = 0 :=
-    full_wants saneB s.after is kept.uncut mem kept.settled (kept.margin ▸ lock)
+    full_wants saneB topsB is kept.uncut mem kept.settled (kept.margin ▸ lock)
       (by rw [rules_stay dep dex k a b e s]; exact cover) le
   rcases kept.lock with lock | ⟨l, l_mem, side, units⟩
   · rw [full (UInt64.le_iff_toNat_le.mp lock)]
@@ -193,21 +264,67 @@ theorem want_step (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntry
   | ours metas sg data calls =>
     obtain ⟨inA, sideA, atA⟩ := mem_held.mp l_mem
     obtain ⟨inB, sideB, atB⟩ := mem_held.mp mem
-    have stays := Lock.lockStaysWithUnits_holds dep dex p a b metas sg
+    have stays := Lock.lockStaysWithSize_holds dep dex p a b metas sg
       ⟨s.reached.1, saneA, data, calls, s.step⟩ was l (List.mem_filter.mpr ⟨inA, decide_eq_true sideA⟩)
       l' (List.mem_filter.mpr ⟨inB, decide_eq_true sideB⟩) (atB.trans atA.symm) side
     rcases Nat.lt_or_ge l'.lockedMm.toNat l'.cachedMm.toNat with shorter | lock
     rotate_left
     · rw [full lock]
       omega
-    have part : (l.lockedMm.toNat - (-(booked a l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat ≤
-        l'.lockedMm.toNat := by omega
-    have last := wants_part (N := N) (G := G j) a (marketAt b k) l l' sideA (part_of saneA s.before was l_mem).1 units
-      kept.settled (by rw [atA]; exact mark) part
+    have was' : l ∈ held a p k := l_mem
+    have one (x : Chain) (l : Rec.Leg) (u : Uncut (marketAt x k)) (same : sideFactor l (marketAt x k) = l.factor) :
+        l.factor.toNat = Audit.FACTOR_ONE := by
+      rw [← same]
+      unfold sideFactor
+      split
+      · exact u.1
+      · exact u.2
+    have f := one a l uncut (written_at_one saneA was uncut l_mem (topsA.held was k l l_mem)).1
+    have f' := one b l' kept.uncut (written_at_one saneB is kept.uncut mem (topsB.held is k l' mem)).1
+    have part : (l.lockedMm.toNat - (-(booked a l)).toNat) * l'.qty.toNat / l.qty.toNat ≤
+        l'.lockedMm.toNat := by
+      have unit : 0 < Audit.FACTOR_ONE := by decide +kernel
+      rw [f, f', Nat.mul_div_mul_right _ _ unit] at stays
+      omega
+    have qty : l.qty ≠ 0 := fun z => sideA (((saneA.2.1 p was).2.2.2 l inA).2.2.2.2.1.mpr z)
+    have fit := near_fit saneA topsA was uncut near small l_mem
+    rw [← atA] at fit
+    have last := wants_part (N := N) (G := G j) a (marketAt b k) l l' sideA qty units
+      kept.settled fit (by rw [atA]; exact mark) part
     rw [atA] at last
     have := g6_mem_le_sum _ (wants_nonneg N (G j) (marketAt a k)) l_mem
     unfold want
     omega
+
+/-- An instruction that is no price update leaves every position as near as before, or settles it. -/
+theorem near_step (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntry) (s : Step dep dex k a e b)
+    (quiet : ¬ UpdatesPrice k e) (uncut : Uncut (marketAt a k)) {D : Nat} (near : Near a dep.progId dex k D) :
+    Near b dep.progId dex k D := by
+  obtain ⟨two, -, each⟩ := few dep dex k a b e s quiet uncut
+  intro p is l mem
+  rcases each p is with none_ | ⟨was, some⟩
+  · rw [none_] at mem
+    exact absurd mem List.not_mem_nil
+  have old : l ∈ held a p k → (l.entryK.toNat : Int) - (index (marketAt b k) l.side).toNat ≤ D := fun h => by
+    rw [index_stays dep dex k a b e s quiet]
+    exact near p was l h
+  rcases some with same | ⟨-, some⟩
+  · exact old (same l mem)
+  rcases some l mem with before | kept
+  · exact old before
+  · rw [kept.settled]
+    omega
+
+/-- A price update of an uncut market moves every position a full step farther, at most. -/
+theorem near_price (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntry) (s : Step dep dex k a e b)
+    (price : UpdatesPrice k e) (uncut : Uncut (marketAt a k)) {D S : Nat} (near : Near a dep.progId dex k D)
+    (step : fullStep (marketAt a k) ≤ S) : Near b dep.progId dex k (D + S) := by
+  intro p is l mem
+  obtain ⟨was, same, -⟩ := price_leaves dep dex k a b e s price p is
+  rw [same] at mem
+  have old := near p was l mem
+  have fall := index_fall dep dex k p a b e s price was uncut mem
+  omega
 
 /-- A sum over portfolios of which two may have grown. -/
 theorem sum_two (f g : Pubkey → Int) (q : Pubkey → Bool) (extra : Int) (pos : 0 ≤ extra) (nonneg : ∀ p, 0 ≤ g p)
@@ -255,11 +372,12 @@ theorem sum_two (f g : Pubkey → Int) (q : Pubkey → Bool) (extra : Int) (pos 
 theorem ready_step (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntry) (s : Step dep dex k a e b)
     (quiet : ¬ UpdatesPrice k e) (key : KeySignsNothing (marketAt a k).bankruptcyBufferAuth [e]) (uncut : Uncut
         (marketAt a k))
-    {move N free start allowed : Nat} {G : Nat → Nat} (cover : Cover move (marketAt a k).mmBps.toNat N free G) {j : Nat}
-    (le : j ≤ free) (ready : Ready a dep.progId dex k start allowed N (G j)) :
+    {move N free start allowed D : Nat} {G : Nat → Nat} (cover : Cover move (marketAt a k).mmBps.toNat N free G)
+    {j : Nat} (le : j ≤ free) (near : Near a dep.progId dex k D) (small : D ≤ 10000000000000000)
+    (ready : Ready a dep.progId dex k start allowed N (G j)) :
     Ready b dep.progId dex k start (allowed + 8) N (G j) := by
   classical
-  obtain ⟨two, count, each⟩ := want_step dep dex k a b e s quiet uncut cover le
+  obtain ⟨two, count, each⟩ := want_step dep dex k a b e s quiet uncut cover le near small
   obtain ⟨p₁, p₂, rfl⟩ : ∃ p₁ p₂, two = [p₁, p₂] := match two, count with
     | [p₁, p₂], _ => ⟨p₁, p₂, rfl⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at each
@@ -285,7 +403,9 @@ theorem ready_step (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntr
     by_cases close : byteArrayRead data 0 = IxOp.liquidate
     rotate_left
     · exact simple (bankruptcyBuffer_stands dep dex k a b metas sg data calls s key close)
-    rcases closing_pays dep dex k a b metas sg data calls s key close with buf | ⟨p₀, was, _, gone, paid⟩
+    have fits := near_losses ((Never.reached_sane Never.opsStep s.reached).2 dex)
+      (FactorTop.reached_top dep a s.reached) uncut near small
+    rcases closing_pays dep dex k a b metas sg data calls s key close fits with buf | ⟨p₀, was, _, gone, paid⟩
     · exact simple buf
     intro ps once all
     have sum := sum_two (want b k N (G j)) (want a k N (G j))
@@ -316,7 +436,7 @@ theorem ready_step (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntr
 open Percolator.Core.Audit.Cranks in
 theorem mark_moves (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntry) (s : Step dep dex k a e b)
     (price : UpdatesPrice k e)
-    (some : ¬ ((marketAt a k).rawBasisLong = 0 ∧ (marketAt a k).rawBasisShort = 0)) :
+    (some : ¬ ((marketAt a k).holdersLong = 0 ∧ (marketAt a k).holdersShort = 0)) :
     (marketAt b k).markPrice.toNat ≤
       (marketAt a k).markPrice.toNat + (marketAt a k).markPrice.toNat * (marketAt a k).maxMoveBps.toNat / 10000 := by
   rcases g2_price_call dep dex k a b e s price with same | ⟨d, ok, at_, -, key, now⟩
@@ -351,15 +471,16 @@ theorem sum_le {α : Type} (f g : α → Int) : ∀ L : List α, (∀ x ∈ L, f
     simp only [List.map_cons, List.sum_cons]
     omega
 
-theorem open_diff (m m' : Rec.Market) (l : Rec.Leg) : open_ m l - open_ m' l =
-    (l.rawBasis.toNat : Int) * ((index m l.side).toNat - (index m' l.side).toNat) := by
-  unfold open_
-  rw [← Int.mul_sub]
+theorem ahead_diff (m m' : Rec.Market) (l : Rec.Leg) (one : l.factor.toNat = Audit.FACTOR_ONE) :
+    ahead m l - ahead m' l = (l.qty.toNat : Int) * ((index m l.side).toNat - (index m' l.side).toNat) := by
+  have pos : ((Audit.FACTOR_ONE : Nat) : Int) ≠ 0 := by decide +kernel
+  unfold ahead
+  rw [one, Int.mul_ediv_cancel _ pos, Int.mul_ediv_cancel _ pos, ← Int.mul_sub]
   congr 1
   omega
 
 theorem ready_price (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntry) (s : Step dep dex k a e b)
-    (price : UpdatesPrice k e) {N start allowed G G' : Nat}
+    (price : UpdatesPrice k e) (uncut : Uncut (marketAt a k)) {N start allowed G G' : Nat}
     (next : 10000 * G' = (marketAt a k).maxMoveBps.toNat * N + (10000 + (marketAt a k).maxMoveBps.toNat) * G)
     (ready : Ready a dep.progId dex k start allowed N G') : Ready b dep.progId dex k start allowed N G := by
   have sane := (Never.reached_sane Never.opsStep s.reached).2 dex
@@ -371,19 +492,27 @@ theorem ready_price (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEnt
     rw [same]
     have all : ∀ l ∈ held a p k, wants N G (marketAt b k) l ≤ wants N G' (marketAt a k) l := by
       intro l mem
-      obtain ⟨some, -, part⟩ := part_of sane s.before was mem
-      have fall := price_index dep dex k a b e s price l.side l.rawBasis.toNat part
-      have pos : l.rawBasis.toNat ≠ 0 := fun z => some (UInt64.toNat_inj.mp z)
-      have K : K_SCALE.toNat = 10000 := by decide
-      rw [K] at fall
+      have tops : Tops a dep.progId := FactorTop.reached_top dep a s.reached
+      obtain ⟨same_, pos_⟩ := written_at_one sane was uncut mem (tops.held was k l mem)
+      have one : l.factor.toNat = Audit.FACTOR_ONE := by
+        rw [← same_]
+        unfold sideFactor
+        split
+        · exact uncut.1
+        · exact uncut.2
+      obtain ⟨-, -, -, -, holders⟩ := position_facts dep dex k p a s.reached was l mem
+      have fall := index_fall dep dex k p a b e s price was uncut mem
+      have step : fullStep (marketAt a k) =
+          (marketAt a k).markPrice.toNat * (marketAt a k).maxMoveBps.toNat / 10000 * 10000 := by
+        have scale_ : K_SCALE.toNat = 10000 := by decide
+        unfold fullStep
+        rw [scale_]
+      rw [step] at fall
       refine wants_price (q := (marketAt a k).markPrice.toNat * (marketAt a k).maxMoveBps.toNat / 10000) ?_
         (Nat.div_mul_le_self _ _) (mark_moves dep dex k a b e s price ?_) next
-      · rw [open_diff]
-        exact fall
-      · rintro ⟨long, short_⟩
-        rw [long, short_] at part
-        simp only [ite_self, UInt64.toNat_zero] at part
-        omega
+      · rw [ahead_diff _ _ _ one]
+        exact Int.mul_le_mul_of_nonneg_left fall (Int.natCast_nonneg _)
+      · exact fun h => holders.elim (fun x => x h.1) (fun x => x h.2)
     exact sum_le _ _ _ all
   intro ps once all
   have before := ready ps once fun p here => (old p (all p here)).1
@@ -413,17 +542,23 @@ theorem quiet_same (dep : Deployment) (dex k : Pubkey) (a b : Chain) (reached : 
   exact ⟨owner, is.2⟩
 
 /-- What holds while the updates are free. -/
-structure Good (c : Chain) (pid dex k : Pubkey) (start allowed N G : Nat) : Prop where
+structure Good (c : Chain) (pid dex k : Pubkey) (start allowed N G D : Nat) : Prop where
+  near : Near c pid dex k D
   within : Within c pid dex k start allowed
   ready : Uncut (marketAt c k) → Ready c pid dex k start allowed N G
 
 theorem good_quiet (dep : Deployment) (dex k : Pubkey) (a b : Chain) (reached : Reached Percolator.Core.program dep a)
     (market : MarketOf a dep.progId dex k)
     (still : b = reapZeroLamportAccounts a ∨ (a.slot.toNat ≤ b.slot.toNat ∧ b.accts = a.accts))
-    (now : MarketOf b dep.progId dex k) {start allowed N G : Nat} (good : Good a dep.progId dex k start allowed N G) :
-    Good b dep.progId dex k start allowed N G := by
+    (now : MarketOf b dep.progId dex k) {start allowed N G D : Nat}
+    (good : Good a dep.progId dex k start allowed N G D) : Good b dep.progId dex k start allowed N G D := by
   obtain ⟨sameM, same⟩ := quiet_same dep dex k a b reached market still now
-  refine ⟨within_quiet dep dex k a b start allowed reached market still now good.within, fun uncut ps once all => ?_⟩
+  have near : Near b dep.progId dex k D := fun p is l mem => by
+    rw [(same p is).2] at mem
+    rw [sameM]
+    exact good.near p (same p is).1 l mem
+  refine ⟨near, within_quiet dep dex k a b start allowed reached market still now good.within,
+    fun uncut ps once all => ?_⟩
   have old := good.ready (sameM ▸ uncut) ps once fun p here => (same p (all p here)).1
   rw [sameM, List.map_congr_left (g := want a k N G) fun p here => by
     unfold want
@@ -431,22 +566,23 @@ theorem good_quiet (dep : Deployment) (dex k : Pubkey) (a b : Chain) (reached : 
   exact old
 
 theorem good_start (dep : Deployment) (dex k : Pubkey) (c : Chain) (reached : Reached Percolator.Core.program dep c)
-    (market : MarketOf c dep.progId dex k) (full : LocksFull c dep.progId dex k) {move N free : Nat} {G : Nat → Nat}
+    (full : LocksFull c dep.progId dex k) {move N free : Nat} {G : Nat → Nat}
     (cover : Cover move (marketAt c k).mmBps.toNat N free G) :
-    Good c dep.progId dex k (marketAt c k).bankruptcyBuffer.toNat 0 N (G free) := by
+    Good c dep.progId dex k (marketAt c k).bankruptcyBuffer.toNat 0 N (G free) 0 := by
   have sane := (Never.reached_sane Never.opsStep reached).2 dex
   have locks : ∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ held c p k,
       l.entryK = index (marketAt c k) l.side ∧ mm l (marketAt c k) ≤ l.lockedMm.toNat := fun p is l mem =>
     full p is l (List.mem_filter.mp mem).1 (of_decide_eq_true (List.mem_filter.mp mem).2)
-  constructor
+  have tops : Tops c dep.progId := FactorTop.reached_top dep c reached
+  refine ⟨fun p is l mem => by rw [(locks p is l mem).1]; omega, ?_, ?_⟩
   · intro ps once all
-    have zero : (ps.map (short c k)).sum = 0 := Lent.sum_zero _ _ fun p here =>
-      Lent.sum_zero _ _ fun l mem => settled_owes_nothing _ _ (locks p (all p here) l mem).1
+    have zero : (ps.map (short c k)).sum = 0 := int_sum_zero _ _ fun p here =>
+      int_sum_zero _ _ fun l mem => settled_owes_nothing _ _ (locks p (all p here) l mem).1
     rw [zero, Int.sub_self]
     simp
   · intro uncut ps once all
-    have zero : (ps.map (want c k N (G free))).sum = 0 := Lent.sum_zero _ _ fun p here =>
-      Lent.sum_zero _ _ fun l mem => full_wants sane market (all p here) uncut mem (locks p (all p here) l mem).1
+    have zero : (ps.map (want c k N (G free))).sum = 0 := int_sum_zero _ _ fun p here =>
+      int_sum_zero _ _ fun l mem => full_wants sane tops (all p here) uncut mem (locks p (all p here) l mem).1
         (locks p (all p here) l mem).2 cover (Nat.le_refl _)
     rw [zero, Int.sub_self]
     simp
@@ -464,12 +600,14 @@ theorem good_run (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (value start
     (reached : Reached Percolator.Core.program dep c) (market : MarketOf c dep.progId dex k)
     (end_ : MarketOf c' dep.progId dex k) (sameId : (marketAt c' k).marketId = (marketAt c k).marketId)
     (open_yet : (marketAt c' k).status ≠ STATUS_RESOLVED) {N free : Nat} {G : Nat → Nat}
-    (cover : Cover (marketAt c k).maxMoveBps.toNat (marketAt c k).mmBps.toNat N free G) :
+    (cover : Cover (marketAt c k).maxMoveBps.toNat (marketAt c k).mmBps.toNat N free G)
+    (room : free * (MAX_PRICE.toNat * (marketAt c k).maxMoveBps.toNat) ≤ 10000000000000000) :
     ∀ a fs b, HistoryPath (fun a e b => StepWithin dep k value a e b ∧ Uncut (marketAt a k)) a fs b →
       ∀ gone rest, HistoryPath (EntryStep dep) c gone a → HistoryPath (EntryStep dep) b rest c' →
       KeySignsNothing (marketAt c k).bankruptcyBufferAuth fs → ∀ allowed j, j ≤ free → updates k fs ≤ j →
-      Good a dep.progId dex k start allowed N (G j) →
-      Good b dep.progId dex k start (allowed + 8 * fs.length) N (G (j - updates k fs)) := by
+      Good a dep.progId dex k start allowed N (G j) ((free - j) * (MAX_PRICE.toNat * (marketAt c k).maxMoveBps.toNat)) →
+      Good b dep.progId dex k start (allowed + 8 * fs.length) N (G (j - updates k fs))
+        ((free - (j - updates k fs)) * (MAX_PRICE.toNat * (marketAt c k).maxMoveBps.toNat)) := by
   have there : ∀ {a gone rest}, HistoryPath (EntryStep dep) c gone a → HistoryPath (EntryStep dep) a rest c' →
       Reached Percolator.Core.program dep a ∧ MarketOf a dep.progId dex k ∧
       (marketAt a k).marketId = (marketAt c k).marketId ∧ (marketAt a k).status ≠ STATUS_RESOLVED ∧
@@ -496,6 +634,8 @@ theorem good_run (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (value start
     have s : Step dep dex k a e mid := ⟨thereA.1, one.1.1, thereA.2.1, thereB.2.1,
       thereB.2.2.1.trans thereA.2.2.1.symm, thereB.2.2.2.1⟩
     have ready := good.ready one.2
+    have small : (free - j) * (MAX_PRICE.toNat * (marketAt c k).maxMoveBps.toNat) ≤ 10000000000000000 :=
+      Nat.le_trans (Nat.mul_le_mul_right _ (Nat.sub_le _ _)) room
     have later : KeySignsNothing (marketAt c k).bankruptcyBufferAuth fs := fun metas sg data calls h =>
       keys metas sg data calls (List.mem_cons_of_mem _ h)
     by_cases price : UpdatesPrice k e
@@ -506,8 +646,18 @@ theorem good_run (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (value start
       rw [count] at enough ⊢
       have next := cover.next (j - 1) (by omega)
       rw [show j - 1 + 1 = j by omega, ← thereA.2.2.2.2.1] at next
-      have now := (ready_price dep dex k a mid e s price next ready).more (Nat.le_add_right allowed 8)
-      have done := ih _ rest after last later _ (j - 1) (by omega) (by omega) ⟨now.within cover.pos, fun _ => now⟩
+      have now := (ready_price dep dex k a mid e s price one.2 next ready).more (Nat.le_add_right allowed 8)
+      have step : fullStep (marketAt a k) ≤ MAX_PRICE.toNat * (marketAt c k).maxMoveBps.toNat := by
+        have limits := (((Never.reached_sane Never.opsStep s.reached).2 dex).2.2.1 k s.before).1
+        rw [← thereA.2.2.2.2.1]
+        exact full_step_small limits
+      have near := near_price dep dex k a mid e s price one.2 good.near step
+      rw [show (free - j) * (MAX_PRICE.toNat * (marketAt c k).maxMoveBps.toNat) +
+          MAX_PRICE.toNat * (marketAt c k).maxMoveBps.toNat =
+          (free - (j - 1)) * (MAX_PRICE.toNat * (marketAt c k).maxMoveBps.toNat) by
+        rw [show free - (j - 1) = (free - j) + 1 by omega, Nat.add_mul, Nat.one_mul]] at near
+      have done := ih _ rest after last later _ (j - 1) (by omega) (by omega)
+        ⟨near, now.within cover.pos, fun _ => now⟩
       rw [show j - (updates k fs + 1) = j - 1 - updates k fs by omega,
         show allowed + 8 * (e :: fs).length = allowed + 8 + 8 * fs.length by rw [List.length_cons]; omega]
       exact done
@@ -518,8 +668,9 @@ theorem good_run (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (value start
       have now := ready_step dep dex k a mid e s price (fun metas sg data calls h => by
           rw [thereA.2.2.2.2.2.1]
           exact keys metas sg data calls (List.mem_singleton.mp h ▸ List.mem_cons_self))
-        one.2 (by rw [thereA.2.2.2.2.2.2]; exact cover) le ready
-      have done := ih _ rest after last later _ j le enough ⟨now.within cover.pos, fun _ => now⟩
+        one.2 (by rw [thereA.2.2.2.2.2.2]; exact cover) le good.near small ready
+      have near := near_step dep dex k a mid e s price one.2 good.near
+      have done := ih _ rest after last later _ j le enough ⟨near, now.within cover.pos, fun _ => now⟩
       rw [show allowed + 8 * (e :: fs).length = allowed + 8 + 8 * fs.length by rw [List.length_cons]; omega]
       exact done
   | @reap a b fs more ih =>
@@ -540,20 +691,32 @@ theorem good_run (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (value start
       (good_quiet dep dex k a _ thereA.1 thereA.2.1 (.inr ⟨slot, accts⟩) thereB.2.1 good)
 
 theorem aQuickKeeperSavesTheBankruptcyBuffer : AQuickKeeperSavesTheBankruptcyBuffer := by
-  intro dep dex k c c₁ c' quick late free value reached market full m _ pays path enough path' keys end_ sameId
+  intro dep dex k c c₁ c' quick late free value extra reached market full m _ pays path enough path' keys end_ sameId
     open_yet
   obtain ⟨G, cover⟩ := cover_exists pays
-  have good := good_run dep dex k c c' value m.bankruptcyBuffer.toNat reached market end_ sameId open_yet cover c quick
-      c₁ path []
-    late (.nil _) (plain_path path') (fun metas sg data calls h => keys metas sg data calls (List.mem_append_left _ h))
-    0 free (Nat.le_refl _) enough (good_start dep dex k c reached market full cover)
-  have last := within_bankruptcyBuffer (within_run dep dex k c c' value m.bankruptcyBuffer.toNat reached market end_
-      sameId open_yet c₁ late
-    c' path' rfl quick (plain_quick path)
-    (fun metas sg data calls h => keys metas sg data calls (List.mem_append_right _ h)) _ good.within)
+  have room : free * (MAX_PRICE.toNat * (marketAt c k).maxMoveBps.toNat) ≤ 10000000000000000 := by
+    have moves := moves_within pays
+    have limits := ((((Never.reached_sane Never.opsStep reached).2 dex).2.2.1 k market).1)
+    have im : (marketAt c k).mmBps.toNat ≤ 10000 := by
+      have a := UInt64.le_iff_toNat_le.mp limits.2.2.2.2.2.2.2.2.2.2.2.1.2.1
+      have b := UInt64.le_iff_toNat_le.mp limits.2.2.2.2.2.2.2.2.2.2.2.2.1
+      have bps : BPS_DEN.toNat = 10000 := by decide
+      omega
+    have price : MAX_PRICE.toNat = 1000000000000 := by decide
+    rw [price, Nat.mul_left_comm]
+    exact Nat.le_trans (Nat.mul_le_mul_left _ (Nat.le_trans moves im)) (by decide)
+  have good := good_run dep dex k c c' value m.bankruptcyBuffer.toNat reached market end_ sameId open_yet cover room
+      c quick c₁ path [] late (.nil _) (plain_path (fun _ _ _ step => step.1.1) path')
+      (fun metas sg data calls h => keys metas sg data calls (List.mem_append_left _ h))
+      0 free (Nat.le_refl _) enough (by
+        rw [Nat.sub_self, Nat.zero_mul]
+        exact good_start dep dex k c reached full cover)
+  have last := within_bankruptcyBuffer (within_run dep dex k c c' value extra m.bankruptcyBuffer.toNat reached market
+      end_ sameId open_yet c₁ late c' path' rfl quick (plain_quick path)
+      (fun metas sg data calls h => keys metas sg data calls (List.mem_append_right _ h)) _ good.within)
   rw [List.length_append]
-  change m.bankruptcyBuffer.toNat ≤ _ + updates k late * oneStep value (marketAt c k) + _
-  change m.bankruptcyBuffer.toNat ≤ _ + (_ + updates k late * oneStep value (marketAt c k) + _) at last
+  change m.bankruptcyBuffer.toNat ≤ _ + updates k late * (oneStep value (marketAt c k) + extra) + _
+  change m.bankruptcyBuffer.toNat ≤ _ + (_ + updates k late * (oneStep value (marketAt c k) + extra) + _) at last
   omega
 
 /-! ### What a keeper leaves -/

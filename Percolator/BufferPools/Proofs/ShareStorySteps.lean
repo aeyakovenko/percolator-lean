@@ -19,8 +19,8 @@ theorem real_deployed (kind : PoolKind) : (pay kind).CoreIsDeployed := (real kin
 
 /-- What the payer has before and after, and the vault. -/
 def purse : PoolKind → UInt64 × UInt64 × UInt64 × UInt64
-  | .crossMarginBuffer => (5000000000, 3400000000, 3610000000, 5210000000)
-  | .bankruptcyBuffer => (3400000000, 3300000000, 5210000000, 5310000000)
+  | .crossMarginBuffer => (5000000000, 3400000000, 3630000000, 5230000000)
+  | .bankruptcyBuffer => (3400000000, 3300000000, 5230000000, 5330000000)
 
 theorem tokens_now (kind : PoolKind) :
     (pay kind).committed.acctOrEmpty poolTokens = (tokensOf saver (paid kind).poolHas).at_ poolTokens ∧
@@ -97,15 +97,16 @@ theorem market_now (kind : PoolKind) :
     · cases kind
       all_goals exact ⟨by decide +kernel, by decide +kernel⟩
     · change marketAt (pay kind).committed market = _
+      have got := DepositArrives.marketGets (pay kind) ok (real_deployed kind)
+      rw [kind_] at got
       cases kind
-      · have more : (marketAt (pay .crossMarginBuffer).committed market).crossMarginBuffer =
-            (Percolator.Rec.Market.readBytes (unpaid .crossMarginBuffer).market.data).crossMarginBuffer + 1600000000 :=
-                by
-          refine UInt64.toNat_inj.mp (Eq.trans cash ?_)
-          decide +kernel
-        exact (rest.trans (congrArg (fun n => { Percolator.Rec.Market.readBytes (unpaid .crossMarginBuffer).market.data
-            with
-          crossMarginBuffer := n }) more)).trans crossMarginBacked_record
+      · have amount_ : byteArrayReadU64 (pay .crossMarginBuffer).ix 1 = 1600000000 := by decide +kernel
+        have hour : Percolator.Core.Audit.Positions.hourOf (pay .crossMarginBuffer).c = 0 := by decide +kernel
+        change Percolator.Rec.Market.readBytes _ = Percolator.Core.Audit.PayIn.intoBuffer
+          (Percolator.Core.Audit.Positions.rolled
+            (Percolator.Rec.Market.readBytes (pay .crossMarginBuffer).mkt.old.data) _) _ at got
+        rw [old, amount_, hour] at got
+        exact got.trans crossMarginBacked_record
       · have more : (marketAt (pay .bankruptcyBuffer).committed market).bankruptcyBuffer =
             (Percolator.Rec.Market.readBytes (unpaid .bankruptcyBuffer).market.data).bankruptcyBuffer + 100000000 := by
           refine UInt64.toNat_inj.mp (Eq.trans cash ?_)

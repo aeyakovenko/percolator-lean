@@ -40,7 +40,7 @@ svm_call Init accounts InitAcc entry Percolator.EwmaOracle.dispatch opcode 0
 /-! ### Which choices are accepted -/
 
 /-- The fade of the market's premium, in slots, and its funding cap, in basis points per 72,000 slots. -/
-def decayOf (m : InitMkt) : UInt64 := m.funding >>> 48 &&& 0xFFFF
+def fadeOf (m : InitMkt) : UInt64 := m.funding >>> 48 &&& 0xFFFF
 def maxFundOf (m : InitMkt) : UInt64 := m.funding >>> 32 &&& 0xFFFF
 
 /-- The choices `a` of the creator that are accepted for the market `m`. So every market that is accepted can be
@@ -68,11 +68,11 @@ structure Accepted (a : InitArgs) (m : InitMkt) : Prop where
   /-- The funding cap is at least `maxMove`: so the market's premium reaches as far as the mark moves
       (`Core/Audit/Funding.lean`). Its holders pay it as funding, and the mark drifts with it. -/
   reach    : m.maxMove ≤ maxFundOf m
-  funding  : m.funding ≠ 0 ∧ 1 ≤ decayOf m ∧ maxFundOf m ≤ MAX_FUND_8H_BPS
+  funding  : m.funding ≠ 0 ∧ 1 ≤ fadeOf m ∧ maxFundOf m ≤ MAX_FUND_8H_BPS
   /-- Moving the price while the feed is down must not pay. The trading fee covers what the funding cap, which is at
       least `maxMove`, can move while a premium lasts. -/
   fee      : 0 < m.tradeFee ∧ m.tradeFee ≤ BPS_DEN ∧
-    2 * (maxFundOf m).toNat * (decayOf m).toNat * (a.horizon.toNat + 72000) ≤
+    2 * (maxFundOf m).toNat * (fadeOf m).toNat * (a.horizon.toNat + 72000) ≤
       m.tradeFee.toNat * 72000 * a.horizon.toNat
 
 /-! ### The instruction -/
@@ -132,7 +132,7 @@ def record (bump : UInt8) : Percolator.EwmaOracle.Rec.Oracle :=
   { pdaBump := bump, feedKind := a.feedKind, ahBandBps := a.band, percProg := d.core.key, market := d.market.key
     liveFeed := d.feed.key, liveFeedOwner := d.feed.old.owner, liveFeedId := d.feedId, maxFeedAge := a.maxAge
     maxConfBps := a.maxConf, markHorizonSlots := a.horizon, maxDriftSlots := a.maxDrift
-    lastLiveSlot := d.c.slot, decaySlots := decayOf d.mkt, lastLivePrice := m.markPrice, dex := m.dex
+    lastLiveSlot := d.c.slot, driftRemainder := 0, lastLivePrice := m.markPrice, dex := m.dex
     marketId := m.marketId }
 end Init
 

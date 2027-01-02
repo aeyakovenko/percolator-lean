@@ -34,7 +34,11 @@ private theorem no_result {c : Chain} {p : Pubkey} (settled : Settled c p) {l : 
   rename_i held
   have same : l.entryK = index (marketAt c l.market) l.side := (settled l mem held).1
   dsimp only
-  rw [same, Int.sub_self, Int.mul_zero, Int.zero_ediv]
+  have zero : Audit.moved l l.entryK = 0 := by
+    unfold Audit.moved
+    rw [Int.sub_self, Int.zero_mul, Int.zero_ediv]
+    rfl
+  rw [← same, zero, Int.mul_zero, Int.zero_ediv]
   omega
 
 /-- Up to date and no gain waiting: no gain is unpaid, so the worth now is the paid money. -/
@@ -53,7 +57,7 @@ private theorem worth_is_paid {c : Chain} {pid dex p : Pubkey} (sane : Sane c pi
     have held : l.posPnl.toNat ≤ (marketAt c l.market).totalPosPnl.toNat := by
       have mk := ((sane.2.1 _ is).2.2.2 l mem).1
       have sum := (sane.1 [p] (List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩)
-        (fun q listed => (List.mem_singleton.mp listed) ▸ is) l.market mk).2.2.1
+        (fun q listed => (List.mem_singleton.mp listed) ▸ is) l.market mk).2.2.2.2.1
       refine Nat.le_trans ?_ sum
       simp only [heldIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
       exact Proofs.PortfolioMoney.le_sum (f := fun x : Rec.Leg => x.posPnl.toNat) (List.mem_filter.mpr ⟨mem, by simp⟩)

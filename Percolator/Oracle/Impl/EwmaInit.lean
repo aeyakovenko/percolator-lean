@@ -65,16 +65,16 @@ structure Setup where
            liveFeed := ← readKey feed, liveFeedOwner := ← readOwner feed, liveFeedId := feedId }
 
 /-- The new oracle: its price the market's mark (0 for a market without a price yet), counted as quoted now. -/
-@[inline] def newOracle (s : Setup) (bump : UInt8) (slot decay : UInt64) : Rec.Oracle :=
+@[inline] def newOracle (s : Setup) (bump : UInt8) (slot : UInt64) : Rec.Oracle :=
   { pdaBump := bump, feedKind := s.args.feedKind, percProg := s.core, market := s.market,
     liveFeed := s.liveFeed, liveFeedOwner := s.liveFeedOwner, liveFeedId := s.liveFeedId,
     maxFeedAge := s.args.maxAge, maxConfBps := s.args.maxConf, markHorizonSlots := s.args.horizon,
     maxDriftSlots := s.args.maxDrift,
-    ahBandBps := s.args.band, lastLiveSlot := slot, decaySlots := decay,
+    ahBandBps := s.args.band, lastLiveSlot := slot, driftRemainder := 0,
     lastLivePrice := s.mkt.mark, dex := s.dex, marketId := s.marketId }
 
 @[inline] def initHandler {n : Nat} (oracle core mkt : Fin n) (read : Query (Fin n) 74 Setup)
-    (signer : PdaSigner (Fin n)) : LeanSVM.Verify.Handler 1 (Fin n) 74 Setup UInt64 where
+    (signer : PdaSigner (Fin n)) : LeanSVM.Verify.Handler 1 (Fin n) 74 Setup Unit where
   targets := fun _ => oracle
   specs :=
     [(oracle, { writable := true, signer := true, owner := .program, minSize := Rec.Oracle.size,
@@ -83,7 +83,7 @@ structure Setup where
   errAlias := PErr.aliasedAccounts
   read := read
   compute := fun s _ => initPlan s.args s.mkt
-  fields := fun _ s slot decay => Rec.Oracle.init (newOracle s signer.bump slot decay)
+  fields := fun _ s slot _ => Rec.Oracle.init (newOracle s signer.bump slot)
   event := fun s slot _ => ⟨0, s.args.maxAge, slot, s.mkt.mark, 0⟩
 
 /-- The address that signs for the market: `["ewma", oracle]`, at account 1. -/

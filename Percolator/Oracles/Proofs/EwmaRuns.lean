@@ -59,10 +59,11 @@ def mkEwoPythCfgAcct : ChainAcct :=
     , (Rec.Oracle.markHorizonSlotsOff.toNat, u64ToLeBytes 1_000)
     , (Rec.Oracle.maxDriftSlotsOff.toNat,    u64ToLeBytes 1_000)
     , (Rec.Oracle.lastLiveSlotOff.toNat,     u64ToLeBytes 100)
-    , (Rec.Oracle.decaySlotsOff.toNat,       u64ToLeBytes 200)
+    , (Rec.Oracle.driftRemainderOff.toNat,   u64ToLeBytes 0)
     , (Rec.Oracle.lastLivePriceOff.toNat,    u64ToLeBytes 100_000_000) ]
   ⟨ewoCfgKey, ewoPid, 1, data, false⟩
 
+/-- A market whose premium `premEwma` stood for the 100 slots since its last price, and was written down. -/
 def mkEwoLoadedMarketAcct (markPrice lastSlot oiLong premEwma : UInt64) : ChainAcct :=
   let data := patchFieldList Percolator.Rec.Market.size.toNat
     [ (0,          u32ToLeBytes MAGIC_MARKET)
@@ -76,6 +77,7 @@ def mkEwoLoadedMarketAcct (markPrice lastSlot oiLong premEwma : UInt64) : ChainA
     , (Percolator.Rec.Market.premiumEwmaOff.toNat,    u64ToLeBytes premEwma)
     -- set in the crank's slot, so none of it has faded
     , (Percolator.Rec.Market.premiumSlotOff.toNat,    u64ToLeBytes 200)
+    , (Percolator.Rec.Market.premiumStoodOff.toNat,   u64ToLeBytes (PREM_ZERO + (premEwma - PREM_ZERO) * 100))
     , (Percolator.Rec.Market.fundingCfgOff.toNat,     u64ToLeBytes ewoFundingCfg) ]
   ⟨ewoMktKey, ewoPercKey, 1, data, false⟩
 
@@ -121,6 +123,8 @@ structure Ready (c : Chain) : Prop where
   same   : let o := Rec.Oracle.readBytes (c.acctOrEmpty ewoCfgKey).data
     let m := Percolator.Rec.Market.readBytes (c.acctOrEmpty ewoMktKey).data
     (o.percProg, o.market, o.dex, o.marketId) = (ewoPercKey, ewoMktKey, m.dex, m.marketId)
+  room   : let m := Percolator.Rec.Market.readBytes (c.acctOrEmpty ewoMktKey).data
+    (Core.Audit.Funding.premium m).natAbs ≤ PREM_FULL.toNat ∧ (Core.Audit.Funding.stood m).natAbs ≤ MAX_STOOD.toNat
 
 /-- What the kernel reads off for `Ready`. -/
 macro "ready!" : tactic => `(tactic| (
@@ -148,7 +152,7 @@ theorem crank_allowed {c : Chain} {kind : UInt8} {cpi : VerifyCpiHandler} {linke
     (ready : Ready c) {o : CrankOut}
     (decides : (crankOn c kind cpi linked policy unlinked fits).Decides o) :
     (crankOn c kind cpi linked policy unlinked fits).Allowed := by
-  refine ⟨Nat.le_refl 2, less, ?_, ready.oracle, ?_, ready.market, ready.same, o, decides⟩
+  refine ⟨Nat.le_refl 2, less, ?_, ready.oracle, ?_, ready.market, ready.same, ready.room, o, decides⟩
   · change ([ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPdaKey, ewoPercKey] : List Pubkey).Nodup
     decide +kernel
   · change metaIsWritable ewoCrankMetas ewoCfgKey = true
@@ -199,14 +203,14 @@ macro "feeds! " s:term : tactic => `(tactic| (
 theorem custom : ∃ (d : Crank) (q : Quote), d.ok ∧
     CanonicalBump (EwmaInit.seeds d.oracle.key) d.pid d.authority.key d.oracle.before.pdaBump ∧
     d.kind = FEED_CUSTOM ∧ d.Reads q ∧ q.fresh = true :=
-  cranks (c := customChain) (q := ⟨true, 100_500, 10⟩) (o := ⟨100_500, 100_500, 200⟩)
+  cranks (c := customChain) (q := ⟨true, 100_500, 10⟩) (o := ⟨100_500, 100_500, 200, 0⟩)
     ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide) (by ready!) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by feeds! ⟨true, true, 190, 190, 100_500, 10, false⟩) (by decide +kernel)
 
 theorem pyth : ∃ (d : Crank) (q : Quote), d.ok ∧
     CanonicalBump (EwmaInit.seeds d.oracle.key) d.pid d.authority.key d.oracle.before.pdaBump ∧
     d.kind = FEED_PYTH_V2 ∧ d.Reads q ∧ q.fresh = true :=
-  cranks (c := ewoPythLoadedChain) (q := ⟨true, 102_000_000, 100_000⟩) (o := ⟨102_000_000, 102_000_000, 200⟩)
+  cranks (c := ewoPythLoadedChain) (q := ⟨true, 102_000_000, 100_000⟩) (o := ⟨102_000_000, 102_000_000, 200, 0⟩)
     ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide) (by ready!) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by feeds! ⟨true, true, 1_700_000_090, 1_700_000_090, 102_000_000, 100_000, false⟩)
     (by decide +kernel)
@@ -216,7 +220,7 @@ theorem afterHours : ∃ (d : Crank) (q : Quote), d.ok ∧
     CanonicalBump (EwmaInit.seeds d.oracle.key) d.pid d.authority.key d.oracle.before.pdaBump ∧
     d.kind = FEED_PYTH_V2 ∧ d.Reads q ∧ q.fresh = false :=
   cranks (c := ewoPythChain 10_200_000_000 210 (PREM_ZERO + 10_000_000_000)) (q := ⟨false, 102_000_000, 100_000⟩)
-    (o := ⟨100_100_000, 100_000_000, 100⟩) ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide)
+    (o := ⟨100_100_000, 100_000_000, 100, 0⟩) ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide)
     (by ready!) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by feeds! ⟨true, false, 1_700_000_090, 1_700_000_090, 102_000_000, 100_000, false⟩) (by decide +kernel)
 
@@ -230,11 +234,11 @@ theorem refused_fails :
   decide +kernel
 
 /-- **A market drifts down too:** the feed is down, the premium is below zero, and the mark falls. -/
-theorem feedDownBelow : ∃ (x : Facts) (o : CrankOut), ¬ x.Good ∧ x.mkt.premium < PREM_ZERO ∧
+theorem feedDownBelow : ∃ (x : Facts) (o : CrankOut), ¬ x.Good ∧ x.mkt.stood < PREM_ZERO ∧
     x.decides = .ok o ∧ o.mark < x.mkt.mark := by
-  refine ⟨⟨⟨100_000_000, 100, 1_000, 200, 1_000, 500, 100, 500, FEED_PYTH_V2, 255⟩,
-    ⟨100_000_000, 100, 500, false, PREM_ZERO - 10_000_000_000⟩, 200,
-    ⟨false, 0, 0⟩⟩, ⟨99_900_000, 100_000_000, 100⟩,
+  refine ⟨⟨⟨100_000_000, 100, 1_000, 0, 1_000, 500, 100, 500, FEED_PYTH_V2, 255⟩,
+    ⟨100_000_000, 100, 500, false, PREM_ZERO - 1_000_000_000_000⟩, 200,
+    ⟨false, 0, 0⟩⟩, ⟨99_900_000, 100_000_000, 100, 0⟩,
     ?_, by decide +kernel, by decide +kernel, by decide +kernel⟩
   unfold Facts.Good
   decide +kernel

@@ -24,7 +24,7 @@ structure Terms where
 structure Seen where
   terms : Terms
   number : UInt64
-  (dexKey oracleKey : Pubkey)
+  (dexKey oracleKey marketKey : Pubkey)
 
 /-- A share in parts of 10,000, rounded up. -/
 @[inline] def bpsUp (x : UInt64) : UInt64 := (x + 9999) / BPS_DEN
@@ -38,10 +38,11 @@ structure Seen where
 @[inline] def sound (t : Terms) : Scalar Unit := do
   Scalar.require (t.imBps <= BPS_DEN && t.mmBps <= t.imBps && t.liqFeeBps <= t.mmBps) PErr.invalidParams
   Scalar.require (1 <= t.maxMoveBps && t.maxMoveBps <= 1500) PErr.invalidParams
-  -- the maintenance margin covers five moves and then the fee of a takeover; a new position survives one move
+  -- the maintenance margin covers five moves and then the fee of a takeover; a new position survives one move, also a
+  -- short one, whose maintenance margin grows with the price
   let five := fiveSteps t.maxMoveBps
   Scalar.require (five + t.liqFeeBps + bpsUp (t.liqFeeBps * five) <= t.mmBps) PErr.invalidParams
-  Scalar.require (t.mmBps + t.maxMoveBps <= t.imBps) PErr.invalidParams
+  Scalar.require (t.mmBps + t.maxMoveBps + bpsUp (t.mmBps * t.maxMoveBps) <= t.imBps) PErr.invalidParams
   Scalar.require (1 <= t.maxStaleness && t.maxStaleness <= MAX_STALENESS) PErr.invalidParams
   Scalar.require (0 < t.minMm && t.minMm <= MAX_MKT_NOTIONAL) PErr.invalidParams
   Scalar.require (0 < t.maxOi && t.maxOi <= MAX_OI) PErr.invalidParams
@@ -68,10 +69,12 @@ structure Seen where
     kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO, premiumSlot := 0, fundingOwed := PREM_ZERO
     -- no money and no positions
     realizedPool := 0, crossMarginBuffer := 0, totalPosPnl := 0, oiLong := 0, oiShort := 0
-    rawBasisLong := 0, rawBasisShort := 0, resolvedNum := 0, resolvedDen := 0, activeLegs := 0, remLong := 0
+    holdersLong := 0, holdersShort := 0, resolvedNum := 0, resolvedDen := 0, activeLegs := 0, remLong := 0
     remShort := 0
     rewardAccrued := 0, crossMarginLent := 0, bankruptcyBuffer := 0, windDownSlot := 0,
-    minBankruptcyBufferBps := t.minBankruptcyBufferBps }
+    minBankruptcyBufferBps := t.minBankruptcyBufferBps
+    factorLong := FACTOR_ONE, factorShort := FACTOR_ONE, premiumStood := PREM_ZERO,
+    newMoney := 0, newNow := 0, newWindow := 0 }
 
 /-- The market account exists already: it belongs to this program, was never used, and signs. -/
 @[inline] def unused : AccountSpec (Fin Create.count) where
@@ -102,9 +105,11 @@ open Create in
       rentTo := ← argPubkey 177, minBankruptcyBufferBps := ← arg 209 }
     let number ← Dex.q.nextMarketId dex
     check (0 < number) PErr.invalidParams
-    return ⟨terms, number, ← readKey dex, ← readKey oracle⟩
+    return ⟨terms, number, ← readKey dex, ← readKey oracle, ← readKey market⟩
   compute  := fun s _ => do
     sound s.terms
+    -- the market cannot get its own SOL back: `CloseMarket` takes two different accounts
+    Scalar.require (!(s.terms.rentTo == s.marketKey)) PErr.invalidParams
     Scalar.add s.number 1
   fields   := fun i s now next =>
     if i = 0 then Dex.set [.nextMarketId next] else Rec.Market.init (marketOf s now)

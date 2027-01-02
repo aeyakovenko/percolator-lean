@@ -23,7 +23,8 @@ cases:
 * The feed is good: the mark goes to the feed's price. One exception: at $0.01 with a last good price of $0.01, a
   price under $0.01 is refused, and so is every drift.
 * The feed is down, that is, its price is too old, from the future or too uncertain. Then the mark drifts with the
-  market's premium, which says how far people trade above or below the mark. It stays near the last good price: at
+  market's premium, which says how far people trade above or below the mark: by the premium of every slot since the last
+  price, added up, over the horizon that Init chose. It stays near the last good price: at
   first the market's mark at Init, and a crank with a good feed moves it only as far as it must to lie between the new
   mark and the feed's price. That goes on for the slots that Init
   chose (`maxDrift`) after that crank, or after Init.
@@ -80,35 +81,40 @@ def GoesTo (target next : UInt64) : Prop :=
   next.toNat = if x.mkt.empty then target.toNat
     else if mark ≤ target.toNat then min target.toNat (mark + x.allowed) else max target.toNat (mark - x.allowed)
 
-/-- How far the premium would move the mark in `horizon` slots, which Init chose. The premium is a share of the mark, in
-    parts of `PREM_FULL` (100%), and counts up to the market's `maxMove` (in basis points). -/
-def perHorizon : Nat :=
-  let m := x.mkt
-  let premium := (m.premium.toNat - PREM_ZERO.toNat) + (PREM_ZERO.toNat - m.premium.toNat)
-  m.mark.toNat * min premium (m.maxMove.toNat * PREM_FULL.toNat / 10000) / PREM_FULL.toNat
+/-- The premium of every slot since the last price, added up (`stoodAt` in `Core/Audit/Funding.lean`): above 0 it
+    pushes the mark up. The premium is a share of the mark, in parts of `PREM_FULL` (100%). Opposite signs cancel. -/
+def sum : Int := (x.mkt.stood.toNat : Int) - PREM_ZERO.toNat
 
-/-- The share of `perHorizon` for the slots since the last crank, but for no more than `decay` of them, the slots in
-    which the market's premium fades. The mark moves in whole price units. A unit counts in the
-    crank whose slots it falls due in, so none is lost to rounding, however often somebody cranks (`CranksAddUp`). -/
-def due : Nat :=
-  let horizon := x.cfg.horizon.toNat
-  let start := x.mkt.lastSlot.toNat % horizon
-  let slots := min (x.slot.toNat - x.mkt.lastSlot.toNat) x.cfg.decay.toNat
-  x.perHorizon * (start + slots) / horizon - x.perHorizon * start / horizon
+/-- A price unit in premium-slots times the mark: a premium of 100% that stands for `horizon` slots moves the mark by
+    itself. -/
+def parts : Nat := PREM_FULL.toNat * x.cfg.horizon.toNat
 
-/-- How far the premium moves the mark while the feed is down: by what is due, and by at most `allowed`. -/
-def push : Nat := min x.allowed x.due
+/-- What the drift owes the mark: the mark times the sum, and what was left the last time. -/
+def total : Int := x.mkt.mark.toNat * x.sum + x.cfg.rem.toNat
 
-/-- The next mark while the feed is down. It goes up with a premium above zero (`PREM_ZERO`), and down with one below.
-    It does not leave the band around the last good price (`band`, in basis points of that price), or the range from
-    $0.01 to `MAX_PRICE`. A mark that is already beyond stays where it is. -/
+/-- The whole price units in it, rounded down, so below 0 for a mark that goes down. -/
+def due : Int := x.total / x.parts
+
+/-- What is less than a price unit: it is kept for the next time. -/
+def rest : Int := x.total % x.parts
+
+/-- The next mark while the feed is down: by what is due, and by at most `allowed`. It does not leave the band around
+    the last good price (`band`, in basis points of that price), or the range from $0.01 to `MAX_PRICE`. A mark that is
+    already beyond stays where it is. What these two cut off is gone. -/
 def drift : Nat :=
   let mark := x.mkt.mark.toNat
   let last := x.cfg.lastLive.toNat
   let band := last * x.cfg.band.toNat / 10000
-  if x.mkt.premium = 0 then mark
-  else if PREM_ZERO < x.mkt.premium then max mark (min (mark + x.push) (min (last + band) MAX_PRICE.toNat))
-  else min mark (max (mark - x.push) (max (last - band) BPS_DEN.toNat))
+  if 0 ≤ x.sum then max mark (min (mark + min x.allowed x.due.toNat) (min (last + band) MAX_PRICE.toNat))
+  else min mark (max (mark - min x.allowed (-x.due).toNat) (max (last - band) BPS_DEN.toNat))
+
+/-- Neither `allowed` nor the band, nor the range from $0.01 to `MAX_PRICE`, cuts what is due. -/
+def Uncut : Prop :=
+  let mark := (x.mkt.mark.toNat : Int)
+  let last := x.cfg.lastLive.toNat
+  let band := last * x.cfg.band.toNat / 10000
+  x.due.natAbs ≤ x.allowed ∧ (0 < x.due → mark + x.due ≤ (min (last + band) MAX_PRICE.toNat : Nat)) ∧
+  (x.due < 0 → ((max (last - band) BPS_DEN.toNat : Nat) : Int) ≤ mark + x.due)
 
 /-- A crank with a good feed, or Init, was at most `maxDrift` slots ago. -/
 def Recent : Prop := x.slot - x.cfg.liveSlot ≤ x.cfg.maxDrift
@@ -133,15 +139,14 @@ def nearest (p a b : UInt64) : UInt64 := max (min a b) (min p (max a b))
     mark. And a mark on its way back to the feed after a drift does not take it along (`FlatFeedStays`). -/
 def Gives (o : CrankOut) : Prop :=
   let price := max x.feed.price BPS_DEN
-  (x.Good → x.GoesTo price o.mark ∧ o.lastLive = nearest x.cfg.lastLive o.mark price ∧ o.liveSlot = x.slot) ∧
-  (¬ x.Good → o.mark.toNat = x.drift ∧ o.lastLive = x.cfg.lastLive ∧ o.liveSlot = x.cfg.liveSlot)
+  (x.Good → x.GoesTo price o.mark ∧ o.lastLive = nearest x.cfg.lastLive o.mark price ∧ o.liveSlot = x.slot ∧
+    o.rem = 0) ∧
+  (¬ x.Good → o.mark.toNat = x.drift ∧ o.lastLive = x.cfg.lastLive ∧ o.liveSlot = x.cfg.liveSlot ∧
+    (o.rem.toNat : Int) = x.rest)
 
 /-- The settings are in the range that Init asks for, and the last good price is one that a crank or Init stored. -/
 def InRange : Prop := x.cfg.maxConf ≤ BPS_DEN ∧ x.cfg.horizon ≠ 0 ∧ x.cfg.horizon ≤ MAX_MARK_HORIZON_SLOTS ∧
-  x.cfg.decay.toNat < 65536 ∧ x.cfg.lastLive ≤ MAX_PRICE
-
-/-- The same with the market last cranked in slot `last`, and now in slot `now`. -/
-def between (last now : UInt64) : Facts := { x with mkt := { x.mkt with lastSlot := last }, slot := now }
+  x.cfg.lastLive ≤ MAX_PRICE ∧ x.cfg.rem.toNat < x.parts
 end Facts
 
 /-- 1. The market gets nothing but the price above. So its first mark is exactly the price of the feed (`firstPrice`
@@ -158,12 +163,13 @@ def AlwaysWhenItCan : Prop := ∀ x : Facts, x.InRange → x.Takes → ∃ o, x.
 def NeverStuck : Prop := ∀ (x : Facts) (o : CrankOut), x.decides = .ok o → x.mkt.empty = false →
   x.Good → x.mkt.mark ≠ max x.feed.price BPS_DEN → o.mark ≠ x.mkt.mark
 
-/-- 4. Rounding loses nothing when the oracle is cranked more often. At the same mark and premium, two cranks one after
-    the other have as much due as one crank over both waits, if the waits together are at most `decay`. But `allowed`
-    cuts each crank on its own, and the premium fades between them. -/
-def CranksAddUp : Prop := ∀ (x : Facts) (first second third : UInt64), first ≤ second → second ≤ third →
-  third.toNat - first.toNat ≤ x.cfg.decay.toNat →
-  (x.between first second).due + (x.between second third).due = (x.between first third).due
+/-- 4. **Nothing is lost to rounding, however often somebody cranks.** While the feed is down and neither `allowed`
+    nor the band cuts the move, the mark takes all of the sum: what it moved, in parts, and what is left are the mark
+    times the sum and what was left before. So the mark is always less than one price unit from the exact drift. A
+    crank that would not move the mark is refused (`Takes`) and changes nothing: the sum goes on growing. -/
+def NothingLost : Prop := ∀ (x : Facts) (o : CrankOut), x.decides = .ok o → ¬ x.Good → x.Uncut →
+  (o.mark.toNat : Int) = x.mkt.mark.toNat + x.due ∧
+  x.parts * ((o.mark.toNat : Int) - x.mkt.mark.toNat) + o.rem.toNat - x.cfg.rem.toNat = x.mkt.mark.toNat * x.sum
 
 /-! ### The feed -/
 
@@ -203,27 +209,32 @@ def Reads (q : Quote) : Prop :=
     ∃ s, (reader d.kind 2 (.field 0 Rec.Oracle.liveFeedIdOff) now).eval d.inputs = .ok s ∧
       Judged (countsSeconds d.kind) now o.maxFeedAge s q
 
-/-- What it reads in the oracle and in the market, with what the feed says. The premium is what is left of it at this
-    slot after the market's fade. -/
+/-- What it reads in the oracle and in the market, with what the feed says. The sum runs to this slot, which it does
+    not count itself. -/
 def facts (q : Quote) : Facts :=
   let o := d.oracle.before
   let m := d.market.before
   { slot := d.c.slot, feed := q
     cfg := {
-      lastLive := o.lastLivePrice, liveSlot := o.lastLiveSlot, maxDrift := o.maxDriftSlots, decay := o.decaySlots
+      lastLive := o.lastLivePrice, liveSlot := o.lastLiveSlot, maxDrift := o.maxDriftSlots, rem := o.driftRemainder
       horizon := o.markHorizonSlots, maxConf := o.maxConfBps, maxAge := o.maxFeedAge, band := o.ahBandBps
       feedKind := o.feedKind, bump := o.pdaBump }
     mkt := {
       mark := m.markPrice, lastSlot := m.lastOracleSlot, maxMove := m.maxMoveBps
-      premium := UInt64.ofNat (PREM_ZERO.toNat + Funding.premiumAt m d.c.slot.toNat).toNat
-      empty := m.oiLong == 0 && m.oiShort == 0 && m.rawBasisLong == 0 && m.rawBasisShort == 0 } }
+      stood := UInt64.ofNat (PREM_ZERO.toNat + Funding.stoodAt m d.c.slot.toNat).toNat
+      empty := m.oiLong == 0 && m.oiShort == 0 && m.holdersLong == 0 && m.holdersShort == 0 } }
 
 /-- The feed says something, and from that the program decides `o`. -/
 def Decides (o : CrankOut) : Prop := ∃ q, d.Reads q ∧ (d.facts q).decides = .ok o
 
+/-- The premium of the market is at most 100%, and what it wrote down since the last price at most `MAX_STOOD`: then
+    the sum stays within 64 bits. A market of Core is always far inside. -/
+def Room : Prop := let m := d.market.before
+  (Funding.premium m).natAbs ≤ PREM_FULL.toNat ∧ (Funding.stood m).natAbs ≤ MAX_STOOD.toNat
+
 /-- Five different accounts: an oracle and the market that it was set up for, not only by its address but also by its
     DEX and its number. The market belongs to the Core that the oracle names.
-    And there is a price for it. -/
+    The sum has `Room`, and there is a price for it. -/
 def Allowed : Prop :=
   let o := d.oracle.before
   let m := d.market.before
@@ -232,7 +243,7 @@ def Allowed : Prop :=
   IsRecord d.oracle.old d.pid Rec.Oracle.size Rec.Oracle.marker ∧ d.oracle.writable ∧
   IsRecord d.market.old d.core.key Percolator.Rec.Market.size Percolator.Rec.Market.marker ∧
   (o.percProg, o.market, o.dex, o.marketId) = (d.core.key, d.market.key, m.dex, m.marketId) ∧
-  ∃ u, d.Decides u
+  d.Room ∧ ∃ u, d.Decides u
 
 /-- The fourth account is the oracle's own address, made with the bump that Init stored. -/
 def SignsAsItself : Prop :=
@@ -264,11 +275,11 @@ def WhoCan : Prop := Crank.AtLeastThisManyAccounts ∧ ∀ d : Crank,
 def SucceedsWithTheRealCore : Prop := ∀ d : Crank, d.Allowed → d.SignsAsItself → d.TheRealCoreTakesIt → d.ok
 
 /-- 7. Core is asked once, for exactly the mark that was decided. The oracle notes the last good price and the slot of
-    the last good crank. -/
+    the last good crank, and what is left of the drift. -/
 def AsksCoreForThePrice : Prop := ∀ d : Crank, d.ok → ∃ o made, d.Decides o ∧ d.calls = [made] ∧
   made.Is d.core.key d.asked (request o) ∧
   let old := d.oracle.before
-  d.oracle.after = { old with lastLiveSlot := o.liveSlot, lastLivePrice := o.lastLive }
+  d.oracle.after = { old with lastLiveSlot := o.liveSlot, lastLivePrice := o.lastLive, driftRemainder := o.rem }
 
 /-- 8. Nothing else changes: only the market, by Core's hand, and the data of the oracle. -/
 def NothingElse : Prop := ∀ d : Crank, d.ok → d.OnlyChanges [d.oracle.key, d.market.key] ∧
@@ -299,6 +310,6 @@ def UnderAPenny : Prop := ∀ (x : Facts) (o : CrankOut), x.decides = .ok o →
   (x.Good → x.feed.price < BPS_DEN → o.mark = BPS_DEN → o.lastLive = BPS_DEN)
 
 def Promises : Prop :=
-  ThePrice ∧ AlwaysWhenItCan ∧ NeverStuck ∧ CranksAddUp ∧ WhoCan ∧ SucceedsWithTheRealCore ∧ AsksCoreForThePrice ∧
+  ThePrice ∧ AlwaysWhenItCan ∧ NeverStuck ∧ NothingLost ∧ WhoCan ∧ SucceedsWithTheRealCore ∧ AsksCoreForThePrice ∧
   NothingElse ∧ SomeCallSucceeds ∧ FlatFeedStays ∧ UnderAPenny
 end Percolator.Oracles.Audit.EwmaCrank

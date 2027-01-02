@@ -26,26 +26,25 @@ open Percolator.Oracles.Proofs.AdapterInit (bind_inv check_inv bind_run check_ru
 svm_record_theorems Percolator.EwmaOracle.Rec.Oracle
 
 /-- The accepted choices pass every check. -/
-theorem plan_ok {a : InitArgs} {m : InitMkt} {d : UInt64} (h : (initPlan a m).eval = .ok d) :
+theorem plan_ok {a : InitArgs} {m : InitMkt} (h : (initPlan a m).eval = .ok ()) :
     ((m.mark = 0 ∨ BPS_DEN ≤ m.mark) ∧ m.mark ≤ MAX_PRICE ∧ 2 ≤ m.maxMove ∧ m.maxMove ≤ BPS_DEN) ∧
     (m.mmBps ≤ m.imBps ∧ m.imBps ≤ BPS_DEN) ∧
     (a.band ≠ 0 ∧ a.band.toUInt64 * (BPS_DEN + m.mmBps) ≤ (m.imBps - m.mmBps) * BPS_DEN) ∧
     hasHandler a.feedKind = true ∧
     (1 ≤ a.maxAge ∧ a.maxAge ≤ 9000 ∧ a.maxConf ≤ BPS_DEN ∧ 1 ≤ a.horizon ∧
       a.horizon ≤ MAX_MARK_HORIZON_SLOTS ∧ a.maxDrift ≤ MAX_STALENESS) ∧
-    1 ≤ d ∧
+    1 ≤ fadeOf m ∧
     (m.funding ≠ 0 ∧ 0 < m.tradeFee ∧ m.tradeFee ≤ BPS_DEN ∧
-      d = (m.funding >>> 48) &&& 0xFFFF ∧ m.maxMove ≤ (m.funding >>> 32) &&& 0xFFFF ∧
+      m.maxMove ≤ (m.funding >>> 32) &&& 0xFFFF ∧
       (m.funding >>> 32) &&& 0xFFFF ≤ MAX_FUND_8H_BPS ∧
-      evBudgetOkU64 m.maxMove ((m.funding >>> 32) &&& 0xFFFF) d m.tradeFee a.horizon = true) := by
+      evBudgetOkU64 m.maxMove ((m.funding >>> 32) &&& 0xFFFF) (fadeOf m) m.tradeFee a.horizon = true) := by
   unfold initPlan at h
   obtain ⟨_, h1, h⟩ := Scalar.eval_ok_bind.mp h
   obtain ⟨_, h2, h⟩ := Scalar.eval_ok_bind.mp h
   obtain ⟨_, h3, h⟩ := Scalar.eval_ok_bind.mp h
   obtain ⟨_, h4, h⟩ := Scalar.eval_ok_bind.mp h
   obtain ⟨_, h5, h⟩ := Scalar.eval_ok_bind.mp h
-  obtain ⟨_, h6, h⟩ := Scalar.eval_ok_bind.mp h
-  obtain ⟨_, h7, h⟩ := Scalar.eval_ok_bind.mp h
+  obtain ⟨_, h6, h7⟩ := Scalar.eval_ok_bind.mp h
   have h1 := Scalar.eval_ok_require.mp h1
   have h2 := Scalar.eval_ok_require.mp h2
   have h3 := Scalar.eval_ok_require.mp h3
@@ -53,17 +52,12 @@ theorem plan_ok {a : InitArgs} {m : InitMkt} {d : UInt64} (h : (initPlan a m).ev
   have h5 := Scalar.eval_ok_require.mp h5
   have h6 := Scalar.eval_ok_require.mp h6
   have h7 := Scalar.eval_ok_require.mp h7
-  have h := Scalar.eval_ok_pure.mp h
   simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne,
     ge_iff_le, gt_iff_lt] at h1 h2 h3 h5 h6
   obtain ⟨⟨⟨r1, r2⟩, r3⟩, r4⟩ := h1
   obtain ⟨⟨⟨⟨⟨g1, g2⟩, g3⟩, g4⟩, g5⟩, g6⟩ := h5
   obtain ⟨⟨⟨⟨⟨f1, f2⟩, f3⟩, f4⟩, reach⟩, f5⟩ := h6
-  refine ⟨⟨r1, r2, r3, r4⟩, h2, h3, h4, ⟨g1, g2, g3, g4, g5, g6⟩, ?_, ?_⟩
-  · rw [← h]
-    exact f4
-  · rw [← h]
-    exact ⟨f1, f2, f3, rfl, reach, f5, h7⟩
+  exact ⟨⟨r1, r2, r3, r4⟩, h2, h3, h4, ⟨g1, g2, g3, g4, g5, g6⟩, f4, f1, f2, f3, reach, f5, h7⟩
 
 private theorem bps : BPS_DEN.toNat = 10000 := by decide
 
@@ -137,19 +131,18 @@ theorem fee_iff {move fund decay fee horizon : UInt64} (moves : move ≤ BPS_DEN
     Nat.mod_eq_of_lt (show fee.toNat * 72000 < 2 ^ 64 by omega),
     Nat.mod_eq_of_lt (show fee.toNat * 72000 * horizon.toNat < 2 ^ 64 by omega)]
 
-theorem accepted {a : InitArgs} {m : InitMkt} {d : UInt64} (h : (initPlan a m).eval = .ok d) :
-    Accepted a m ∧ d = decayOf m := by
+theorem accepted {a : InitArgs} {m : InitMkt} (h : (initPlan a m).eval = .ok ()) : Accepted a m := by
   obtain ⟨market, margins, ⟨some_, wide⟩, feed, ⟨young, old, conf, near, far, drift⟩, lasts,
-    funded, paid, most, is, reach, fund, fee⟩ := plan_ok h
-  subst is
+    funded, paid, most, reach, fund, fee⟩ := plan_ok h
   have paid_ := (fee_iff market.2.2.2 fund (low_half _) most far).mp fee
   rw [Nat.max_eq_left (UInt64.le_iff_toNat_le.mp reach)] at paid_
-  exact ⟨{ market, feed := (handled _).mp feed, ages := ⟨young, old⟩, conf, horizon := ⟨near, far⟩
-           drifting := drift, margins, band := ⟨some_, (band_iff margins).mp wide⟩, reach
-           funding := ⟨funded, lasts, fund⟩, fee := ⟨paid, most, paid_⟩ }, rfl⟩
+  exact
+    { market, feed := (handled _).mp feed, ages := ⟨young, old⟩, conf, horizon := ⟨near, far⟩
+      drifting := drift, margins, band := ⟨some_, (band_iff margins).mp wide⟩, reach
+      funding := ⟨funded, lasts, fund⟩, fee := ⟨paid, most, paid_⟩ }
 
-theorem planned {a : InitArgs} {m : InitMkt} (h : Accepted a m) : (initPlan a m).eval = .ok (decayOf m) := by
-  have fee : evBudgetOkU64 m.maxMove (maxFundOf m) (decayOf m) m.tradeFee a.horizon = true := by
+theorem planned {a : InitArgs} {m : InitMkt} (h : Accepted a m) : (initPlan a m).eval = .ok () := by
+  have fee : evBudgetOkU64 m.maxMove (maxFundOf m) (fadeOf m) m.tradeFee a.horizon = true := by
     refine (fee_iff h.market.2.2.2 h.funding.2.2 (low_half _) h.fee.2.1 h.horizon.2).mpr ?_
     rw [Nat.max_eq_left (UInt64.le_iff_toNat_le.mp h.reach)]
     exact h.fee.2.2
@@ -168,10 +161,9 @@ theorem planned {a : InitArgs} {m : InitMkt} (h : Accepted a m) : (initPlan a m)
   refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, ?_⟩
   · have := And.intro h.funding.1 (And.intro h.fee.1 (And.intro h.fee.2.1
       (And.intro h.funding.2.1 (And.intro h.reach h.funding.2.2))))
-    unfold decayOf maxFundOf at this
+    unfold fadeOf maxFundOf at this
     simpa [and_assoc] using this
-  refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr fee, ?_⟩
-  exact Scalar.eval_ok_pure.mpr rfl
+  exact Scalar.eval_ok_require.mpr fee
 
 /-! ### The handler -/
 
@@ -368,7 +360,7 @@ theorem canonical_of {m : Nat} (d : Init) (check : PdaCheck (Fin m)) (x : Query.
 
 /-- One of the two handlers succeeded: what follows. -/
 theorem of_handler {m : Nat} (d : Init) (check : PdaGate (Fin m))
-    (h : PdaSigner (Fin m) → UInt64 → Handler 1 (Fin m) 74 Setup UInt64)
+    (h : PdaSigner (Fin m) → UInt64 → Handler 1 (Fin m) 74 Setup Unit)
     {dupErr : UInt64} {owned : check.seeds.prog = .program}
     (safe : ∀ signer, (h signer d.c.slot).toUpdateN.Safe)
     (bound : ∀ signer, (h signer d.c.slot).toUpdateN.Bounded)
@@ -437,9 +429,9 @@ theorem chosen (d : Init) (ok : d.ok) :
 structure Ran (d : Init) (s : Setup) (bump : UInt8) : Prop where
   allowed : d.Allowed
   canonical : CanonicalBump (seeds d.oracle.key) d.pid d.authority.key bump
-  record : newOracle s bump d.c.slot (decayOf d.mkt) = d.record bump
+  record : newOracle s bump d.c.slot = d.record bump
   wrote : Wrote d.c d.committed d.pid
-    [(d.oracle.key, (Percolator.EwmaOracle.Rec.Oracle.init (newOracle s bump d.c.slot (decayOf d.mkt))).words)]
+    [(d.oracle.key, (Percolator.EwmaOracle.Rec.Oracle.init (newOracle s bump d.c.slot)).words)]
   calls : d.calls = []
 
 theorem expected_record (d : Init) (bump : UInt8) {n : Nat}
@@ -448,7 +440,7 @@ theorem expected_record (d : Init) (bump : UInt8) {n : Nat}
     (market : (x.acct mkt).data = (d.c.acctOrEmpty d.market.key).data)
     (before : d.market.before = Percolator.Rec.Market.readBytes (d.c.acctOrEmpty d.market.key).data)
     (hfeed : x.key feed = d.feed.key) (howner : (x.acct feed).owner = d.feed.old.owner) :
-    newOracle (expected x core mkt feed) bump d.c.slot (decayOf d.mkt) = d.record bump ∧
+    newOracle (expected x core mkt feed) bump d.c.slot = d.record bump ∧
       (expected x core mkt feed).args = d.args ∧ (expected x core mkt feed).mkt = d.mkt := by
   have args : (expected x core mkt feed).args = d.args := by
     change argsOf x.ix = argsOf d.ix
@@ -506,7 +498,7 @@ theorem ran (d : Init) (ok : d.ok) : ∃ s bump, Ran d s bump := by
     (authority.bump (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 (Nat.le_of_eq count.symm)) 5))
     (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 (Nat.le_of_eq count.symm)) 5) 2 3 4
     saw.data rfl rfl rfl rfl rfl rfl
-  obtain ⟨choices, rfl⟩ : Accepted d.args d.mkt ∧ decay = decayOf d.mkt := by
+  have choices : Accepted d.args d.mkt := by
     refine accepted ?_
     rw [← args, ← mkts]
     exact computed
@@ -527,7 +519,7 @@ theorem keeps_marked {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix
     (ran : RanCalling initOracle c ms sg ix pid c' calls) {k : Pubkey} {a : ChainAcct}
     (get : c.accts k = some a) (marked : byteArrayReadU32 a.data 0 ≠ 0) : c'.accts k = some a := by
   have kept : ∀ {m : Nat} (check : PdaGate (Fin m))
-      (h : PdaSigner (Fin m) → UInt64 → Handler 1 (Fin m) 74 Setup UInt64)
+      (h : PdaSigner (Fin m) → UInt64 → Handler 1 (Fin m) 74 Setup Unit)
       {dupErr : UInt64} {owned : check.seeds.prog = .program}
       (_ : ∀ signer, (h signer c.slot).toUpdateN.Safe) (_ : ∀ signer, (h signer c.slot).toUpdateN.Bounded)
       (_ : ∀ signer v new p, (h signer c.slot).after v c.slot new p = Pure.pure ())
@@ -576,8 +568,7 @@ theorem effect : Effect := by
   rw [old] at fresh
   have new := r.wrote.written _ (List.mem_singleton.mpr rfl) found has
   have committed : d.oracle.committed =
-      { found with data := afterWrites found (Percolator.EwmaOracle.Rec.Oracle.init (newOracle s bump d.c.slot
-          (decayOf d.mkt))).words } := by
+      { found with data := afterWrites found (Percolator.EwmaOracle.Rec.Oracle.init (newOracle s bump d.c.slot)).words } := by
     change d.committed.acctOrEmpty d.oracle.key = _
     simp only [Chain.acctOrEmpty, new]
   have now : d.oracle.new = d.oracle.committed := by
@@ -608,7 +599,7 @@ theorem effect : Effect := by
 /-! ### An allowed Init succeeds -/
 
 theorem works_of {m : Nat} (d : Init) (check : PdaGate (Fin m))
-    (h : PdaSigner (Fin m) → UInt64 → Handler 1 (Fin m) 74 Setup UInt64) {dupErr : UInt64}
+    (h : PdaSigner (Fin m) → UInt64 → Handler 1 (Fin m) 74 Setup Unit) {dupErr : UInt64}
     {owned : check.seeds.prog = .program}
     (safe : ∀ signer, (h signer d.c.slot).toUpdateN.Safe)
     (bound : ∀ signer, (h signer d.c.slot).toUpdateN.Bounded)
@@ -618,7 +609,7 @@ theorem works_of {m : Nat} (d : Init) (check : PdaGate (Fin m))
     (count : d.metas.length = m) (distinct : d.Distinct) (long : 74 ≤ d.ix.size) (fits : m < 2 ^ 64) :
     let x := trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex m (Nat.le_of_eq count.symm)) m
     let g := h (check.signer x) d.c.slot
-    ∀ {v : Setup} {decay : UInt64}, check.bounded x → check.matchesPda x = true → (∀ p ∈ g.specs, p.2.Sat x p.1) →
+    ∀ {v : Setup} {decay : Unit}, check.bounded x → check.matchesPda x = true → (∀ p ∈ g.specs, p.2.Sat x p.1) →
       (∀ p ∈ g.distinct, x.key p.1 ≠ x.key p.2) → g.read.eval x = .ok v →
       (g.compute v d.c.slot).eval = .ok decay → d.ok := by
   intro x g v decay bounded pda sat apart read computed
@@ -678,9 +669,9 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
     s.data rfl rfl rfl rfl rfl rfl
   refine works_of d authority.gate init initSafe initBounded (fun _ _ _ _ => rfl) start count
       a.accounts.2 long'
-    (by decide) (decay := decayOf d.mkt) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read
+    (by decide) (decay := ()) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read
     (by
-      change (initPlan _ _).eval = .ok (decayOf d.mkt)
+      change (initPlan _ _).eval = .ok ()
       rw [args, mkts]
       exact planned)
   · refine (authority.matchesPda_iff _).mpr ?_

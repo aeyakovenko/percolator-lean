@@ -94,8 +94,13 @@ theorem sane_frame {c c' : Chain} {pid dex x : Pubkey} (same : ∀ k, k ≠ x �
   · have heldSame : ∀ f, heldIn c' ps k f = heldIn c ps k f := fun f => by
       unfold heldIn positions
       exact congrArg List.sum (List.map_congr_left fun p mem => by rw [(portfolio (all p mem)).2])
+    have noHolder : ∀ s, withoutHolder c' ps k s = withoutHolder c ps k s := fun s => by
+      unfold withoutHolder positions
+      rw [(market isM).2]
+      exact congrArg (fun l : List Rat => _ - l.sum)
+        (List.map_congr_left fun p mem => by rw [(portfolio (all p mem)).2])
     have := sums ps once (fun p mem => (portfolio (all p mem)).1) k (market isM).1
-    simpa only [heldSame, (market isM).2] using this
+    simpa only [heldSame, noHolder, (market isM).2] using this
   · obtain ⟨before, e⟩ := portfolio is
     have legs : positions c' p = positions c p := by
       unfold positions

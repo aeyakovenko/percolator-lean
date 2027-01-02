@@ -77,9 +77,9 @@ theorem specs_iff (time slot : UInt64) : (∀ p ∈ (handler d.kind time slot).s
     · exact oracle.mpr ⟨fun _ => writes, nofun, record⟩
     · exact market.mpr ⟨nofun, nofun, other⟩
 
-/-- The two words that a crank stores. -/
+/-- The three words that a crank stores. -/
 def words (o : CrankOut) : HandlerContract.Contract.Words :=
-  (Rec.Oracle.set [.lastLivePrice o.lastLive, .lastLiveSlot o.liveSlot]).words
+  (Rec.Oracle.set [.driftRemainder o.rem, .lastLivePrice o.lastLive, .lastLiveSlot o.liveSlot]).words
 end
 
 /-- All that a successful crank says of itself. -/
@@ -99,10 +99,10 @@ theorem did (d : Crank) (ok : d.ok) : ∃ o made, d.Decides o ∧ d.Allowed ∧
   obtain rfl : v = v' := Except.ok.inj (read.symm.trans read')
   obtain ⟨made, one, is⟩ := called
   obtain ⟨⟨writable, record⟩, market⟩ := (specs_iff d _ _).mp sat
-  obtain ⟨same, q, reads, rfl⟩ := (read_iff d less).mp read
+  obtain ⟨same, room, q, reads, rfl⟩ := (read_iff d less).mp read
   have decides : d.Decides o := ⟨q, reads, computed⟩
   have is : made.Is d.core.key d.asked (request o) := is
-  refine ⟨o, made, decides, ⟨long, less, ?_, record, writable, market, same, o, decides⟩, ?_, one, is, wrote⟩
+  refine ⟨o, made, decides, ⟨long, less, ?_, record, writable, market, same, room, o, decides⟩, ?_, one, is, wrote⟩
   · have ne := apart d b slots
     change [d.key 0, d.key 1, d.key 2, d.key 3, d.key 4].Nodup
     simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or, not_false_eq_true, List.nodup_nil,
@@ -124,12 +124,12 @@ theorem core_apart {d : Crank} (unique : [d.oracle.key, d.market.key, d.feed.key
   exact ⟨fun h => unique.1.1 h.symm, fun h => unique.1.2.2.1 h.symm, unique.2.1.2.1⟩
 
 theorem works (d : Crank) (may : d.Allowed) (address : d.SignsAsItself) (accepts : d.CoreAccepts) : d.ok := by
-  obtain ⟨long, less, unique, record, writable, market, same, o, q, reads, decided⟩ := may
+  obtain ⟨long, less, unique, record, writable, market, same, room, o, q, reads, decided⟩ := may
   obtain ⟨market_, authority_, different⟩ := core_apart unique
   have distinct : ((d.metas.take 5).map TxAccMeta.key).Nodup := by
     rw [five_keys]
     exact unique
-  have read := (read_iff d less).mpr ⟨same, q, reads, rfl⟩
+  have read := (read_iff d less).mpr ⟨same, room, q, reads, rfl⟩
   have entries : (updateOracleCall.entries (viewOf d q) d.c.slot o).list = [(1, true, false), (3, false, true)] := rfl
   have target : updateOracleCall.target.eval (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 d.enough) 5) =
       d.core.key := congrArg (·.1) same
@@ -206,7 +206,7 @@ theorem oracle_new : d.oracle.new =
   rwa [show afterWrites _ _ = _ from DslLifecycle.contract_words_apply_data ..] at new
 
 theorem oracle_read : Rec.Oracle.readBytes d.oracle.new.data = { d.oracle.before with
-      lastLiveSlot := o.liveSlot, lastLivePrice := o.lastLive } ∧
+      lastLiveSlot := o.liveSlot, lastLivePrice := o.lastLive, driftRemainder := o.rem } ∧
     byteArrayReadU32 d.oracle.new.data 0 = Rec.Oracle.marker := by
   have fits : 264 ≤ d.oracle.old.data.size := Nat.le_of_eq may.2.2.2.1.2.2.1.symm
   rw [oracle_new d ok may wrote]

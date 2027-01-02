@@ -274,6 +274,8 @@ fn lent_money_comes_back() {
     let full = p.part(all);
     p.done(p.request(all));
     p.w.wait(WAIT);
+    // the pool's deposit counts after an hour has passed and the next one too, from the next price on
+    p.w.hours(2);
     p.w.price(mkt, PRICE + PRICE * 75 / 10_000);
     p.w.refresh(long.pfl);
     let lent = number(&p.w.data(mkt), 0, "Market", "crossMarginLent");

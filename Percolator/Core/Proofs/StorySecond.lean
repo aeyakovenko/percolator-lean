@@ -27,10 +27,11 @@ theorem to_withSecond : Leads annOut (createMetas .two priceKey) [second] (Creat
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   all_goals decided
 
-theorem third_record : repriced 1011 1000000 4611686018427387904 4611686028427387904 4611686008427387904
+theorem third_record : repriced (Audit.Positions.hourOf (chain soon))
+    1012 1000000 4611686018427387904 4611686028427387904 4611686008427387904
     (Rec.Market.readBytes soon.second.data) = Rec.Market.readBytes bothPriced.second.data := by market_record
 
-theorem fourth_record : repriced 1200 1000000 4611686018427387904 4611686028427387904 4611686008427387904
+theorem fourth_record : repriced (Audit.Positions.hourOf (chain silent)) 1200 1000000 4611686018427387904 4611686028427387904 4611686008427387904
     (Rec.Market.readBytes silent.second.data) = Rec.Market.readBytes old.second.data := by market_record
 
 theorem third_allowed : (priceCall small_soon .two 1000000).Allowed := by
@@ -57,7 +58,7 @@ theorem to_old : Leads silent (priceMetas .two) [priceKey] (priceData 1000000) o
     fourth_allowed (price_numbers _ _ _ (by price_facts) (by price_facts) (by price_facts)
       (by decide +kernel) (by price_facts) (by price_facts) fourth_record)
 
-theorem last_record : repriced 1020 1100000 4611686018427387904 4611686029427387904 4611686007427387904
+theorem last_record : repriced (Audit.Positions.hourOf (chain idle)) 1020 1100000 4611686018427387904 4611686029427387904 4611686007427387904
     (Rec.Market.readBytes idle.market.data) = Rec.Market.readBytes risen.market.data := by market_record
 
 theorem last_allowed : (priceCall small_idle .one 1100000).Allowed := by

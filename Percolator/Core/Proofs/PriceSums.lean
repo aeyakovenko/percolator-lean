@@ -9,72 +9,59 @@ open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Posi
 open Percolator.Core.Proofs.PriceArith Percolator.Core.Proofs.FundingArith
 
 /-- One side there and back: the second step takes off what the first one put on, from the same number. -/
-private theorem side_back (d e : Price) (w w' : Bool) (oi raw k rem : UInt64) (within : oi ≤ raw)
+private theorem side_back (d e : Price) (w w' : Bool) (factor k rem : UInt64) (under : rem.toNat < FACTOR_ONE)
     (opposite : (if w then 1 else -1) * (d.step : Int) + (if w' then 1 else -1) * (e.step : Int) = 0)
     (same : e.step = d.step) :
-    let t := d.exact w oi raw k rem
-    let u : Int := (max 1 raw.toNat : Nat)
+    let t := d.exact w factor k rem
+    let u : Int := (FACTOR_ONE : Int)
     0 ≤ t / u → Fits (t / u).toNat →
-    let again := e.exact w' oi raw (UInt64.ofNat (t / u).toNat) (UInt64.ofNat (t % u).toNat)
-    again / u = k.toNat ∧ again % u = (min rem.toNat (max 1 raw.toNat - 1) : Nat) := by
+    let again := e.exact w' factor (UInt64.ofNat (t / u).toNat) (UInt64.ofNat (t % u).toNat)
+    again / u = k.toNat ∧ again % u = rem.toNat := by
   intro t u nonneg fits again
-  have le := UInt64.le_iff_toNat_le.mp within
-  have top := UInt64.toNat_lt raw
-  have pos : 0 < max 1 raw.toNat := by omega
+  have pos : 0 < FACTOR_ONE := by decide
+  have wide : FACTOR_ONE < 2 ^ 64 := by decide
   have uPos : (0 : Int) < u := Int.ofNat_lt.mpr pos
-  have low : 0 ≤ t % u := Int.emod_nonneg _ (by omega)
+  have low : 0 ≤ t % u := Int.emod_nonneg _ (Int.ne_of_gt uPos)
   have high : t % u < u := Int.emod_lt_of_pos _ uPos
-  have uIs : u = ((max 1 raw.toNat : Nat) : Int) := rfl
-  -- the contracts do not depend on who wins, since a side never has more contracts than units
-  have contracts : ∀ b : Bool, (if raw = 0 ∨ (b = true ∧ raw < oi) then max 1 raw.toNat else oi.toNat) =
-      if raw = 0 then max 1 raw.toNat else oi.toNat := fun b => by
-    have never : ¬ raw < oi := fun h => by
-      have := UInt64.lt_iff_toNat_lt.mp h
-      omega
-    simp only [never, and_false, or_false]
-  generalize cIs : (if raw = 0 then max 1 raw.toNat else oi.toNat) = c at contracts
-  have first : t = ((max 1 raw.toNat * k.toNat + min rem.toNat (max 1 raw.toNat - 1) : Nat) : Int) +
-      (if w then 1 else -1) * ((c * d.step : Nat) : Int) := by
-    change ((_ : Nat) : Int) + (if w = true then 1 else -1) *
-      (((if raw = 0 ∨ (w = true ∧ raw < oi) then max 1 raw.toNat else oi.toNat) * d.step : Nat) : Int) = _
-    rw [contracts w]
+  have uIs : u = (FACTOR_ONE : Int) := rfl
   have rest : (t % u).toNat < 2 ^ 64 := by omega
-  have second : again = u * (t / u) + t % u + (if w' then 1 else -1) * ((c * e.step : Nat) : Int) := by
-    change ((max 1 raw.toNat * (UInt64.ofNat (t / u).toNat).toNat +
-      min (UInt64.ofNat (t % u).toNat).toNat (max 1 raw.toNat - 1) : Nat) : Int) + (if w' = true then 1 else -1) *
-      (((if raw = 0 ∨ (w' = true ∧ raw < oi) then max 1 raw.toNat else oi.toNat) * e.step : Nat) : Int) = _
-    have small : min (t % u).toNat (max 1 raw.toNat - 1) = (t % u).toNat := by omega
-    rw [contracts w', UInt64.toNat_ofNat_of_lt' fits, UInt64.toNat_ofNat_of_lt' rest, small, Int.natCast_add,
-      Int.natCast_mul, Int.toNat_of_nonneg nonneg, Int.toNat_of_nonneg low, ← uIs]
+  have first : t = ((FACTOR_ONE * k.toNat + rem.toNat : Nat) : Int) +
+      (if w then 1 else -1) * ((factor.toNat * d.step : Nat) : Int) := rfl
+  have second : again = u * (t / u) + t % u + (if w' then 1 else -1) * ((factor.toNat * e.step : Nat) : Int) := by
+    change ((FACTOR_ONE * (UInt64.ofNat (t / u).toNat).toNat + (UInt64.ofNat (t % u).toNat).toNat : Nat) : Int) +
+      (if w' = true then 1 else -1) * ((factor.toNat * e.step : Nat) : Int) = _
+    rw [UInt64.toNat_ofNat_of_lt' fits, UInt64.toNat_ofNat_of_lt' rest, Int.natCast_add, Int.natCast_mul,
+      Int.toNat_of_nonneg nonneg, Int.toNat_of_nonneg low, ← uIs]
   have whole := Int.mul_ediv_add_emod t u
-  have cancel : (if w then 1 else -1) * ((c * d.step : Nat) : Int) +
-      (if w' then 1 else -1) * ((c * e.step : Nat) : Int) = 0 := by
+  have cancel : (if w then 1 else -1) * ((factor.toNat * d.step : Nat) : Int) +
+      (if w' then 1 else -1) * ((factor.toNat * e.step : Nat) : Int) = 0 := by
     rw [same] at opposite ⊢
     rw [Int.natCast_mul, Int.mul_left_comm, Int.mul_left_comm (if w' then (1 : Int) else -1), ← Int.mul_add, opposite,
       Int.mul_zero]
-  have back : again = u * k.toNat + (min rem.toNat (max 1 raw.toNat - 1) : Nat) := by
+  have back : again = u * k.toNat + (rem.toNat : Nat) := by
     rw [second, whole, first]
     rw [Int.natCast_add, Int.natCast_mul, ← uIs]
     omega
-  refine quotient pos (by omega) ?_
+  refine quotient pos under ?_
   rw [back]
 
 theorem price_down_up : Price.DownAndUpCancel := by
-  intro d e lim lim' ok ok' opposite m n a long short ⟨oiL, oiS, rawL, rawS, kL, kS, remL, remS⟩
+  intro d e lim lim' ok ok' opposite m n a ⟨facL, facS, kL, kS, remL, remS⟩
   have allowed := (price_works d lim).mp ok
   unfold Price.Allowed at allowed
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, nonneg, nonnegS, fitsL, fitsS⟩ := allowed
+  have limits := lim
+  obtain ⟨-, -, -, -, -, underL, underS, -⟩ := limits
   have now := (price_effect d lim ok).1
   have now' := (price_effect e lim' ok').1
   have same : e.step = d.step := by
     unfold Price.step
     rw [opposite, Int.natAbs_neg]
-  have values : n.oiLong = m.oiLong ∧ n.oiShort = m.oiShort ∧ n.rawBasisLong = m.rawBasisLong ∧
-      n.rawBasisShort = m.rawBasisShort ∧ n.kLong = UInt64.ofNat d.kLong.toNat ∧
+  have values : n.factorLong = m.factorLong ∧ n.factorShort = m.factorShort ∧ n.kLong = UInt64.ofNat d.kLong.toNat ∧
       n.kShort = UInt64.ofNat d.kShort.toNat ∧ n.remLong = UInt64.ofNat d.remLong.toNat ∧
       n.remShort = UInt64.ofNat d.remShort.toNat := by
-    simp only [n, m, now, and_self]
-  obtain ⟨v1, v2, v3, v4, v5, v6, v7, v8⟩ := values
+    simp only [n, m, now, Proofs.NewMoney.rolled_eq, Proofs.NewMoney.put, and_self]
+  obtain ⟨v1, v2, v3, v4, v5, v6⟩ := values
   -- the two signs take each other out
   have signs : ∀ (p q : Prop) [Decidable p] [Decidable q], (d.gain ≠ 0 → (p ↔ ¬ q)) →
       (if decide p then 1 else -1) * (d.step : Int) + (if decide q then 1 else -1) * (e.step : Int) = 0 := by
@@ -95,51 +82,47 @@ theorem price_down_up : Price.DownAndUpCancel := by
       · rw [decide_eq_false yes, decide_eq_true (flip.mpr yes)]
         simp only [↓reduceIte, Bool.false_eq_true]
         omega
-  have longs := side_back d e _ (decide (0 ≤ e.gain)) m.oiLong m.rawBasisLong m.kLong m.remLong long
+  have longs := side_back d e _ (decide (0 ≤ e.gain)) m.factorLong m.kLong m.remLong underL
     (signs (0 ≤ d.gain) (0 ≤ e.gain) (by omega)) same nonneg fitsL
-  have shorts := side_back d e _ (decide (e.gain < 0)) m.oiShort m.rawBasisShort m.kShort m.remShort short
+  have shorts := side_back d e _ (decide (e.gain < 0)) m.factorShort m.kShort m.remShort underS
     (signs (d.gain < 0) (e.gain < 0) (by omega)) same nonnegS fitsS
-  have eLong : e.long = e.exact (decide (0 ≤ e.gain)) m.oiLong m.rawBasisLong (UInt64.ofNat d.kLong.toNat)
+  have eLong : e.long = e.exact (decide (0 ≤ e.gain)) m.factorLong (UInt64.ofNat d.kLong.toNat)
       (UInt64.ofNat d.remLong.toNat) := by
     unfold Price.long
-    change e.exact _ a.oiLong a.rawBasisLong a.kLong a.remLong = _
-    rw [oiL, rawL, kL, remL, v1, v3, v5, v7]
-  have eShort : e.short = e.exact (decide (e.gain < 0)) m.oiShort m.rawBasisShort (UInt64.ofNat d.kShort.toNat)
+    change e.exact _ a.factorLong a.kLong a.remLong = _
+    rw [facL, kL, remL, v1, v3, v5]
+  have eShort : e.short = e.exact (decide (e.gain < 0)) m.factorShort (UInt64.ofNat d.kShort.toNat)
       (UInt64.ofNat d.remShort.toNat) := by
     unfold Price.short
-    change e.exact _ a.oiShort a.rawBasisShort a.kShort a.remShort = _
-    rw [oiS, rawS, kS, remS, v2, v4, v6, v8]
-  have eRawL : e.mkt.before.rawBasisLong = m.rawBasisLong := rawL.trans v3
-  have eRawS : e.mkt.before.rawBasisShort = m.rawBasisShort := rawS.trans v4
+    change e.exact _ a.factorShort a.kShort a.remShort = _
+    rw [facS, kS, remS, v2, v4, v6]
   dsimp only at longs shorts
   have kLongAfter : e.kLong = m.kLong.toNat := by
     unfold Price.kLong
-    rw [eRawL, eLong]
+    rw [eLong]
     exact longs.1
   have kShortAfter : e.kShort = m.kShort.toNat := by
     unfold Price.kShort
-    rw [eRawS, eShort]
+    rw [eShort]
     exact shorts.1
-  have remLongAfter : e.remLong = (min m.remLong.toNat (max 1 m.rawBasisLong.toNat - 1) : Nat) := by
+  have remLongAfter : e.remLong = m.remLong.toNat := by
     unfold Price.remLong
-    rw [eRawL, eLong]
+    rw [eLong]
     exact longs.2
-  have remShortAfter : e.remShort = (min m.remShort.toNat (max 1 m.rawBasisShort.toNat - 1) : Nat) := by
+  have remShortAfter : e.remShort = m.remShort.toNat := by
     unfold Price.remShort
-    rw [eRawS, eShort]
+    rw [eShort]
     exact shorts.2
-  have topL := UInt64.toNat_lt m.remLong
-  have topS := UInt64.toNat_lt m.remShort
   rw [now']
   refine ⟨?_, ?_, ?_, ?_⟩
   · change UInt64.ofNat e.kLong.toNat = _
     rw [kLongAfter, Int.toNat_natCast, UInt64.ofNat_toNat]
   · change UInt64.ofNat e.kShort.toNat = _
     rw [kShortAfter, Int.toNat_natCast, UInt64.ofNat_toNat]
-  · change (UInt64.ofNat e.remLong.toNat).toNat = _
-    rw [remLongAfter, Int.toNat_natCast, ofNat_toNat' (by omega)]
-  · change (UInt64.ofNat e.remShort.toNat).toNat = _
-    rw [remShortAfter, Int.toNat_natCast, ofNat_toNat' (by omega)]
+  · change UInt64.ofNat e.remLong.toNat = _
+    rw [remLongAfter, Int.toNat_natCast, UInt64.ofNat_toNat]
+  · change UInt64.ofNat e.remShort.toNat = _
+    rw [remShortAfter, Int.toNat_natCast, UInt64.ofNat_toNat]
 
 /-! ## Two updates against one -/
 
@@ -151,6 +134,8 @@ theorem price_add_up : Price.UpdatesAddUp := by
   have allowed' := (price_works e lim').mp ok'
   obtain ⟨-, -, -, -, -, -, -, -, later', -⟩ := allowed'
   have now := (price_effect d lim ok).1
+  rw [Proofs.NewMoney.rolled_eq] at now
+  unfold Proofs.NewMoney.put at now
   rw [← after] at now
   have left := left_le d
   have stored := stored_owed d.left (Nat.le_trans left (cap_le_word lim))

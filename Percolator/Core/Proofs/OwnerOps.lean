@@ -73,10 +73,10 @@ theorem matcher_bounded (now : UInt64) : (setMatcher now).toUpdateN.Bounded := b
   refine (setMatcher now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
   · simp only [setMatcher, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
-    · exact ⟨trivial, show 0 + 4 ≤ 904 by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ 968 by decide⟩
     · exact ⟨trivial, trivial⟩
-  · have held : UInt64.ofNat (x.acct SetMatcher.pfl).data.size = 904 :=
-      (sat _ (List.Mem.head _)).exactSize 904 rfl
+  · have held : UInt64.ofNat (x.acct SetMatcher.pfl).data.size = 968 :=
+      (sat _ (List.Mem.head _)).exactSize 968 rfl
     simp only [setMatcher]
     repeat' first
       | exact trivial
@@ -142,7 +142,7 @@ theorem matcher_effect : Matcher.Effect := by
     obtain ⟨_, _, _, same⟩ := read
     rw [third]
   obtain ⟨live, owned, size, marker⟩ := record
-  have size' : d.pfl.old.data.size = 904 := size
+  have size' : d.pfl.old.data.size = 968 := size
   have big : 136 ≤ d.pfl.old.data.size := by omega
   have listed : (d.key SetMatcher.pfl, (Rec.Portfolio.set [.matcherCtx v]).words) ∈
       List.ofFn (fun i : Fin 1 =>
@@ -274,10 +274,10 @@ theorem portfolio_bounded (now : UInt64) : (closePortfolioBase now).toUpdateN.Bo
   refine (closePortfolioBase now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
   · simp only [closePortfolioBase, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
-    · exact ⟨trivial, show 0 + 4 ≤ 904 by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ 968 by decide⟩
     · exact ⟨trivial, trivial⟩
-  · have held : UInt64.ofNat (x.acct ClosePortfolio.pfl).data.size = 904 :=
-      (sat _ (List.Mem.head _)).exactSize 904 rfl
+  · have held : UInt64.ofNat (x.acct ClosePortfolio.pfl).data.size = 968 :=
+      (sat _ (List.Mem.head _)).exactSize 968 rfl
     simp only [closePortfolioBase, noPlaceTaken]
     repeat' first
       | exact trivial
@@ -398,7 +398,7 @@ theorem portfolio_money :
   obtain ⟨_, _, ⟨_, record, _⟩, _, _, ⟨capital, locked, _⟩, _⟩ :=
     (portfolio_meets_iff d).mp (portfolio_met d ok).1
   obtain ⟨_, _, size, _⟩ := record
-  have size' : (d.c.acctOrEmpty d.pfl.key).data.size = 904 := size
+  have size' : (d.c.acctOrEmpty d.pfl.key).data.size = 968 := size
   refine balanced_close d ok only paid closed.2.1 closed.2.2 (fun dex => ?_) dex vault apart
   have m : ¬ MarketOf d.c d.pid dex d.pfl.key := fun h => by
     have := h.2.1

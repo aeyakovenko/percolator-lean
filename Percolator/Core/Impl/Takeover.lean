@@ -19,7 +19,7 @@ open Percolator.Core.Impl.TradeFill
 
 /-- Money that covers every rounding of one piece: on a side that was cut, also the price of two contracts. -/
 @[inline] def rounding (mark : UInt64) (s : Side) : UInt64 :=
-  if s.units ≤ s.contracts then 6 else 6 + 2 * (mark / POS_SCALE)
+  if s.factor = FACTOR_ONE then 6 else 6 + 2 * (mark / POS_SCALE)
 
 /-- Contracts whose margin falls by at least `short` more than their fee, and by the rounding on top: each lowers the
     margin by `mmBps` of its value and costs `feeBps` of it. -/
@@ -53,13 +53,13 @@ open Percolator.Core.Impl.TradeFill
   Scalar.require (qty = needed || (smallest ≤ qty && smallest ≤ (held - qty) / 2)) PErr.invalidParams
   return qty
 
-/-- The fee: `feeBps` of the value taken, but no larger share of the lock than the share of the position's `had` units
-    that goes. Everything is rounded down, so that taking a position in pieces never costs more fee. -/
-@[inline] def feeFor (t : Terms) (feeBps : UInt64) (s : Side) (had held lock qty : UInt64) : Scalar UInt64 := do
+/-- The fee: `feeBps` of the value taken, but no larger share of the lock than the share of the position that goes. The
+    position counts with `size` contracts, rounded up: rounded down, the share of a position that a bankruptcy cut would
+    be larger than what goes. The fee is rounded down, so that taking a position in pieces never costs more fee. -/
+@[inline] def feeFor (t : Terms) (feeBps size lock qty : UInt64) : Scalar UInt64 := do
   let value ← mulDivFloor qty t.mark POS_SCALE
   let fee ← bpsFloor value feeBps
-  let units ← Scalar.ite (qty = held) (Scalar.pure had) (mulDivCeil qty s.units s.contracts)
-  let share ← mulDivFloor lock units had
+  let share ← mulDivFloor lock qty size
   return least fee share
 
 /-- **The floor.** Unpaid gains in other markets protect a position only down to this part of its margin `mm`: three
@@ -92,15 +92,20 @@ open Percolator.Core.Impl.TradeFill
   -- The taker holds nothing on the opposite side.
   Scalar.require ((x.long = 0 || y.short = 0) && (x.short = 0 || y.long = 0)) PErr.invalidParams
   let long := x.long != 0
-  let side : Side := ⟨0, pick x.long m.long.contracts m.short.contracts, pick x.long m.long.units m.short.units⟩
-  let held ← worth side (x.long + x.short)
+  let side : Side := ⟨0, pick x.long m.long.contracts m.short.contracts, pick x.long m.long.factor m.short.factor⟩
+  let held ← Settle.contractsDown side.factor (x.long + x.short) x.factor
   Scalar.require (0 < held) PErr.invalidParams
   let smallest ← smallestPiece t feeBps side
-  let qty ← taken held asks (← needed t feeBps side held (x.mm - x.lock) smallest) smallest
-  let fee ← feeFor t feeBps side (x.long + x.short) held x.lock qty
+  let need ← needed t feeBps side held (x.mm - x.lock) smallest
+  let qty ← taken held asks need smallest
+  let size ← Settle.contractsOf side (x.long + x.short) x.factor
+  let fee ← feeFor t feeBps size x.lock qty
   -- The fee leaves the lock first. The hand-over itself is at the mark and free.
   let paid := { x with lock := x.lock - fee }
   let (m, taker, loser) ← fillTaker long { t with feeBps := 0 } ⟨qty, 0⟩ 0 m y paid
+  -- After a piece, what is still needed is smaller by at least the piece: pieces take no more than one takeover.
+  let still ← needed t feeBps side (held - qty) (excess loser.1.mm paid.lock) smallest
+  Scalar.require (qty = need || still ≤ need - qty) PErr.invalidParams
   let gets ← checkedAdd taker.2.gets fee
   let p ← (← p.add x loser.1 loser.2).settled
   let q ← (← q.add y taker.1 { taker.2 with gets }).settled

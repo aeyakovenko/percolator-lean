@@ -147,10 +147,10 @@ theorem writeWords_frame (p : Ptr) : ∀ (fs : Contract.Words) (s : SvmState),
 /-- The end of `stepWork`: from `out` to the accounts and the state. -/
 def copyBack (run out d rt rm : Ptr) : SolanaM Unit := do
   copyWords out d
-    [(0, 320), (8, 336), (16, 328), (24, 344), (32, 360), (40, 368), (48, 376), (56, 384), (64, 352), (72, 400),
-      (80, 296), (88, 440), (96, 448)]
-  copyWords out rt [(160, 0), (168, 48), (176, 56), (184, 64), (192, 72), (200, 80), (208, 88)]
-  copyWords out rm [(240, 0), (248, 48), (256, 56), (264, 64), (272, 72), (280, 80), (288, 88)]
+    [(0, 320), (8, 336), (16, 328), (24, 344), (104, 472), (112, 480), (32, 360), (40, 368), (48, 376),
+    (56, 384), (64, 352), (72, 400), (80, 296), (88, 440), (96, 448), (120, 488)]
+  copyWords out rt [(160, 0), (168, 48), (176, 96), (184, 56), (192, 64), (200, 72), (208, 80), (216, 88)]
+  copyWords out rm [(240, 0), (248, 48), (256, 96), (264, 56), (272, 64), (280, 72), (288, 80), (296, 88)]
   addWords run out [(192, 320), (200, 328), (208, 336), (216, 344), (224, 352), (232, 360), (240, 368), (248, 376),
     (256, 384), (272, 400), (280, 408)]
 
@@ -163,9 +163,9 @@ theorem copyBack_works (run buf out d rt rm : Ptr) (s s1 : SvmState) (L : Contra
     (base : Nat) (low : 288 ≤ base) (top : run.toNat + base + 944 ≤ STACK_MEM_HI.toNat)
     (bufNat : buf.toNat = run.toNat + base)
     (outNat : out.toNat = buf.toNat + 528)
-    (dHi : STACK_MEM_HI.toNat ≤ d.toNat) (dFit : d.toNat + 472 < 2 ^ 64)
-    (rtHi : STACK_MEM_HI.toNat ≤ rt.toNat) (rtFit : rt.toNat + 96 < 2 ^ 64)
-    (rmHi : STACK_MEM_HI.toNat ≤ rm.toNat) (rmFit : rm.toNat + 96 < 2 ^ 64) :
+    (dHi : STACK_MEM_HI.toNat ≤ d.toNat) (dFit : d.toNat + 504 < 2 ^ 64)
+    (rtHi : STACK_MEM_HI.toNat ≤ rt.toNat) (rtFit : rt.toNat + 104 < 2 ^ 64)
+    (rmHi : STACK_MEM_HI.toNat ≤ rm.toNat) (rmFit : rm.toNat + 104 < 2 ^ 64) :
     Rep.Matches (copyBack run out d rt rm (Contract.writeWords out s1 (fillOut v))) (tally st v).eval
       fun w _ s' => ∃ s0, s0 = { s with mem := s0.mem } ∧
         (∀ x : Ptr, x.toNat < buf.toNat ∨ buf.toNat + 944 ≤ x.toNat → s0.mem x = s.mem x) ∧
@@ -182,37 +182,37 @@ theorem copyBack_works (run buf out d rt rm : Ptr) (s s1 : SvmState) (L : Contra
   have tw := out_tw s1 out (by omega) v
   have mw := out_mw s1 out (by omega) v
   rw [h7] at bw tw mw
-  have c5 := copyWords_run out d 416 472 (by omega) dFit (.inl (by omega))
-    [(0, 320), (8, 336), (16, 328), (24, 344), (32, 360), (40, 368), (48, 376), (56, 384), (64, 352), (72, 400),
-    (80, 296), (88, 440), (96, 448)] (by decide) s2
+  have c5 := copyWords_run out d 416 504 (by omega) dFit (.inl (by omega))
+    [(0, 320), (8, 336), (16, 328), (24, 344), (104, 472), (112, 480), (32, 360), (40, 368), (48, 376),
+    (56, 384), (64, 352), (72, 400), (80, 296), (88, 440), (96, 448), (120, 488)] (by decide) s2
   rw [bw] at c5
   rw [CheckedDispatch.bind_ok c5]
   generalize h8 : Contract.writeWords d s2 (bookWords v.book).words = s3
-  have dIn : ∀ f ∈ (bookWords v.book).words, f.1.toNat + 8 ≤ 472 := by
+  have dIn : ∀ f ∈ (bookWords v.book).words, f.1.toNat + 8 ≤ 504 := by
     rw [← bw]
-    exact copied_inside s2 out 472 _ (by decide)
-  have c6 := copyWords_run out rt 416 96 (by omega) rtFit (.inl (by omega))
-    [(160, 0), (168, 48), (176, 56), (184, 64), (192, 72), (200, 80), (208, 88)] (by decide) s3
-  rw [← h8, copied_kept d out 472 416 dFit (by omega) (.inl (by omega)) _ dIn s2 _ (by decide), tw, h8] at c6
+    exact copied_inside s2 out 504 _ (by decide)
+  have c6 := copyWords_run out rt 416 104 (by omega) rtFit (.inl (by omega))
+    [(160, 0), (168, 48), (176, 96), (184, 56), (192, 64), (200, 72), (208, 80), (216, 88)] (by decide) s3
+  rw [← h8, copied_kept d out 504 416 dFit (by omega) (.inl (by omega)) _ dIn s2 _ (by decide), tw, h8] at c6
   rw [CheckedDispatch.bind_ok c6]
   generalize h9 : Contract.writeWords rt s3 (positionWords v.a).words = s4
-  have tIn : ∀ f ∈ (positionWords v.a).words, f.1.toNat + 8 ≤ 96 := by
+  have tIn : ∀ f ∈ (positionWords v.a).words, f.1.toNat + 8 ≤ 104 := by
     rw [← tw]
-    exact copied_inside s2 out 96 _ (by decide)
-  have c7 := copyWords_run out rm 416 96 (by omega) rmFit (.inl (by omega))
-    [(240, 0), (248, 48), (256, 56), (264, 64), (272, 72), (280, 80), (288, 88)] (by decide) s4
-  rw [← h9, copied_kept rt out 96 416 rtFit (by omega) (.inl (by omega)) _ tIn s3 _ (by decide), ← h8,
-    copied_kept d out 472 416 dFit (by omega) (.inl (by omega)) _ dIn s2 _ (by decide), mw, h8, h9] at c7
+    exact copied_inside s2 out 104 _ (by decide)
+  have c7 := copyWords_run out rm 416 104 (by omega) rmFit (.inl (by omega))
+    [(240, 0), (248, 48), (256, 96), (264, 56), (272, 64), (280, 72), (288, 80), (296, 88)] (by decide) s4
+  rw [← h9, copied_kept rt out 104 416 rtFit (by omega) (.inl (by omega)) _ tIn s3 _ (by decide), ← h8,
+    copied_kept d out 504 416 dFit (by omega) (.inl (by omega)) _ dIn s2 _ (by decide), mw, h8, h9] at c7
   rw [CheckedDispatch.bind_ok c7]
   generalize h10 : Contract.writeWords rm s4 (positionWords v.b).words = s5
-  have mIn : ∀ f ∈ (positionWords v.b).words, f.1.toNat + 8 ≤ 96 := by
+  have mIn : ∀ f ∈ (positionWords v.b).words, f.1.toNat + 8 ≤ 104 := by
     rw [← mw]
-    exact copied_inside s2 out 96 _ (by decide)
+    exact copied_inside s2 out 104 _ (by decide)
   -- what lies below the stack's top stays through the writes to the accounts
   have under : ∀ q : Ptr, q.toNat + 8 ≤ STACK_MEM_HI.toNat → s5.readU64 q = s2.readU64 q := fun q low => by
-    rw [← h10, kept64 rm q 96 rmFit (by omega) (.inl (by omega)) _ mIn, ← h9,
-      kept64 rt q 96 rtFit (by omega) (.inl (by omega)) _ tIn, ← h8,
-      kept64 d q 472 dFit (by omega) (.inl (by omega)) _ dIn]
+    rw [← h10, kept64 rm q 104 rmFit (by omega) (.inl (by omega)) _ mIn, ← h9,
+      kept64 rt q 104 rtFit (by omega) (.inl (by omega)) _ tIn, ← h8,
+      kept64 d q 504 dFit (by omega) (.inl (by omega)) _ dIn]
   have state : ∀ (o : UInt64), o.toNat + 8 ≤ 288 → s5.readU64 (run + o) = s.readU64 (run + o) := fun o fits => by
     have : (run + o).toNat = run.toNat + o.toNat := u64_add_toNat_noWrap (by omega)
     rw [under _ (by omega), ← h7,
@@ -299,34 +299,36 @@ theorem copyBack_works (run buf out d rt rm : Ptr) (s s1 : SvmState) (L : Contra
 
 theorem stepWork_works : Rep.Works call 944 stepWork := by
   intro run leg ans d rt rm s st g l a row p q top hl hans hd hrt hrm hleg hquote hrow hp hq _ hst buf
-  have size : stackSize call = 880 := rfl
-  have hbuf : buf = run + 880 := rfl
+  have size : stackSize call = 888 := rfl
+  have hbuf : buf = run + 888 := rfl
   have small : STACK_MEM_HI.toNat < 2 ^ 63 := by decide
   rw [size] at top
-  have bufNat : buf.toNat = run.toNat + 880 := by
+  have bufNat : buf.toNat = run.toNat + 888 := by
     rw [hbuf]
-    exact u64_add_toNat_noWrap (show run.toNat + 880 < 2 ^ 64 by omega)
+    exact u64_add_toNat_noWrap (show run.toNat + 888 < 2 ^ 64 by omega)
   obtain ⟨dHi, dFit⟩ := hd
   obtain ⟨rtHi, rtFit⟩ := hrt
   obtain ⟨rmHi, rmFit⟩ := hrm
   obtain ⟨lHi, lFit⟩ := hl
   obtain ⟨aHi, aFit⟩ := hans
   change ans.toNat + 16 < 2 ^ 64 at aFit
-  replace dFit : d.toNat + 472 < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) dFit
+  replace dFit : d.toNat + 504 < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) dFit
   change STACK_MEM_HI.toNat ≤ d.toNat at dHi
   -- what the views read
-  have erow : row = ⟨s.readU64 (d + 304), s.readU64 (d + 320), s.readU64 (d + 336), s.readU64 (d + 312),
-      s.readU64 (d + 328), s.readU64 (d + 344), s.readU64 (d + 360), s.readU64 (d + 368), s.readU64 (d + 376),
-      s.readU64 (d + 384), s.readU64 (d + 352), s.readU64 (d + 400), s.readU64 (d + 296), s.readU64 (d + 280),
-      s.readU64 (d + 208), s.readU64 (d + 216), s.readU64 (d + 256), s.readU64 (d + 0), s.readU64 (d + 232),
-      s.readU64 (d + 248), s.readU64 (d + 240), s.readU64 (d + 272), s.readU64 (d + 288), s.readU64 (d + 440),
-      s.readU64 (d + 448)⟩ :=
+  have erow : row = ⟨s.readU64 (d + 304), s.readU64 (d + 320), s.readU64 (d + 336), s.readU64 (d + 472),
+      s.readU64 (d + 312), s.readU64 (d + 328), s.readU64 (d + 344), s.readU64 (d + 480), s.readU64 (d + 360),
+      s.readU64 (d + 368), s.readU64 (d + 376), s.readU64 (d + 384), s.readU64 (d + 352), s.readU64 (d + 400),
+      s.readU64 (d + 296), s.readU64 (d + 280), s.readU64 (d + 208), s.readU64 (d + 216), s.readU64 (d + 256),
+      s.readU64 (d + 0), s.readU64 (d + 232), s.readU64 (d + 248), s.readU64 (d + 240), s.readU64 (d + 272),
+      s.readU64 (d + 288), s.readU64 (d + 440), s.readU64 (d + 448), s.readU64 (d + 488), s.readU64 (d + 496)⟩ :=
     (SvmStep.ok.inj (hrow.symm.trans (show call.perAnswer.row.run d s = .ok _ s from rfl))).1
-  have ep : p = positionOf (s.readU64 (rt + 0)) (s.readU64 (rt + 48)) (s.readU64 (rt + 56))
-      (s.readU64 (rt + 64)) (s.readU64 (rt + 72)) (s.readU64 (rt + 80)) (s.readU64 (rt + 88)) :=
+  have ep : p = positionOf (s.readU64 (rt + 0)) (s.readU64 (rt + 48)) (s.readU64 (rt + 96))
+      (s.readU64 (rt + 56)) (s.readU64 (rt + 64)) (s.readU64 (rt + 72)) (s.readU64 (rt + 80))
+      (s.readU64 (rt + 88)) :=
     (SvmStep.ok.inj (hp.symm.trans (show call.perAnswer.position.run rt s = .ok _ s from rfl))).1
-  have eq_ : q = positionOf (s.readU64 (rm + 0)) (s.readU64 (rm + 48)) (s.readU64 (rm + 56))
-      (s.readU64 (rm + 64)) (s.readU64 (rm + 72)) (s.readU64 (rm + 80)) (s.readU64 (rm + 88)) :=
+  have eq_ : q = positionOf (s.readU64 (rm + 0)) (s.readU64 (rm + 48)) (s.readU64 (rm + 96))
+      (s.readU64 (rm + 56)) (s.readU64 (rm + 64)) (s.readU64 (rm + 72)) (s.readU64 (rm + 80))
+      (s.readU64 (rm + 88)) :=
     (SvmStep.ok.inj (hq.symm.trans (show call.perAnswer.position.run rm s = .ok _ s from rfl))).1
   have el : l = ⟨s.readU8 (leg + 0), s.readU8 (leg + 1), s.readU64 (leg + 2), s.readU64 (leg + 10)⟩ :=
     (SvmStep.ok.inj (hleg.symm.trans (show call.reads.leg.run leg s = .ok _ s from rfl))).1
@@ -353,14 +355,14 @@ theorem stepWork_works : Rep.Works call 944 stepWork := by
   -- the words of the room
   generalize h1 : copied s d [(304, 0), (320, 8), (336, 16), (312, 24), (328, 32), (344, 40), (360, 80), (368, 88),
     (376, 96), (384, 104), (352, 128), (400, 136), (296, 144), (280, 320), (208, 328), (216, 336), (256, 344),
-    (0, 352), (232, 368), (248, 376), (240, 384), (288, 400), (264, 408), (272, 48), (440, 56), (448, 64)] = a1
+    (0, 352), (232, 368), (248, 376), (240, 384), (288, 400), (264, 408), (272, 48), (440, 56), (448, 64), (488, 152), (496, 392)] = a1
   have i1 : ∀ f ∈ a1, f.1.toNat + 8 ≤ 944 := h1 ▸ copied_inside s d 944 _ (by decide)
-  have c1 := into_room d buf 472 top64 dFit (.inr (by omega)) s [] (by simp) _
+  have c1 := into_room d buf 504 top64 dFit (.inr (by omega)) s [] (by simp) _
     (show ∀ w ∈ ([(304, 0), (320, 8), (336, 16), (312, 24), (328, 32), (344, 40), (360, 80), (368, 88),
       (376, 96), (384, 104), (352, 128), (400, 136), (296, 144), (280, 320), (208, 328), (216, 336), (256, 344),
-      (0, 352), (232, 368), (248, 376), (240, 384), (288, 400), (264, 408), (272, 48), (440, 56), (448, 64)] :
+      (0, 352), (232, 368), (248, 376), (240, 384), (288, 400), (264, 408), (272, 48), (440, 56), (448, 64), (488, 152), (496, 392)] :
         List (UInt64 × UInt64)),
-      w.1.toNat + 8 ≤ 472 ∧ w.2.toNat + 8 ≤ 944 by decide)
+      w.1.toNat + 8 ≤ 504 ∧ w.2.toNat + 8 ≤ 944 by decide)
   rw [h1, List.nil_append] at c1
   change copyWords d buf _ s = _ at c1
   unfold stepWork
@@ -371,18 +373,24 @@ theorem stepWork_works : Rep.Works call 944 stepWork := by
   have c2 := into_room run buf 288 top64 (by omega) (.inl (by omega)) s a1 i1 [(264, 72)] (by decide)
   rw [h2] at c2
   rw [CheckedDispatch.bind_ok c2]
-  generalize h3 : copied s rt [(0, 160), (48, 168), (56, 176), (64, 184), (72, 192), (80, 200), (88, 208)] = a3
-  have i3 : ∀ f ∈ a1 ++ a2 ++ a3, f.1.toNat + 8 ≤ 944 :=
-    List.forall_mem_append.mpr ⟨i2, h3 ▸ copied_inside s rt 944 _ (by decide)⟩
-  have c3 := into_room rt buf 96 top64 rtFit (.inr (by omega)) s (a1 ++ a2) i2
-    [(0, 160), (48, 168), (56, 176), (64, 184), (72, 192), (80, 200), (88, 208)] (by decide)
+  generalize h2' : copied s d [(472, 112), (480, 120)] = a2'
+  have i2' : ∀ f ∈ a1 ++ a2 ++ a2', f.1.toNat + 8 ≤ 944 :=
+    List.forall_mem_append.mpr ⟨i2, h2' ▸ copied_inside s d 944 _ (by decide)⟩
+  have c2' := into_room d buf 504 top64 dFit (.inr (by omega)) s (a1 ++ a2) i2 [(472, 112), (480, 120)] (by decide)
+  rw [h2'] at c2'
+  rw [CheckedDispatch.bind_ok c2']
+  generalize h3 : copied s rt [(0, 160), (48, 168), (96, 176), (56, 184), (64, 192), (72, 200), (80, 208), (88, 216)] = a3
+  have i3 : ∀ f ∈ a1 ++ a2 ++ a2' ++ a3, f.1.toNat + 8 ≤ 944 :=
+    List.forall_mem_append.mpr ⟨i2', h3 ▸ copied_inside s rt 944 _ (by decide)⟩
+  have c3 := into_room rt buf 104 top64 rtFit (.inr (by omega)) s (a1 ++ a2 ++ a2') i2'
+    [(0, 160), (48, 168), (96, 176), (56, 184), (64, 192), (72, 200), (80, 208), (88, 216)] (by decide)
   rw [h3] at c3
   rw [CheckedDispatch.bind_ok c3]
-  generalize h4 : copied s rm [(0, 240), (48, 248), (56, 256), (64, 264), (72, 272), (80, 280), (88, 288)] = a4
-  have i4 : ∀ f ∈ a1 ++ a2 ++ a3 ++ a4, f.1.toNat + 8 ≤ 944 :=
+  generalize h4 : copied s rm [(0, 240), (48, 248), (96, 256), (56, 264), (64, 272), (72, 280), (80, 288), (88, 296)] = a4
+  have i4 : ∀ f ∈ a1 ++ a2 ++ a2' ++ a3 ++ a4, f.1.toNat + 8 ≤ 944 :=
     List.forall_mem_append.mpr ⟨i3, h4 ▸ copied_inside s rm 944 _ (by decide)⟩
-  have c4 := into_room rm buf 96 top64 rmFit (.inr (by omega)) s (a1 ++ a2 ++ a3) i3
-    [(0, 240), (48, 248), (56, 256), (64, 264), (72, 272), (80, 280), (88, 288)] (by decide)
+  have c4 := into_room rm buf 104 top64 rmFit (.inr (by omega)) s (a1 ++ a2 ++ a2' ++ a3) i3
+    [(0, 240), (48, 248), (96, 256), (56, 264), (64, 272), (72, 280), (80, 288), (88, 296)] (by decide)
   rw [h4] at c4
   rw [CheckedDispatch.bind_ok c4]
   clear_value buf
@@ -396,7 +404,7 @@ theorem stepWork_works : Rep.Works call 944 stepWork := by
   have grow : ∀ (acc : Contract.Words) (o v : UInt64), (∀ f ∈ acc, f.1.toNat + 8 ≤ 944) → o.toNat + 8 ≤ 944 →
       ∀ f ∈ acc ++ [(o, v)], f.1.toNat + 8 ≤ 944 :=
     fun acc o v inside fits => List.forall_mem_append.mpr ⟨inside, List.forall_mem_singleton.mpr fits⟩
-  have b1 : loadU8 leg 1 (Contract.writeWords buf s (a1 ++ a2 ++ a3 ++ a4)) = _ := byte _ i4 1 (by decide)
+  have b1 : loadU8 leg 1 (Contract.writeWords buf s (a1 ++ a2 ++ a2' ++ a3 ++ a4)) = _ := byte _ i4 1 (by decide)
   rw [CheckedDispatch.bind_ok b1, CheckedDispatch.bind_ok (store _ 480 _ (by decide))]
   have i5 := grow _ 480 (s.readU8 (leg + UInt64.ofNat 1)).toUInt64 i4 (by decide)
   have b0 := byte _ i5 0 (by decide)
@@ -410,14 +418,14 @@ theorem stepWork_works : Rep.Works call 944 stepWork := by
   have c5 := into_room ans buf 16 top64 aFit (.inr (by omega)) s _ i8 [(0, 512), (8, 520)] (by decide)
   rw [CheckedDispatch.bind_ok c5]
   have i9 := List.forall_mem_append.mpr ⟨i8, copied_inside s ans 944 [(0, 512), (8, 520)] (by decide)⟩
-  generalize h5 : a1 ++ a2 ++ a3 ++ a4 ++ [(480, (s.readU8 (leg + UInt64.ofNat 1)).toUInt64)] ++
+  generalize h5 : a1 ++ a2 ++ a2' ++ a3 ++ a4 ++ [(480, (s.readU8 (leg + UInt64.ofNat 1)).toUInt64)] ++
     [(488, (s.readU8 (leg + UInt64.ofNat 0)).toUInt64)] ++ [(496, s.readU64 (leg + 2))] ++
     [(504, s.readU64 (leg + 10))] ++ copied s ans [(0, 512), (8, 520)] = L at i9 ⊢
   generalize h6 : Contract.writeWords buf s L = s1
   have calc_is : fillIn s1 buf =
       fillCalc l.buys.toUInt64 l.onlyReduce.toUInt64 l.qty l.limit a.price a.size st.slot row p q := by
     have same : L = roomWords s run leg ans d rt rm := by
-      rw [← h5, ← h1, ← h2, ← h3, ← h4]
+      rw [← h5, ← h1, ← h2, ← h2', ← h3, ← h4]
       simp only [roomWords, List.append_assoc, List.cons_append, List.nil_append,
         show UInt64.ofNat 0 = (0 : UInt64) from rfl, show UInt64.ofNat 1 = (1 : UInt64) from rfl]
     rw [← h6, same, in_calc s buf run leg ans d rt rm top64 (same ▸ i9), erow, ep, eq_, el, ea, est]
@@ -450,7 +458,7 @@ theorem stepWork_works : Rep.Works call 944 stepWork := by
       rw [Scalar.eval_bind, fill]
       rfl
     rw [after]
-    exact copyBack_works run buf out d rt rm s s1 L st v h6 i9 est 880 (by decide) top bufNat outNat dHi dFit
+    exact copyBack_works run buf out d rt rm s s1 L st v h6 i9 est 888 (by decide) top bufNat outNat dHi dFit
       rtHi rtFit rmHi rmFit
 
 end Percolator.Core.Impl.TradeWithMatcher

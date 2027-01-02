@@ -31,7 +31,7 @@ open Resolve in
     check ((← ixLen) == 1) Err.invalidInstructionData
     check ((← Rec.Market.q.status mkt) == STATUS_WINDDOWN) PErr.invalidStatus
     check ((← Rec.Market.q.oiLong mkt) == 0 && (← Rec.Market.q.oiShort mkt) == 0 &&
-      (← Rec.Market.q.rawBasisLong mkt) == 0 && (← Rec.Market.q.rawBasisShort mkt) == 0 &&
+      (← Rec.Market.q.holdersLong mkt) == 0 && (← Rec.Market.q.holdersShort mkt) == 0 &&
       (← Rec.Market.q.activeLegs mkt) == 0) PErr.nonzeroState
     -- the first word holds the marker, `status`, `reserved` and `maxFrontBps`; a store of it keeps the last two
     let first ← word mkt 0

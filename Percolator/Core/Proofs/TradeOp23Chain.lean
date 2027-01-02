@@ -27,7 +27,7 @@ open Percolator.Core.Proofs.TradeExamples (key u64 pk blank dex market leg order
 
 def portfolio (k owner ctx capital locked mm im : UInt64) (legs : List UInt8) : ChainAcct :=
   ⟨key k, key 1, 1, ⟨⟨[0x50, 0x46, 0x4C, 0x4F, 0, 0, 0, 0] ++ pk 10 ++ pk owner ++ pk ctx ++ u64 capital ++
-    u64 locked ++ u64 mm ++ u64 im ++ legs ++ blank (768 - legs.length)⟩⟩, false⟩
+    u64 locked ++ u64 mm ++ u64 im ++ legs ++ blank (832 - legs.length)⟩⟩, false⟩
 
 /-- Long 1 in the market with number `id`, with a full lock. -/
 def long (id : UInt64) : List UInt8 := leg SIDE_LONG id (10 + id) 1000000 0 5000000 10000000 5000000

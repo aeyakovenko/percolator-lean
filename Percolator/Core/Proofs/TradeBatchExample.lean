@@ -1,5 +1,6 @@
 import Percolator.Core.Impl.Portfolio
 import Percolator.Core.Proofs.TradeManyWorks
+import Percolator.Core.Proofs.TradeAffordsExample
 
 /-! # An example in numbers of what a trade over two markets needs
 
@@ -9,16 +10,21 @@ namespace Percolator.Core.Proofs.TradeBatch.Example
 
 open LeanSVM.Verify.Query Percolator Percolator.Core.Impl.TradeFill
 open Percolator.Core.Proofs.TradePurse
+open Percolator.Core.Proofs.TradeAffordsExample (sound_of)
 
 def dollars (n : UInt64) : UInt64 := n * 1000000
+/-- The factor of a side that no liquidation has cut. -/
+def one : UInt64 := 1000000000000000000
+/-- A position is kept in millionths of a contract. -/
+def parts (n : UInt64) : UInt64 := dollars n * 1000000
 
 /-- A market in which the price fell so far that 1000 contracts lost `n` dollars. -/
 def fell (n : UInt64) : Book :=
-  ⟨⟨1000000000000 - n * 10000000, dollars 1000, dollars 1000⟩, ⟨1000000000000, dollars 1000, dollars 1000⟩,
-    ⟨dollars 1000, 0, 0, 0⟩, 2, 0, 0, 0, 0⟩
-def terms : Impl.TradeStep.Terms := ⟨⟨1000000, 1000, 500, 0, 0, true⟩, 0, 10000000000000, 10000000000, 0, 0, false⟩
+  ⟨⟨1000000000000 - n * 10000000, dollars 1000, one⟩, ⟨1000000000000, dollars 1000, one⟩,
+    ⟨dollars 1000, 0, 0, 0⟩, 1, 1, 2, 0, 0, 0, 0, 0⟩
+def terms : Impl.TradeStep.Terms := ⟨⟨1000000, 1000, 500, 0, 0, 0, true⟩, 0, 10000000000000, 10000000000, 0, 0, false⟩
 def held (long short : UInt64) : Position :=
-  ⟨dollars long, dollars short, 1000000000000, 0, dollars 50, dollars 100, dollars 50⟩
+  ⟨parts long, parts short, one, 1000000000000, 0, dollars 50, dollars 100, dollars 50⟩
 /-- The trader sells 1000 contracts at the mark. The LP is short and buys them. -/
 def close (n : UInt64) : Offer := ⟨terms, ⟨dollars 1000, 0⟩, 0, fell n, false, held 1000 0, held 0 1000⟩
 def purse (free : UInt64) : Purse := ⟨dollars free, dollars 100, dollars 100, dollars 200, ⟨0, 0, 0, 0, false⟩⟩
@@ -31,16 +37,16 @@ theorem small_loss : ∃ r, (whole false false 0 0 (purse 10) (purse 1000) [clos
     rcases hf with rfl | rfl
     all_goals
       refine ⟨⟨by decide, by decide, by decide, by decide, by decide, by decide⟩, ?_,
-        ⟨by decide, by decide, by decide, by decide⟩⟩
-      exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
-        .inl (by decide)⟩
+        ⟨by decide, by decide, by decide, by decide, by decide, by decide⟩⟩
+      exact ⟨by decide, by decide, sound_of (by decide) (by decide), by decide, by decide, .inr (by decide), by decide,
+        by decide, .inl (by decide)⟩
   · exact ⟨by decide, by decide, rfl, by decide, by decide⟩
   · exact ⟨by decide, by decide, rfl, by decide, by decide⟩
 
 /-- A market without positions, and an order that opens 100 contracts there, 1% above the mark. -/
 def opening : Offer :=
-  ⟨terms, ⟨dollars 100, 1010000⟩, 0, ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, 0⟩, true, ⟨0, 0, 0, 0, 0, 0, 0⟩,
-    ⟨0, 0, 0, 0, 0, 0, 0⟩⟩
+  ⟨terms, ⟨dollars 100, 1010000⟩, 0, ⟨⟨0, 0, one⟩, ⟨0, 0, one⟩, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, 0, 0, 0, 0⟩, true,
+    ⟨0, 0, 0, 0, 0, 0, 0, 0⟩, ⟨0, 0, 0, 0, 0, 0, 0, 0⟩⟩
 
 /-- Two newcomers with 100 dollars each open positions in two markets with one call. -/
 theorem both_open : ∃ r, (whole true true 0 0 ⟨dollars 100, 0, 0, 0, ⟨0, 0, 0, 0, false⟩⟩
@@ -49,9 +55,9 @@ theorem both_open : ∃ r, (whole true true 0 0 ⟨dollars 100, 0, 0, 0, ⟨0, 0
   · intro f hf
     obtain rfl : f = opening := by simpa using hf
     refine ⟨⟨by decide, by decide, by decide, by decide, by decide, by decide⟩, ?_,
-      ⟨by decide, by decide, by decide, by decide⟩⟩
-    refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
-      .inr fun oi h => ?_⟩
+      ⟨by decide, by decide, by decide, by decide, by decide, by decide⟩⟩
+    refine ⟨by decide, by decide, sound_of (by decide) (by decide), by decide, by decide, .inr (by decide), by decide,
+      by decide, .inr fun oi h => ?_⟩
     simp only [opening, List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl
     all_goals decide
@@ -71,9 +77,9 @@ theorem gain_counts : ∃ r, (whole true true 0 0 holder (purse 1000) [more 50])
   · intro f hf
     obtain rfl : f = more 50 := by simpa using hf
     refine ⟨⟨by decide, by decide, by decide, by decide, by decide, by decide⟩, ?_,
-      ⟨by decide, by decide, by decide, by decide⟩⟩
-    refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
-      .inr fun oi h => ?_⟩
+      ⟨by decide, by decide, by decide, by decide, by decide, by decide⟩⟩
+    refine ⟨by decide, by decide, sound_of (by decide) (by decide), by decide, by decide, .inr (by decide), by decide,
+      by decide, .inr fun oi h => ?_⟩
     simp only [more, owes, fell, List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl
     all_goals decide
@@ -96,9 +102,9 @@ theorem out_inside_the_band : ∃ r, (whole true false 0 0 short (purse 1000) [r
   · intro f hf
     obtain rfl : f = reduce 950000 := by simpa using hf
     refine ⟨⟨by decide, by decide, by decide, by decide, by decide, by decide⟩, ?_,
-      ⟨by decide, by decide, by decide, by decide⟩⟩
-    exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
-      .inl (by decide)⟩
+      ⟨by decide, by decide, by decide, by decide, by decide, by decide⟩⟩
+    exact ⟨by decide, by decide, sound_of (by decide) (by decide), by decide, by decide, .inr (by decide), by decide,
+        by decide, .inl (by decide)⟩
   · exact ⟨by decide, by decide, rfl, by decide, by decide⟩
   · exact ⟨by decide, by decide, rfl, by decide, by decide⟩
 
@@ -114,8 +120,8 @@ theorem large_loss :
 
 /-- The same positions in a refresh. -/
 def position (n : UInt64) : Impl.Portfolio.Position :=
-  ⟨terms.toTerms, (fell n).long, (fell n).pool, ⟨0, 0, 0, 0, false⟩,
-    ⟨dollars 50, dollars 1000, 1000000000000, 0, 0, 0⟩, 0⟩
+  ⟨terms.toTerms, (fell n).long, (fell n).pool, ⟨dollars 1000, one, 1, 1, 0, 2, false⟩,
+    ⟨dollars 50, parts 1000, one, 1000000000000, 0, 0, 0⟩, 0⟩
 
 /-- Two calls do not help either. A trade in A alone needs B up to date, and the refresh is refused too. -/
 theorem no_refresh :

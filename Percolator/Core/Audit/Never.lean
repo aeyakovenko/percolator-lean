@@ -45,11 +45,13 @@ def VaultFallsOnlyForSigners : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c 
 def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
   status := b.status, markPrice := b.markPrice, lastOracleSlot := b.lastOracleSlot, realizedPool := b.realizedPool,
   crossMarginBuffer := b.crossMarginBuffer, totalPosPnl := b.totalPosPnl, oiLong := b.oiLong, oiShort := b.oiShort,
-  rawBasisLong := b.rawBasisLong, rawBasisShort := b.rawBasisShort,
+  holdersLong := b.holdersLong, holdersShort := b.holdersShort, factorLong := b.factorLong,
+  factorShort := b.factorShort,
   kLong := b.kLong, kShort := b.kShort, resolvedNum := b.resolvedNum, resolvedDen := b.resolvedDen,
   activeLegs := b.activeLegs, rewardAccrued := b.rewardAccrued, premiumEwma := b.premiumEwma,
   crossMarginLent := b.crossMarginLent, bankruptcyBuffer := b.bankruptcyBuffer, reserved := b.reserved,
-  premiumSlot := b.premiumSlot, fundingOwed := b.fundingOwed,
+  premiumSlot := b.premiumSlot, fundingOwed := b.fundingOwed, premiumStood := b.premiumStood,
+  newMoney := b.newMoney, newNow := b.newNow, newWindow := b.newWindow,
   remLong := b.remLong, remShort := b.remShort, windDownSlot := b.windDownSlot }
 
 /-- **2a. A market's rules never change**, from its creation until it is closed. -/
@@ -91,6 +93,18 @@ def AMarketDoesNotEndInAMoment : Prop := ∀ (dep : Deployment) (dex k : Pubkey)
   Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
   HistoryPath (EntryStep dep) c es c' → MarketOf c' dep.progId dex k →
   (marketAt c' k).marketId = (marketAt c k).marketId → (marketAt c' k).status = STATUS_RESOLVED → c.slot < c'.slot
+
+/-- Resolved, owes no gain and has no reward waiting. -/
+def Finished (m : Rec.Market) : Prop := m.status = STATUS_RESOLVED ∧ m.totalPosPnl = 0 ∧ m.rewardAccrued = 0
+
+/-- **2f. A finished market stays finished.** Once a market is resolved, owes no gain and has no reward waiting, that
+    stays so, whatever anybody does, until the account is closed. A later market at the same address has another number.
+    So the Reward program can sell the last reward without a reserve price, knowing that no more comes
+    (`Reward.Audit.StartEpoch.NoReserveOnlyWhenOver`). -/
+def AFinishedMarketStaysFinished : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry),
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → Finished (marketAt c k) →
+  HistoryPath (EntryStep dep) c es c' → MarketOf c' dep.progId dex k →
+  (marketAt c' k).marketId = (marketAt c k).marketId → Finished (marketAt c' k)
 
 /-- A bankruptcy marked the portfolio, and nothing is in it: no money and no place taken. -/
 def Emptied (c : Chain) (p : Pubkey) : Prop :=
@@ -134,10 +148,10 @@ def RecordsFollowTheVault : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c c' 
     owedByAll c dep.progId dex mine + tokens c' (vaultOf c dex) ∧
   ∀ k, k ∉ mine → owedBy c' dep.progId dex k ≤ owedBy c dep.progId dex k
 
-/-- A position of `p` after the step is new, has turned its side, or has more units than before. -/
+/-- A position of `p` after the step is new, has turned its side, or has a larger size written in it than before. -/
 def Grew (c c' : Chain) (p : Pubkey) : Prop := ∃ l' ∈ positions c' p, l'.side ≠ SIDE_FLAT ∧
   ¬ ∃ l ∈ positions c p, l.market = l'.market ∧ l.marketId = l'.marketId ∧ l.side = l'.side ∧
-    l'.rawBasis.toNat ≤ l.rawBasis.toNat
+    l'.qty.toNat ≤ l.qty.toNat
 
 /-- The owner of `p` signed the step, or the matcher that `p` names was called in it (both as recorded before). -/
 def Consented (c : Chain) (p : Pubkey) (e : TxEntry) : Prop := ∃ metas sg data calls, e = .ours metas sg data calls ∧
@@ -147,23 +161,40 @@ def Consented (c : Chain) (p : Pubkey) (e : TxEntry) : Prop := ∃ metas sg data
      call.programIs (c.acctOrEmpty ctx).owner)
 
 /-- **6. Your positions grow only with your consent.** If after a step a portfolio has a position that is new, has
-    turned its side, or has more units than before (a flat one that only holds an unpaid gain is not counted), then
-    the owner recorded before the step signed, or the matcher recorded before the step was called and Core accepted
-    its answer (the step succeeded). In a takeover it is the taker who signs; whoever is taken over can only lose
-    units, never get new ones or a turned side. -/
+    turned its side, or has a larger size written in it than before (a flat one that only holds an unpaid gain is not
+    counted), then the owner recorded before the step signed, or the matcher recorded before the step was called and
+    Core accepted its answer (the step succeeded). In a takeover it is the taker who signs; whoever is taken over can
+    only end up with a smaller position or none, never a larger one or a turned side. -/
 def PositionsGrowOnlyWithConsent : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → PortfolioOf c' dep.progId dex p → Grew c c' p →
   PortfolioOf c dep.progId dex p ∧ Consented c p e
 
-/-- **7. A market lends no more of its cross-margin buffer than its limit.** Whenever what it has lent grows, it is
-    afterwards at most `maxFrontBps` of what lies there and what is lent. Also in a market without a cross-margin buffer
-    key. -/
-def LendsOnlyUpToTheLimit : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
+/-- **7. A market lends only on money that counts** (`counted`). Whenever what it has lent grows, it is afterwards at
+    most `maxFrontBps` of what counted before the step. Also in a market without a cross-margin buffer key. -/
+def LendsOnlyOnOldMoney : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → MarketOf c dep.progId dex k → MarketOf c' dep.progId dex k →
   (marketAt c k).crossMarginLent.toNat < (marketAt c' k).crossMarginLent.toNat →
-  let m := marketAt c' k
-  m.crossMarginLent.toNat ≤
-    min (m.crossMarginBuffer.toNat + m.crossMarginLent.toNat) Positions.most * m.maxFrontBps.toNat / BPS_DEN.toNat
+  (marketAt c' k).crossMarginLent.toNat ≤
+    counted (marketAt c k) * (marketAt c k).maxFrontBps.toNat / BPS_DEN.toNat
+
+-- Solana keeps the parent's time if its estimate is lower (Agave v4.3.2, `Bank::update_clock`).
+/-- **7b. For an hour after a deposit, the buffer still lends on no more than was in it before.** A deposit can only
+    take the place of money that leaves afterwards. This holds as long as Solana's clock does not go back.
+    The hour is on Solana's clock: after a halt it jumps, and the time the chain stood still counts.
+    WARNING: not covered: nobody closes the broken position within the hour. Then the deposit counts, and the new
+    shares get their part of what the losers repay. -/
+def NewMoneyDoesNotCount : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry),
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k →
+  HistoryPath (fun a e b => EntryStep dep a e b ∧ c.unixTimestamp.toNat ≤ a.unixTimestamp.toNat ∧
+    a.unixTimestamp.toNat ≤ c.unixTimestamp.toNat + 3600) c es c' →
+  MarketOf c' dep.progId dex k → (marketAt c' k).marketId = (marketAt c k).marketId →
+  (marketAt c' k).status ≠ STATUS_RESOLVED → counted (marketAt c' k) ≤ inBuffer (marketAt c k)
+
+/-- **7c. No instruction holds back money that counted before, unless it leaves.** -/
+def OnlyMoneyThatLeavesStopsCounting : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep dex c e c' → MarketOf c dep.progId dex k → MarketOf c' dep.progId dex k →
+  (marketAt c' k).status ≠ STATUS_RESOLVED →
+  min (counted (marketAt c k)) (inBuffer (marketAt c' k)) ≤ counted (marketAt c' k)
 
 /-- **8. Prices move only in a price update.** A market's price, the slot of that price, and the two indices that count
     the gains, losses and funding of its sides change only in Op 4, while the market is active, and only if its price
@@ -176,7 +207,7 @@ def PricesMoveOnlyInAPriceUpdate : Prop := ∀ (dep : Deployment) (dex k : Pubke
   ∃ metas sg data calls, e = .ours metas sg data calls ∧ byteArrayRead data 0 = IxOp.updateOracle ∧
     m.oracleAuth ∈ sg ∧ m.status = STATUS_ACTIVE
 
-/-- **9. The markets count exactly what the portfolios hold.** In every history, whatever anybody does: the units on
+/-- **9. The markets count exactly what the portfolios hold.** In every history, whatever anybody does: the positions on
     each side of a market and its number of positions are the sums over the portfolios, neither more nor less. So a
     market that no portfolio holds a position in counts none. And a resolved market can pay every gain at its ratio. -/
 def CountsAreExact : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →

@@ -37,7 +37,8 @@ theorem sumOf_eq {d : ByteArray} (good : Good d) {f : Rec.Leg → UInt64} (zero 
 /-- A record with nothing that needs margin. -/
 def Idle (l : Rec.Leg) : Prop := (l.active = 0 ∨ l.side = SIDE_FLAT) → l.lockedMm = 0 ∧ l.cachedMm = 0 ∧ l.cachedIm = 0
 
-theorem recordOf_idle (key : Pubkey) (id : UInt64) {y : Position} (fine : Fine y) : Idle (recordOf key id y) := by
+theorem recordOf_idle (key : Pubkey) (id : UInt64) {y : Position} (fine : Fine y) :
+    Idle (recordOf key id y) := by
   intro idle
   have flat : y.long = 0 ∧ y.short = 0 := by
     rcases idle with none | side
@@ -130,7 +131,7 @@ theorem trader (sane : Sane d.before d.pid d.dex) (ms : Markets d passed done)
     (side : Side d p w ys done T') (all : ∀ l ∈ positions d.before p, l.market ∈ passed) : Trader d p w ys := by
   have good : Good (d.before.acctOrEmpty p).data := TradeBridge.good_of sane side.portfolio
   have rs := side.rows
-  have size : T'.size = 904 := rs.size
+  have size : T'.size = 968 := rs.size
   have legs : ∀ j, positionIn (d.after.acctOrEmpty p).data j = positionIn T' j :=
     pos_after side.now (by rw [headOffs]; decide)
   have data : (d.after.acctOrEmpty p).data = put T' 0 (headWords w) := by rw [side.now]
@@ -265,7 +266,7 @@ theorem trader (sane : Sane d.before d.pid d.dex) (ms : Markets d passed done)
         rw [List.filter_map, one]
         rfl
       · rw [held]
-        exact ⟨⟨recordOf_used _ _ _, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+        exact ⟨⟨recordOf_used _ _ _, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   · intro k other
     rw [legsAfter, legsBefore]
     rw [List.filter_map, List.filter_map]

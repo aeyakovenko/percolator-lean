@@ -82,7 +82,7 @@ theorem find_works {d : ByteArray} {id : UInt64} {key : Pubkey} (named : Named d
 theorem place_works {d₀ d : ByteArray} {rows : List Row} (rs : Rows d₀ d rows) {id : UInt64} {key : Pubkey}
     (new : id ∉ rows.map (·.id)) (named : Named d₀ id key) (room : usedIn d + takes d₀ id ≤ 8) :
     ∃ j t, h.place (holdings a) d id key = .ok (j, t) ∧
-      ∀ y, usedIn (OfferCall.put t (136 + j * 96) (positionWords y)) = usedIn d + takes d₀ id := by
+      ∀ y, usedIn (OfferCall.put t (136 + j * 104) (positionWords y)) = usedIn d + takes d₀ id := by
   have namedNow : Named d id key := fun j lt used is => by
     have same := rs.rest j lt used (by rwa [is])
     rw [← same] at used is ⊢
@@ -223,8 +223,8 @@ theorem steps_work (is : IsTrade h a b Good) (runs : ∀ slot, Runs (Good slot) 
       obtain ⟨seenB, -⟩ := rb.fill goodM now.2 placeB
       obtain ⟨r, stepped⟩ := step d.state g _ _ _ _ _ _ well fits.first
       have run : h.stepOne x y g d (z.e, z.i) = .ok
-          { taker := OfferCall.put t (136 + j * 96) (h.perAnswer.takerWords r)
-            maker := OfferCall.put m (136 + k * 96) (h.perAnswer.makerWords r)
+          { taker := OfferCall.put t (136 + j * 104) (h.perAnswer.takerWords r)
+            maker := OfferCall.put m (136 + k * 104) (h.perAnswer.makerWords r)
             markets := d.markets ++ [(z.e.key, OfferCall.put z.e.acct.data 0 (h.perAnswer.marketWords r))]
             used := d.used + 1, state := h.perAnswer.next r } := by
         unfold OfferCall.stepOne

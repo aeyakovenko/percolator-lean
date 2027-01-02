@@ -17,7 +17,7 @@ open Percolator.Core.Proofs.Story Percolator.Core.Proofs.EverybodyOutDex
 private def into (p : Pubkey) : Pubkey := if p = cleo then cleoTokens else annTokens
 
 private theorem holds (who : Who) : positions (chain silent) who.place =
-    legsOf [annSettled, annSecond] [bobLess] [cleoHeld, cleoSecond] who :=
+    legsOf [annHigher, annSecond] [bobLess] [cleoHeld, cleoSecond] who :=
   last_positions (w := silent) rfl rfl rfl who
 
 private theorem reached_silent : Reached Percolator.Core.program dep (chain silent) :=

@@ -2,7 +2,7 @@ import Percolator.Core.Proofs.TradeReduces
 
 /-! # Every accepted fill keeps the traders' money
 
-`fill_keeps` needs no assumption: whenever `fill` accepts, what was locked for a position is afterwards free, locked
+`fill_keeps` needs only that both positions are written on a side that is there: whenever `fill` accepts, what was locked for a position is afterwards free, locked
 again, or has paid the loss that the trader had there. And both traders together get no more than the market had. -/
 namespace Percolator.Core.Proofs.TradeFillKeeps
 
@@ -35,13 +35,13 @@ theorem collect_ok {p p' : Pool} {money : UInt64} (h : (collect p money).eval = 
   omega
 
 theorem book_ok {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
-    (h : (TradeBook.book k p x).eval = .ok (p', x', debt)) :
+    (written : Settle.Written x.qty x.factor) (h : (TradeBook.book k p x).eval = .ok (p', x', debt)) :
     debt.toNat = lossOf k p x - x.cash.toNat ∧ x.cash.toNat ≤ x'.cash.toNat + lossOf k p x ∧
     p'.crossMarginBuffer.toNat + p'.cash.toNat + x'.cash.toNat =
       p.crossMarginBuffer.toNat + p.cash.toNat + x.cash.toNat + debt.toNat := by
   simp only [TradeBook.book, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨⟨p1, x1, d⟩, h1, p2, h2, rfl, rfl, rfl⟩ := h
-  obtain ⟨m, -, broke⟩ := settle_ok 0 h1
+  obtain ⟨m, -, broke⟩ := settle_ok 0 0 written h1
   have w := m.worth
   have e := m.money
   have q := m.claims
@@ -72,16 +72,17 @@ theorem payGains_ok {t : Impl.Settle.Terms} {p p' : Pool} {x x' : Trader}
 /-- **Every accepted fill keeps the money** of the buyer `a` and of the seller `b`. -/
 theorem fill_keeps {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
     {ta tb : Tally}
+    (wa : Settle.Written (a.long + a.short) a.factor) (wb : Settle.Written (b.long + b.short) b.factor)
     (h : Filled t o slot m m' a b a' b' ta tb) :
     Kept (lossOf (pick a.long m.long.k m.short.k) m.pool (asTrader a)) a a' ta ∧
     Kept (lossOf (pick b.long m.long.k m.short.k) m.pool (asTrader b)) b b' tb ∧
     -- no money appears from nowhere
     ta.freed.toNat + a'.lock.toNat + tb.freed.toNat + b'.lock.toNat ≤ m.pool.crossMarginBuffer.toNat +
       m.pool.cash.toNat + a.lock.toNat + ta.debt.toNat + b.lock.toNat + tb.debt.toNat := by
-  obtain ⟨_, _, x, y, _, _, _, _, _, -, -, -, -, -, -, book, -, -, -, -, -, -, pa, pb, -⟩ := h.parts
+  obtain ⟨_, _, x, y, _, _, _, _, _, _, _, -, -, -, -, -, -, book, -, -, -, -, -, -, pa, pb, -⟩ := h.parts
   obtain ⟨p1, p2, p3, a1, b1, h1, h2, h3, h4⟩ := bookBoth_ok book
-  obtain ⟨d1, k1, e1⟩ := book_ok h1
-  obtain ⟨d2, k2, e2⟩ := book_ok h2
+  obtain ⟨d1, k1, e1⟩ := book_ok wa h1
+  obtain ⟨d2, k2, e2⟩ := book_ok wb h2
   obtain ⟨k3, e3⟩ := payGains_ok h3
   obtain ⟨k4, e4⟩ := payGains_ok h4
   rw [loss_any _ p1 m.pool _ b.lock] at d2 k2

@@ -56,8 +56,11 @@ theorem core_runs {c c₁ : Chain} {caller core market oracle : Pubkey} {text_ :
   have text : d.ix.data.toList = text_ := by
     rw [data]
   have bounds : AgaveTxBounds c₁ (metasOf (asked market oracle)) d.sg d.ix := listed ▸ fits
+  have unique_ : (((metasOf (asked market oracle)).take 2).map TxAccMeta.key).Nodup := by
+    rw [show (metasOf (asked market oracle)).take 2 = metasOf (asked market oracle) from rfl, ← listed]
+    exact may.2.1
   have runs : ∀ inner linked returns, CpiPolicyNested d.pid inner → PinnedUnlinked linked →
-      ∃ post, Handler.entry Core.Impl.NewPrice.newPrice getClockSlot 1 ACC_MEM_LO
+      ∃ post, Handler.entry (fun slot => Core.Impl.NewPrice.newPrice ⟨slot, c₁.unixTimestamp⟩) getClockSlot 1 ACC_MEM_LO
         { serializeTxWithCpi c₁ (metasOf (asked market oracle)) d.sg d.ix d.pid inner with
           linkedCalleeProgs := linked, cpiReturnDataHandler := returns } = .ok () post :=
     fun inner linked returns policy unlinked => by
@@ -102,12 +105,17 @@ theorem core_runs {c c₁ : Chain} {caller core market oracle : Pubkey} {text_ :
       obtain ⟨post, done⟩ := (Percolator.Core.Audit.Cranks.price_works e held).mpr allowed
       refine ⟨post, ?_⟩
       rw [← listed]
+      have short : ((e.metas.take 2).map TxAccMeta.key).Nodup :=
+        (may.2.1 : e.Distinct).sublist ((List.take_sublist 2 e.metas).map _)
+      refine (Handler.entryTimed_start Core.Impl.NewPrice.newPrice 1 e.cpi e.linked e.returns e.fits e.enough
+        short).symm.trans ?_
       exact (exactly_ok e.fits (show e.start.mem = _ from rfl)
         ((Percolator.Core.Audit.Cranks.routes_price e.c e.metas e.sg e.ix e.pid e.start e.fits rfl e.opcode.1
           e.opcode.2).symm.trans done.1) (show 2 < 2 ^ 64 by decide)).2
-  have whole : Runs caller d.pid (Handler.entry Core.Impl.NewPrice.newPrice getClockSlot 1) text_
+  have whole : Runs caller d.pid (Handler.entry (fun slot => Core.Impl.NewPrice.newPrice ⟨slot, c₁.unixTimestamp⟩) getClockSlot 1) text_
       (asked market oracle) c₁ :=
-    VerifiedCpiHandler.runs_of_quiet Core.Impl.NewPrice.newPrice (Percolator.Core.Audit.Cranks.price_safe _)
+    VerifiedCpiHandler.runs_of_quiet (fun slot => Core.Impl.NewPrice.newPrice ⟨slot, c₁.unixTimestamp⟩)
+      (Percolator.Core.Audit.Cranks.price_safe _)
       (Percolator.Core.Audit.Cranks.price_bounded _) (fun _ _ _ _ => rfl)
       (accounts := asked market oracle) rfl caller text
       signers unique bounds runs
@@ -129,7 +137,8 @@ theorem core_runs {c c₁ : Chain} {caller core market oracle : Pubkey} {text_ :
       cpiReturnDataHandler := returns } bounds' rfl nonempty byte).trans ?_
   refine (exactly_run (n := 2) (pid := d.pid) bounds' (by rfl) (by decide)).trans ?_
   rw [ite_eq_right (by omega), ite_eq_right (by omega)]
-  exact run
+  refine (Handler.entryTimed_start Core.Impl.NewPrice.newPrice 1 inner linked returns bounds' (Nat.le_of_eq count.symm)
+    (unique_ : (((metasOf (asked market oracle)).take 2).map TxAccMeta.key).Nodup)).trans run
 
 /-- An account that is left with lamports is not one that was removed. -/
 theorem of_lives {old new : Chain} {k : Pubkey} (lives : ((removeEmptied old new).acctOrEmpty k).lamports ≠ 0) :

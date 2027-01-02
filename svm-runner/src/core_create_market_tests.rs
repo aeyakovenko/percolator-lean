@@ -1,10 +1,10 @@
 //! Core Op 2 `CreateMarket` on the real virtual machine: what works, what is refused, and what it costs.
 //! The promises are in `Percolator/Core/Audit/CreateMarket.lean`.
 use super::*;
-use crate::new_market::{market_at, Terms, MARKET_SIZE};
+use crate::new_market::{market_at, Terms, market_size};
 
 /// The most compute units that a new market may use.
-const COST: u64 = 800;
+const COST: u64 = 850;
 const MAX_STALENESS: u64 = 1_512_000;
 
 /// Places of the numbers in the data. Eight bytes each.
@@ -41,7 +41,7 @@ fn start() -> New {
     let mut account = svm.get_account(&dex).unwrap();
     account.data = data;
     svm.set_account(dex, account).unwrap();
-    let market = create_prog_acc_kp(&mut svm, &prog, MARKET_SIZE);
+    let market = create_prog_acc_kp(&mut svm, &prog, market_size());
     let metas = vec![
         AccountMeta::new(dex, false),
         AccountMeta::new(market.pubkey(), true),
@@ -125,8 +125,8 @@ fn the_limits_from_both_sides() {
     for (data, works, why) in [
         (with(MM_BPS, 461), true, "the least margin for five moves and the fee"),
         (with(MM_BPS, 460), false, "one less"),
-        (with(MM_BPS, 920), true, "the initial margin covers one move"),
-        (with(MM_BPS, 921), false, "it does not"),
+        (with(MM_BPS, 912), true, "one move and the growth of the margin fit in the initial margin"),
+        (with(MM_BPS, 913), false, "they do not"),
         (with(MAX_STALENESS_AT, MAX_STALENESS), true, "the longest silence"),
         (with(MAX_STALENESS_AT, MAX_STALENESS + 1), false, "one slot more"),
         (without(terms(), RENT_TO), false, "nobody gets the SOL back"),

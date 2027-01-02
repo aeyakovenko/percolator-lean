@@ -93,7 +93,7 @@ fn fifteen_markets_in_one_trade() {
     }
     let (units, bytes) = w.trade(markets[7], &ann, &bob, 2 * U).unwrap();
     println!("       [core] a trade with fifteen markets: {units} CU, {bytes} bytes");
-    assert_eq!((w.units(&ann, markets[7]), w.units(&bob, markets[7])), (3 * U, U));
+    assert_eq!((w.contracts(&ann, markets[7]), w.contracts(&bob, markets[7])), (3 * U, U));
     w.check();
 }
 
@@ -121,8 +121,8 @@ fn only_reduce() {
     let btc = w.market();
     let (ann, bob, cat) = (w.owner(100 * U), w.owner(100 * U), w.owner(100 * U));
     w.trade(btc, &ann, &bob, 3 * U).unwrap();
-    let buys = |units| Order { buyer_only_reduces: true, ..Order::of(btc, units) };
-    let sells = |units| Order { seller_only_reduces: true, ..Order::of(btc, units) };
+    let buys = |qty| Order { buyer_only_reduces: true, ..Order::of(btc, qty) };
+    let sells = |qty| Order { seller_only_reduces: true, ..Order::of(btc, qty) };
     for (order, buyer, seller, why) in [
         (buys(3 * U + 1), &bob, &cat, "to buy back more than the short"),
         (sells(3 * U + 1), &cat, &ann, "to sell more than the long"),
@@ -152,10 +152,10 @@ fn out_of_one_market_into_another() {
     let far = [Order::of(btc, 5 * U), Order { price: 90 * U, ..Order::of(eth, 5 * U) }];
     let ix = w.trades_ix(&bob, &ann, &far);
     w.refused(ix, &[&bob.kp, &ann.kp], "one of the two prices is too far away");
-    assert_eq!((w.units(&ann, btc), w.units(&ann, eth)), (5 * U, 0));
+    assert_eq!((w.contracts(&ann, btc), w.contracts(&ann, eth)), (5 * U, 0));
     let ix = w.trades_ix(&bob, &ann, &[Order::of(btc, 5 * U), Order::of(eth, 5 * U)]);
     w.send(ix, &[&bob.kp, &ann.kp]).unwrap();
-    assert_eq!((w.markets_of(ann.pfl), w.units(&ann, eth)), (vec![eth], 5 * U));
+    assert_eq!((w.markets_of(ann.pfl), w.contracts(&ann, eth)), (vec![eth], 5 * U));
     assert_eq!((w.money(&ann), w.money(&bob)), (50 * U, 1_000 * U));
     w.check();
 }
@@ -213,7 +213,7 @@ fn a_cleared_position_that_waits_for_its_gain() {
     w.send(w.market_ix(START_WIND_DOWN, eth), &[]).unwrap();
     w.refresh(ann.pfl);
     w.send(w.clear_ix(eth, ann.pfl), &[]).unwrap();
-    assert_eq!((w.units(&ann, eth), w.of_position(&ann, eth, "posPnl")), (0, 20 * U));
+    assert_eq!((w.contracts(&ann, eth), w.of_position(&ann, eth, "posPnl")), (0, 20 * U));
     w.refresh(ann.pfl);
     w.trade(btc, &ann, &cat, U).unwrap();
     w.trade(btc, &cat, &ann, U).unwrap();
@@ -351,7 +351,7 @@ fn a_way_out_inside_the_band() {
     w.refused(more, &[&ann.kp, &bob.kp], "nothing can be opened");
     let sale = w.trade_ix(btc, &bob, &ann, 5 * U, edge);
     w.send(sale, &[&bob.kp, &ann.kp]).unwrap();
-    assert_eq!((w.money(&ann), w.units(&ann, btc)), (26_250_000, 5 * U));
+    assert_eq!((w.money(&ann), w.contracts(&ann, btc)), (26_250_000, 5 * U));
     w.check();
 }
 
@@ -392,7 +392,7 @@ fn a_bad_market_stays_alone() {
     let close = close_broken(&w, &ann);
     w.send(close, &[]).unwrap();
     assert_eq!((w.of_market(bad, "status"), w.of_market(bad, "bankruptcyBuffer")), (WINDING_DOWN, 0));
-    assert_eq!(w.units(&ann, bad), 0);
+    assert_eq!(w.contracts(&ann, bad), 0);
     assert!(good_things(&w) == before, "the good market and its positions");
     w.check();
 
@@ -489,7 +489,7 @@ fn one_side_of_a_hedge() {
     w.refresh(cat.pfl);
     w.refused(close_broken(&w, &ann), &[], "both sides together are healthy");
     w.refresh(ann.pfl);
-    assert_eq!((w.money(&ann), w.units(&ann, btc)), (95 * U, 4 * U));
+    assert_eq!((w.money(&ann), w.contracts(&ann, btc)), (95 * U, 4 * U));
     w.check();
 }
 
@@ -506,7 +506,7 @@ fn one_side_of_a_hedge_before_the_loser_pays() {
     w.trade(eth, &cat, &ann, 4 * U).unwrap();
     w.prices_without_keeper(&[(btc, 80 * U), (eth, 80 * U)]);
     w.send(close_broken(&w, &ann), &[]).unwrap();
-    assert_eq!((w.money(&ann), w.units(&ann, btc), w.units(&ann, eth)), (16 * U, 0, 4 * U));
+    assert_eq!((w.money(&ann), w.contracts(&ann, btc), w.contracts(&ann, eth)), (16 * U, 0, 4 * U));
     assert_eq!([btc, eth].map(|m| w.of_market(m, "status")), [WINDING_DOWN, ACTIVE]);
     w.check();
 }
@@ -528,7 +528,7 @@ fn a_circle_of_two_hedges() {
         w.send(close_broken(&w, o), &[]).unwrap();
         assert_eq!(w.money(o), 15 * U);
     }
-    assert_eq!([&ann, &bob].map(|o| (w.units(o, btc), w.units(o, eth))), [(0, 4 * U), (4 * U, 0)]);
+    assert_eq!([&ann, &bob].map(|o| (w.contracts(o, btc), w.contracts(o, eth))), [(0, 4 * U), (4 * U, 0)]);
     assert_eq!([btc, eth].map(|m| w.of_market(m, "status")), [WINDING_DOWN, WINDING_DOWN]);
     w.check();
 }
@@ -554,7 +554,7 @@ fn two_broke_positions_in_one_call() {
     w.prices_without_keeper(&[(eth, 80 * U), (good, PRICE)]);
     w.refused(w.whole_portfolio_ix(vec![10], ann.pfl), &[], "two positions are broke");
     w.send(close_broken(&w, &ann), &[]).unwrap();
-    assert_eq!(markets.map(|m| w.units(&ann, m)), [0, 0, U]);
+    assert_eq!(markets.map(|m| w.contracts(&ann, m)), [0, 0, U]);
     // She owes $160 and has $100, of which $5 stay locked in the good market. The buffers pay the other $65.
     assert_eq!(w.money(&ann), 5 * U);
     assert_eq!(w.of_market(btc, "bankruptcyBuffer") + w.of_market(eth, "bankruptcyBuffer"), 135 * U);

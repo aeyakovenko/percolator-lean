@@ -55,13 +55,14 @@ private theorem untouched {old new : Chain} {k : Pubkey} (same : new.acctOrEmpty
 /-- **Sentence 7:** what stays covers the initial margin of the open positions. -/
 theorem leavesTheInitialMargin : LeavesTheInitialMargin := by
   intro dep d reached pid ok
-  obtain ⟨basic, covers, settled, -, -⟩ := allowed_of_ok d ok
+  have basic := basic_of_ok d ok
   obtain ⟨-, -, -, -, -, dexRecord, pflRecord, dexIs, -⟩ := basic
   have dex : DexOf d.c d.pid d.dex.key := ⟨dexRecord.2.1, dexRecord.2.2.1, dexRecord.2.2.2⟩
   have mine : PortfolioOf d.c d.pid d.dex.key d.pfl.key := ⟨pflRecord.2.1, pflRecord.2.2.1, pflRecord.2.2.2, dexIs⟩
   have sane : Sane d.c d.pid d.dex.key := by
     have := (Percolator.Core.Proofs.Never.staysSane dep d.c d.dex.key reached (pid ▸ dex)).1
     rwa [← pid] at this
+  obtain ⟨-, covers, settled, -, -⟩ := allowed_of_ok d (dexIs ▸ sane) ok
   have places := (sane.2.1 d.pfl.key mine).2.2.2
   have sums : SumsExact d.pfl.old.data := (sane.2.1 d.pfl.key mine).1
   obtain ⟨paid, -, legs, -⟩ := yourFreeMoneyPays d ok
@@ -98,7 +99,7 @@ theorem leavesTheInitialMargin : LeavesTheInitialMargin := by
   rw [margins, paid]
   refine Nat.le_trans total (Nat.le_trans covers ?_)
   have enough : d.amount ≤ d.pfl.before.capital := by
-    obtain ⟨basic, -⟩ := allowed_of_ok d ok
+    have basic := basic_of_ok d ok
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, enough, -⟩ := basic
     exact enough
   show d.stays ≤ (d.pfl.before.capital - d.amount).toNat + d.pfl.before.totalLockedMm.toNat

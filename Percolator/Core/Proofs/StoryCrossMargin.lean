@@ -1,5 +1,5 @@
 import Percolator.Core.Proofs.CrossMarginFull
-import Percolator.Core.Proofs.StoryBothWays
+import Percolator.Core.Proofs.StoryCalm
 
 /-!
 # Every gain becomes cash, on the history
@@ -33,10 +33,10 @@ theorem active (who : Who) : ∀ l ∈ positions (chain apart) who.place,
   rw [apart_positions who]
   cases who <;> decide +kernel
 
-/-- Three traders, two markets: at most six unsigned refreshes pay every gain, and each of the three then holds in cash
-    all that they were worth. -/
-theorem cashed : ∃ calls c', calls ≤ 6 ∧ Exit.Unsigned dep.progId (chain apart) calls c' ∧ ∀ p ∈ [ann, bob, cleo],
-    (money c' p : Int) = worthNow (chain apart) p ∧ ∀ l ∈ positions c' p, l.posPnl = 0 := by
+/-- Three traders, two markets: at most six unsigned refreshes bring each of the three up to date. Their cash is then all
+    that they were worth, and no gain is left unpaid: neither market had a bankruptcy. -/
+theorem cashed : ∃ calls c', calls ≤ 6 ∧ Exit.Unsigned dep.progId (chain apart) calls c' ∧
+    ∀ p ∈ [ann, bob, cleo], (money c' p : Int) = worthNow (chain apart) p ∧ ∀ l ∈ positions c' p, l.posPnl = 0 := by
   have vaultIs : (dexAt (chain apart) dex).vaultPda = vault := by decide +kernel
   have is : ∀ p ∈ [ann, bob, cleo], ∃ who : Who, p = who.place := by
     intro p member
@@ -45,9 +45,8 @@ theorem cashed : ∃ calls c', calls ≤ 6 ∧ Exit.Unsigned dep.progId (chain a
     · exact ⟨.one, rfl⟩
     · exact ⟨.two, rfl⟩
     · exact ⟨.three, rfl⟩
-  have reached_ := way_withMarket.trans way_apart
   obtain ⟨calls, c', few, unsigned, each_⟩ := CrossMarginFull.everyGainBecomesCash dep (chain apart) dex
-    [ann, bob, cleo] apart_reached
+    [ann, bob, cleo] (fun _ => 0) apart_reached
     (show (_ ∧ _ ∧ _) by decide +kernel) (vaultIs ▸ onlyItSigns.1)
     (by rw [vaultIs]; decide +kernel)
     (fun k => Nat.le_trans (size_le small_apart k) (by decide))
@@ -63,15 +62,24 @@ theorem cashed : ∃ calls c', calls ≤ 6 ∧ Exit.Unsigned dep.progId (chain a
       refine ⟨pays who, fun l inside => ?_⟩
       obtain ⟨on, -, which⟩ := active who l inside
       refine ⟨on, ?_⟩
+      refine ⟨⟨false, nothing_won (calm_withMarket.trans calm_apart) which⟩, ?_⟩
       rcases which with h | h <;> rw [h]
-      · exact ⟨reached_in_full reached_, fits_apart.1⟩
-      · exact ⟨reached_in_full_second reached_, fits_apart.2⟩)
+      · exact fits_apart.1
+      · exact fits_apart.2.1)
     (fun p member l inside => by
       obtain ⟨who, rfl⟩ := is p member
-      rw [vaultIs]
-      exact (active who l inside).2.1)
-  exact ⟨calls, c', few, unsigned, fun p member =>
-    ⟨(each_ p member).2.2.1, (each_ p member).2.1⟩⟩
+      rw [vaultIs, show max (0 : Rat) 0 = 0 by decide, Rat.add_zero, ← Rat.natCast_add]
+      exact Rat.natCast_le_natCast.mpr (active who l inside).2.1)
+  have paid : ∀ p ∈ [ann, bob, cleo], ∀ l ∈ positions c' p, l.posPnl = 0 :=
+    fun p member l inside => ((each_ p member).2.2.1 l inside).2 (Rat.le_refl)
+  refine ⟨calls, c', few, unsigned, fun p member => ⟨?_, paid p member⟩⟩
+  have none_ : ((positions c' p).map (·.posPnl.toNat)).sum = 0 :=
+    List.sum_eq_zero_iff_forall_eq_nat.mpr fun x m => by
+      obtain ⟨l, inside, rfl⟩ := List.mem_map.mp m
+      rw [paid p member l inside]
+      rfl
+  have all := (each_ p member).2.1
+  rwa [none_, Int.natCast_zero, Int.add_zero] at all
 
 end Percolator.Core.Proofs.StoryCrossMargin
 

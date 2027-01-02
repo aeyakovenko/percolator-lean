@@ -40,7 +40,7 @@ def freeOf (maker : Bool) (s : Impl.TradeRecords.St) : UInt64 := if maker then s
 theorem compute_ok {maker : Bool} {s : Impl.TradeRecords.St} {p : Impl.TradeRecords.Held} {t : Impl.TradeRecords.Top Impl.TradeRecords.St}
     (ok : (Impl.TradeRecords.topUp.compute maker s p).eval = .ok t) (x : Position) (lock : x.lock = p.lock)
     (mm : x.mm = p.mm) : let r := Impl.TradeFill.topUp (loose (freeOf maker s)) x
-    t = ⟨r.2.lock, p.raw, p.unpaid, withFree maker s r.1.free⟩ := by
+    t = ⟨r.2.lock, p.qty, p.unpaid, withFree maker s r.1.free⟩ := by
   have eq := Except.ok.inj ok
   rw [← eq]
   simp only [Impl.TradeFill.topUp, loose, freeOf, withFree, lock, mm]
@@ -102,9 +102,9 @@ theorem top_one {maker : Bool} {d₀ d d' : ByteArray} {s s' : Impl.TradeRecords
   rw [is] at wrote
   have eq := Except.ok.inj run
   rw [recAt_eq] at eq
-  change (if Impl.TradeRecords.topUp.empty t = true then (List.range 96).foldl (fun d k => d.set! (136 + j * 96 + k) 0)
-    (OfferCall.put d (136 + j * 96) (.put Rec.Leg.lockedMmOff t.lock .nil)) else
-      OfferCall.put d (136 + j * 96) (.put Rec.Leg.lockedMmOff t.lock .nil), t.s) = _ at eq
+  change (if Impl.TradeRecords.topUp.empty t = true then (List.range 104).foldl (fun d k => d.set! (136 + j * 104 + k) 0)
+    (OfferCall.put d (136 + j * 104) (.put Rec.Leg.lockedMmOff t.lock .nil)) else
+      OfferCall.put d (136 + j * 104) (.put Rec.Leg.lockedMmOff t.lock .nil), t.s) = _ at eq
   have eq1 := congrArg Prod.fst eq
   have eq2 := congrArg Prod.snd eq
   dsimp only at eq1 eq2

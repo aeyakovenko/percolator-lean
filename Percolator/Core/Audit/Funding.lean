@@ -24,6 +24,11 @@ A market that winds down gets no price update any more: what is not charged yet 
 The most that funding can cost over any time, with whatever trades and updates: `Headline` 4j,
 `FundingUnderTheCap`.
 
+**The sum since the last price.** Each market also adds up the premium of every slot since its last price, for the
+EWMA oracle, which moves the mark by it while the live feed is down (`Oracles/Audit/EwmaDrift.lean`). A trade that
+writes down what is owed adds the same to this sum (`premiumStood`), and a price update starts it again. A charge for
+funding does not touch it.
+
 WARNING: funding that is not yet charged is paid by whoever holds when a price update charges it, not by who held
 while the premium stood. Who closes before the update pays nothing. Who opens before it pays for slots before they
 opened: at most what the cap charges in 720,000 slots plus as many slots as the last price is old, valued at the price
@@ -65,5 +70,14 @@ def owedAt (m : Rec.Market) (slot : Nat) : Int :=
   let from' := max m.lastOracleSlot.toNat m.premiumSlot.toNat - m.premiumSlot.toNat
   let to := counted m slot - m.premiumSlot.toNat
   owed m + (premium m).sign * ((List.range' from' (to - from')).map (size m)).sum
+
+/-- What trades wrote down since the last price, in premium-slots. -/
+def stood (m : Rec.Market) : Int := (m.premiumStood.toNat : Int) - PREM_ZERO.toNat
+/-- The premium of every slot since the last price, up to `slot`: what was written down, and what the standing premium
+    added since. -/
+def stoodAt (m : Rec.Market) (slot : Nat) : Int := stood m + (owedAt m slot - owed m)
+/-- The premium of the slots from `a` to before `b`, one by one, without those that a price update would not count. -/
+def passed (m : Rec.Market) (a b : Nat) : Int :=
+  ((List.range' a (min b (m.lastOracleSlot.toNat + SLOTS_PER_8H.toNat * 10) - a)).map (premiumAt m)).sum
 
 end Percolator.Core.Audit.Funding

@@ -35,45 +35,38 @@ end Percolator.Core.Impl.TradeFill
 namespace Percolator.Core.Proofs.TradeFill
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core.Impl.TradeFill
-open Percolator.Core.Impl.Settle (Side Pool excess)
+open Percolator.Core.Impl.Settle (Side Pool excess contractsDown)
 open Percolator.Core.Impl.TradeStep (Terms)
 open Percolator.Core.Impl.Settle (plus)
 open Percolator.Core.Impl.TradeMoney (split Split.charged Split.takenOff pay)
 open Percolator.Core.Impl.TradeSides (move)
 open Percolator.Core.Impl.TradeBook (bookBoth)
-open Percolator.Core.Proofs.Settle (sub_toNat add_toNat least_toNat greatest_toNat excess_toNat marginNat setMargins_ok)
+open Percolator.Core.Proofs.Settle (sub_toNat add_toNat least_toNat greatest_toNat excess_toNat marginNat setMargins_ok
+  Written)
 open Percolator.Core.Proofs.TradeMoney (split_ok takenOff_ok pay_ok Paid)
 
 theorem pick_eq (b x y : UInt64) : pick b x y = if b = 0 then y else x := by
   unfold pick
   by_cases h : b = 0 <;> simp [h]
 
-theorem worth_ok {s : Side} {units held : UInt64} (h : (worth s units).eval = .ok held) :
-    held.toNat = TradeSides.worth s.units.toNat s.contracts.toNat units.toNat := by
-  unfold worth at h
-  rw [Scalar.eval_ite] at h
-  unfold TradeSides.worth
-  by_cases c : s.units ≤ s.contracts
-  · rw [decide_eq_true c] at h
-    rw [ite_eq_left (UInt64.le_iff_toNat_le.mp c), Except.ok.inj h]
-  · rw [decide_eq_false c] at h
-    rw [ite_eq_right (mt UInt64.le_iff_toNat_le.mpr c)]
-    exact (mulDivFloor_exact h).2.2.1
-
-/-- The side on which a trader with `long` or `short` units stands. -/
+/-- The side on which a trader with `long` or `short` stands. -/
 def sideOf (b : Book) (long short : UInt64) : Side :=
   ⟨pick long b.long.k (pick short b.short.k 0), pick long b.long.contracts b.short.contracts,
-    pick long b.long.units b.short.units⟩
+    pick long b.long.factor (pick short b.short.factor 0)⟩
 
 /-- A position after the fill. `lock` was locked before, `money` is what the booking left of it, with a gain that the
     market paid. -/
 structure Placed (t : Terms) (b : Book) (lock money unpaid long short : UInt64) (x : Position) (freed : UInt64) :
     Prop where
-  units : x.long = long ∧ x.short = short
+  size : x.long = long ∧ x.short = short
+  factor : x.factor = (sideOf b long short).factor
   entryK : x.entryK = (sideOf b long short).k
   unpaid : x.unpaid = unpaid
-  mm : x.mm.toNat = marginNat t.toTerms (sideOf b long short) (long + short) t.mmBps
-  im : x.im.toNat = marginNat t.toTerms (sideOf b long short) (long + short) t.imBps
+  /-- A position on a side with factor 0 takes no part in these two. -/
+  mm : Written (long + short) (sideOf b long short).factor →
+    x.mm.toNat = marginNat t.toTerms (sideOf b long short) (long + short) (sideOf b long short).factor t.mmBps
+  im : Written (long + short) (sideOf b long short).factor →
+    x.im.toNat = marginNat t.toTerms (sideOf b long short) (long + short) (sideOf b long short).factor t.imBps
   /-- As much of the lock stays as the margin needs (9). -/
   lock : x.lock.toNat = min (min lock.toNat money.toNat) x.mm.toNat
   /-- All money that is not locked here is free. -/
@@ -84,11 +77,13 @@ theorem place_ok {t : Terms} {b : Book} {lock money unpaid long short : UInt64} 
     Placed t b lock money unpaid long short x freed := by
   simp only [place, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨y, h1, rfl, rfl⟩ := h
-  obtain ⟨-, mm, im⟩ := setMargins_ok h1
+  have margins := fun written => setMargins_ok (x := ⟨0, long + short, (sideOf b long short).factor, 0, 0, 0, 0⟩)
+    written h1
   have l1 := least_toNat lock money
   have l2 := least_toNat (Impl.Settle.least lock money) y.mm
   have s := sub_toNat (a := money) (b := Impl.Settle.least (Impl.Settle.least lock money) y.mm) (by omega)
-  exact ⟨⟨rfl, rfl⟩, rfl, rfl, mm, im, by dsimp only; omega, by dsimp only; omega⟩
+  exact ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, fun w => (margins w).2.1, fun w => (margins w).2.2, by dsimp only; omega,
+    by dsimp only; omega⟩
 
 /-- If not both only close, somebody opens or takes over. -/
 theorem somebody_adds {qty short long : UInt64} (h : (split qty short long).closes ≠ qty) :
@@ -137,27 +132,39 @@ instance (t : Terms) (s : Impl.TradeMoney.Split) : Decidable (Moves t s) := by u
 def faded (t : Terms) (slot : UInt64) (m : Book) : UInt64 :=
   Impl.Funding.premiumAt t.premSpeed m.premium m.premiumSlot slot
 
-/-- What the old premium added up to until `slot`; nothing in a market where nobody held a unit. -/
+/-- What the old premium added up to until `slot`; nothing in a market where nobody held a position. -/
 def owedNow (t : Terms) (slot : UInt64) (m : Book) : UInt64 :=
-  if m.long.units = 0 ∧ m.short.units = 0 then PREM_ZERO
+  if m.holdersLong = 0 ∧ m.holdersShort = 0 then PREM_ZERO
   else Impl.Funding.owedAt t.premSpeed m.premium m.premiumSlot m.fundingOwed t.lastSlot slot
 
-/-- The three words that a fill writes of the premium. -/
+/-- What has stood since the last price, after a fill at `slot`: the old sum and what the old premium added. -/
+def stoodNow (t : Terms) (slot : UInt64) (m : Book) : UInt64 :=
+  if m.holdersLong = 0 ∧ m.holdersShort = 0 then PREM_ZERO
+  else m.premiumStood + owedNow t slot m - m.fundingOwed
+
+/-- The four words that a fill writes of the premium. -/
 structure Premium (t : Terms) (s : Impl.TradeMoney.Split) (slot : UInt64) (m m' : Book)
     (z : Impl.TradeMoney.Money) : Prop where
   premium : m'.premium = if Moves t s then z.premium else m.premium
   since : m'.premiumSlot = if Moves t s then slot else m.premiumSlot
   owed : m'.fundingOwed = if Moves t s then owedNow t slot m else m.fundingOwed
+  stood : m'.premiumStood = if Moves t s then stoodNow t slot m else m.premiumStood
+
+/-- A side after the fill, from what `move` left of it: one without holders has factor one again, and without any
+    position no contract is open. -/
+def closed (side : Side) (mine other : UInt64) : Side :=
+  ⟨side.k, if mine = 0 ∧ other = 0 then 0 else side.contracts, if mine = 0 then FACTOR_ONE else side.factor⟩
 
 /-- Everything that an accepted fill did, part by part. -/
 structure Filled (t : Terms) (o : Order) (slot : UInt64) (m m' : Book) (a b a' b' : Position) (ta tb : Tally) :
     Prop where
-  /-- In contracts: what the buyer was short and the seller long. -/
-  parts : ∃ heldShort heldLong : UInt64, ∃ x y z, ∃ sold bought covered shorted : UInt64,
+  /-- `held` in contracts: what the buyer was short and the seller long. `sold`, `bought`, `covered` and `shorted` are
+      what is written for the four sides of the two afterwards. -/
+  parts : ∃ heldShort heldLong : UInt64, ∃ x y z, ∃ sold bought covered shorted : UInt64, ∃ long short : Side,
     let price := pick o.price o.price t.mark
     let s := split o.qty heldShort heldLong
-    heldShort.toNat = TradeSides.worth m.short.units.toNat m.short.contracts.toNat a.short.toNat ∧
-    heldLong.toNat = TradeSides.worth m.long.units.toNat m.long.contracts.toNat b.long.toNat ∧
+    (contractsDown m.short.factor a.short a.factor).eval = .ok heldShort ∧
+    (contractsDown m.long.factor b.long b.factor).eval = .ok heldLong ∧
     -- 7
     0 < o.qty ∧
     -- 6: unless both only close, the price is near the mark
@@ -166,24 +173,34 @@ structure Filled (t : Terms) (o : Order) (slot : UInt64) (m m' : Book) (a b a' b
     (s.opens = 0 ∨ t.active = true) ∧ (s.closes = o.qty ∨ ta.needsInitial = true ∨ tb.needsInitial = true) ∧
     -- the parts, each with its own theorem
     (bookBoth t.toTerms (pick a.long m.long.k m.short.k) (pick b.long m.long.k m.short.k) m.pool
-      ⟨a.lock, a.long + a.short, a.entryK, a.unpaid, 0, 0⟩
-      ⟨b.lock, b.long + b.short, b.entryK, b.unpaid, 0, 0⟩).eval = .ok (m'.pool, x, y, ta.debt, tb.debt) ∧
-    (move m.long b.long heldLong (s.takenOff false) (s.charged true)).eval = .ok (m'.long, sold, bought) ∧
-    (move m.short a.short heldShort (s.takenOff true) (s.charged false)).eval = .ok (m'.short, covered, shorted) ∧
-    Paid t s o.qty price (Impl.Settle.greatest m'.long.contracts m'.short.contracts) m.fees (faded t slot m) z ∧
+      ⟨a.lock, a.long + a.short, a.factor, a.entryK, a.unpaid, 0, 0⟩
+      ⟨b.lock, b.long + b.short, b.factor, b.entryK, b.unpaid, 0, 0⟩).eval = .ok (m'.pool, x, y, ta.debt, tb.debt) ∧
+    (move m.long b.long b.factor heldLong (s.takenOff false) a.long a.factor (s.charged true)).eval =
+      .ok (long, sold, bought) ∧
+    (move m.short a.short a.factor heldShort (s.takenOff true) b.short b.factor (s.charged false)).eval =
+      .ok (short, covered, shorted) ∧
+    Paid t s o.qty price (Impl.Settle.greatest long.contracts short.contracts) m.fees (faded t slot m) z ∧
     m'.fees = z.fees ∧ Premium t s slot m m' z ∧
     -- 10: the limits hold if somebody opened
-    (s.opens = 0 ∨ (m'.long.contracts ≤ t.maxContracts ∧ m'.short.contracts ≤ t.maxContracts ∧
-      m'.long.contracts ≤ MAX_OI ∧ m'.short.contracts ≤ MAX_OI ∧
-      Settle.ceilDiv (max m'.long.contracts.toNat m'.short.contracts.toNat * t.mark.toNat) POS_SCALE.toNat ≤
+    (s.opens = 0 ∨ (long.contracts ≤ t.maxContracts ∧ short.contracts ≤ t.maxContracts ∧
+      long.contracts ≤ MAX_OI ∧ short.contracts ≤ MAX_OI ∧
+      Settle.ceilDiv (max long.contracts.toNat short.contracts.toNat * t.mark.toNat) POS_SCALE.toNat ≤
         MAX_MKT_NOTIONAL.toNat)) ∧
     -- both positions, and what goes into the tallies
-    Placed t m' a.lock x.cash x.unpaid (a.long + bought) (a.short - covered) a' ta.freed ∧
-    Placed t m' b.lock y.cash y.unpaid (b.long - sold) (b.short + shorted) b' tb.freed ∧
+    Placed t m' a.lock x.cash x.unpaid bought covered a' ta.freed ∧
+    Placed t m' b.lock y.cash y.unpaid sold shorted b' tb.freed ∧
     ta.gets = z.buyerGets ∧ ta.pays = z.buyerPays ∧
     ta.needsInitial = (s.charged true != 0 || (decide (Far t price) && decide (z.buyerGets < z.buyerPays))) ∧
     tb.gets = z.sellerGets ∧ tb.pays = z.sellerPays ∧
-    tb.needsInitial = (s.charged false != 0 || (decide (Far t price) && decide (z.sellerGets < z.sellerPays)))
+    tb.needsInitial = (s.charged false != 0 || (decide (Far t price) && decide (z.sellerGets < z.sellerPays))) ∧
+    -- nothing is opened while a side is put out
+    (s.opens = 0 ∨ (m.long.factor ≠ 0 ∧ m.short.factor ≠ 0)) ∧
+    -- the positions are counted, and the sides follow
+    (recount m.holdersLong a.long b.long bought sold).eval = .ok m'.holdersLong ∧
+    (recount m.holdersShort a.short b.short covered shorted).eval = .ok m'.holdersShort ∧
+    (recount m.openLegs (a.long + a.short) (b.long + b.short) (bought + covered) (sold + shorted)).eval =
+      .ok m'.openLegs ∧
+    m'.long = closed long m'.holdersLong m'.holdersShort ∧ m'.short = closed short m'.holdersShort m'.holdersLong
 
 /-- The word that says whether the fill writes the premium. -/
 theorem change_iff (t : Terms) (s : Impl.TradeMoney.Split) :
@@ -197,28 +214,40 @@ theorem premium_ok (t : Terms) (s : Impl.TradeMoney.Split) (slot : UInt64) (m : 
     pick (if s.over + s.opens != 0 && t.feeBps != 0 then 1 else 0) slot m.premiumSlot =
       (if Moves t s then slot else m.premiumSlot) ∧
     pick (if s.over + s.opens != 0 && t.feeBps != 0 then 1 else 0)
-      (pick (m.long.units ||| m.short.units)
+      (pick (m.holdersLong ||| m.holdersShort)
         (Impl.Funding.owedAt t.premSpeed m.premium m.premiumSlot m.fundingOwed t.lastSlot slot) PREM_ZERO)
-      m.fundingOwed = (if Moves t s then owedNow t slot m else m.fundingOwed) := by
-  have owed : pick (m.long.units ||| m.short.units)
+      m.fundingOwed = (if Moves t s then owedNow t slot m else m.fundingOwed) ∧
+    pick (if s.over + s.opens != 0 && t.feeBps != 0 then 1 else 0)
+      (pick (m.holdersLong ||| m.holdersShort) (m.premiumStood +
+        pick (m.holdersLong ||| m.holdersShort)
+          (Impl.Funding.owedAt t.premSpeed m.premium m.premiumSlot m.fundingOwed t.lastSlot slot) PREM_ZERO -
+        m.fundingOwed) PREM_ZERO)
+      m.premiumStood = (if Moves t s then stoodNow t slot m else m.premiumStood) := by
+  have owed : pick (m.holdersLong ||| m.holdersShort)
       (Impl.Funding.owedAt t.premSpeed m.premium m.premiumSlot m.fundingOwed t.lastSlot slot) PREM_ZERO =
       owedNow t slot m := by
     rw [pick_eq]
     unfold owedNow
     exact ite_congr (propext UInt64.or_eq_zero_iff) (fun _ => rfl) (fun _ => rfl)
   rw [owed]
+  have stood : pick (m.holdersLong ||| m.holdersShort) (m.premiumStood + owedNow t slot m - m.fundingOwed)
+      PREM_ZERO = stoodNow t slot m := by
+    rw [pick_eq]
+    unfold stoodNow
+    exact ite_congr (propext UInt64.or_eq_zero_iff) (fun _ => rfl) (fun _ => rfl)
+  rw [stood]
   simp only [pick_eq, change_iff, ite_not]
-  exact ⟨trivial, trivial, trivial⟩
+  exact ⟨trivial, trivial, trivial, trivial⟩
 
 theorem fill_ok {t : Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
     (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) : Filled t o slot m m' a b a' b' ta tb := by
   simp only [fill, near_eq, dear_eq, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
-  obtain ⟨heldShort, h1, heldLong, h2, _, h3, maxGap, h4, _, h5, _, h6, ⟨pool, x, y, debtA, debtB⟩, h10,
-    ⟨long, sold, bought⟩, h11, ⟨short, covered, shorted⟩, h12, value, h13, _, h14, z, h15, fewer, h16, openLegs, h17,
-    ⟨a1, fa⟩, h18, ⟨b1, fb⟩, h19, h⟩ := h
+  obtain ⟨heldShort, h1, heldLong, h2, _, h3, maxGap, h4, _, h5, _, h6, _, whole_, ⟨pool, x, y, debtA, debtB⟩, h10,
+    ⟨long, sold, bought⟩, h11, ⟨short, covered, shorted⟩, h12, value, h13, _, h14, z, h15, holdersLong, h16,
+    holdersShort, h16', openLegs, h17, ⟨a1, fa⟩, h18, ⟨b1, fb⟩, h19, h⟩ := h
   simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨rfl, ⟨rfl, rfl⟩, rfl, rfl⟩ := h
-  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h3 h5 h6 h14
+  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne] at h3 h5 h6 h14 whole_
   have whole := (split_ok o.qty heldShort heldLong).2.2
   have far : decide (maxGap < Impl.Settle.excess (pick o.price o.price t.mark) t.mark +
       Impl.Settle.excess t.mark (pick o.price o.price t.mark)) = decide (Far t (pick o.price o.price t.mark)) := by
@@ -226,13 +255,20 @@ theorem fill_ok {t : Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b'
     rw [UInt64.lt_iff_toNat_lt, TradeStep.gap_eq, (bpsFloor_exact h4).2.1]
     rfl
   rw [far] at h5
-  refine ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, worth_ok h1, worth_ok h2, h3,
-    ?_, h6, ?_, h10, h11, h12, pay_ok whole h15, rfl, ?_, ?_, place_ok h18, place_ok h19, rfl, rfl, ?_, rfl, rfl, ?_⟩
+  have shut (side : Side) (mine other : UInt64) :
+      (⟨side.k, pick (holdersLong ||| holdersShort) side.contracts 0, pick mine side.factor FACTOR_ONE⟩ : Side) =
+        ⟨side.k, if holdersLong = 0 ∧ holdersShort = 0 then 0 else side.contracts,
+          if mine = 0 then FACTOR_ONE else side.factor⟩ := by
+    rw [pick_eq, pick_eq]
+    exact congrArg (Side.mk side.k · _) (ite_congr (propext UInt64.or_eq_zero_iff) (fun _ => rfl) (fun _ => rfl))
+  refine ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, long, short, h1, h2, h3,
+    ?_, h6, ?_, h10, h11, h12, pay_ok whole h15, rfl, ?_, ?_, place_ok h18, place_ok h19, rfl, rfl, ?_, rfl, rfl, ?_,
+    whole_, h16, h16', h17, shut long holdersLong holdersShort, ?_⟩
   · exact h5.imp_right fun near => of_decide_eq_false (by simpa using near)
   · refine Classical.byCases .inl fun open_ => .inr ?_
     refine (somebody_adds open_).imp (fun h => ?_) (fun h => ?_) <;> simp [h]
   · have words := premium_ok t (split o.qty heldShort heldLong) slot m z.premium
-    exact ⟨words.1, words.2.1, words.2.2⟩
+    exact ⟨words.1, words.2.1, words.2.2.1, words.2.2.2⟩
   · refine h14.imp_right fun ⟨⟨l1, l2⟩, l3⟩ => ?_
     have e := (mulDivCeil_exact h13).2.2.1
     rw [greatest_toNat] at e
@@ -244,6 +280,8 @@ theorem fill_ok {t : Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b'
     rw [far]
   · dsimp only
     rw [far]
+  · refine (shut short holdersShort holdersLong).trans ?_
+    exact congrArg (Side.mk short.k · _) (ite_congr (propext And.comm) (fun _ => rfl) (fun _ => rfl))
 
 /-- `fillTaker` chooses number by number, which is the choice between the two traders. -/
 theorem fillTaker_eq (buys : Bool) (t : Terms) (o : Order) (slot : UInt64) (m : Book) (x y : Position) :

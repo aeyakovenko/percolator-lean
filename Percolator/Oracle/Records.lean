@@ -63,7 +63,8 @@ namespace Percolator.EwmaOracle.Rec
 open LeanSVM
 
 /-! The account of an EWMA oracle: one market and its live feed. `pdaBump` is the canonical bump of
-`["ewma", this account's key]`, the market's oracle authority. `lastLiveSlot` and `lastLivePrice` change; the rest
+`["ewma", this account's key]`, the market's oracle authority. `lastLiveSlot`, `lastLivePrice` and
+`driftRemainder` change; the rest
 is chosen at Init. -/
 svm_struct Oracle marker "EWAO" error Percolator.PErr.invalidMagic where
   | pdaBump          : u8     @ 4
@@ -79,7 +80,7 @@ svm_struct Oracle marker "EWAO" error Percolator.PErr.invalidMagic where
   | markHorizonSlots : u64    @ 184
   | maxDriftSlots    : u64    @ 192
   | lastLiveSlot     : u64    @ 200
-  | decaySlots       : u64    @ 208
+  | driftRemainder   : u64    @ 208
   | lastLivePrice    : u64    @ 216
   | dex              : pubkey @ 224
   | marketId         : u64    @ 256

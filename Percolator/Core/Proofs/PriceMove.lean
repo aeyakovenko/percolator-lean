@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.PriceArith
 import Percolator.Core.Proofs.PriceSide
+import Percolator.Core.Proofs.NewMoney
 
 /-! # Op 4: the handler's calculation is the page's, for a market within the program's limits -/
 set_option autoImplicit false
@@ -14,8 +15,9 @@ open Percolator.Core.Proofs.Settle Percolator.Core.Proofs.FundingArith Percolato
 def priceSeen (d : Price) : Impl.NewPrice.Seen :=
   let m := d.mkt.before
   ⟨d.new, m.lastOracleSlot, m.markPrice, m.maxMoveBps, m.fundingCfg,
-    m.oiLong, m.oiShort, m.rawBasisLong, m.rawBasisShort, m.kLong, m.kShort, m.remLong, m.remShort, m.premiumEwma,
-    m.premiumSlot, m.fundingOwed⟩
+    m.oiLong, m.oiShort, m.holdersLong, m.holdersShort, m.factorLong, m.factorShort, m.kLong, m.kShort, m.remLong,
+    m.remShort, m.premiumEwma,
+    m.premiumSlot, m.fundingOwed, Proofs.NewMoney.of m, Positions.hourOf d.c⟩
 
 /-- The arithmetic of `Allowed`. -/
 def Price.Calc (d : Price) : Prop :=
@@ -29,7 +31,8 @@ def Price.Calc (d : Price) : Prop :=
 /-- What Op 4 leaves. -/
 def priceMoved (d : Price) : Impl.NewPrice.Moved :=
   ⟨UInt64.ofNat d.kLong.toNat, UInt64.ofNat d.kShort.toNat, UInt64.ofNat d.remLong.toNat,
-    UInt64.ofNat d.remShort.toNat, UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat⟩
+    UInt64.ofNat d.remShort.toNat, UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat,
+    (Proofs.NewMoney.of d.mkt.before).rolled (Positions.hourOf d.c)⟩
 
 theorem diff_lt (d : Price) : d.diff < 2 ^ 64 := by
   have a := UInt64.toNat_lt d.new
@@ -142,7 +145,7 @@ def owedWord (d : Price) : UInt64 :=
 
 /-- The size the program charges from: nothing while nobody holds anything. -/
 def amountWord (d : Price) : UInt64 :=
-  Impl.NewPrice.choose (priceSeen d).empty 0 (Impl.Funding.sizeOf (owedWord d))
+  Impl.choose (priceSeen d).empty 0 (Impl.Funding.sizeOf (owedWord d))
 
 theorem owedWord_int (d : Price) (lim : Limits d.mkt.before) :
     ((owedWord d).toNat : Int) - PREM_ZERO.toNat = d.owed :=
@@ -165,7 +168,7 @@ theorem amount_nat (d : Price) (lim : Limits d.mkt.before) :
   have z := zero_nat
   have is := owedWord_int d lim
   have word := (owedWord d).toNat_lt
-  unfold amountWord Impl.NewPrice.choose
+  unfold amountWord Impl.choose
   by_cases nothing : d.empty
   · rw [ite_eq_left ((empty_iff d).mpr nothing), ite_eq_left nothing]
     rfl
@@ -177,9 +180,9 @@ theorem amount_nat (d : Price) (lim : Limits d.mkt.before) :
   omega
 
 theorem shortsPay_eq (d : Price) (lim : Limits d.mkt.before) :
-    (Impl.NewPrice.choose (decide (PREM_ZERO ≤ owedWord d)) 0 1 != 0) = decide (d.owed < 0) := by
+    (Impl.choose (decide (PREM_ZERO ≤ owedWord d)) 0 1 != 0) = decide (d.owed < 0) := by
   have is := owedWord_int d lim
-  unfold Impl.NewPrice.choose
+  unfold Impl.choose
   by_cases h : PREM_ZERO ≤ owedWord d
   · rw [ite_eq_left (decide_eq_true h)]
     have := UInt64.le_iff_toNat_le.mp h
@@ -228,7 +231,7 @@ theorem due_ok (d : Price) (lim : Limits d.mkt.before) (r : UInt64) :
   exact ⟨fun h => h.2.2, fun h => ⟨nonzero, fits, h⟩⟩
 
 theorem funding_word (d : Price) (lim : Limits d.mkt.before) (room : d.room < 2 ^ 64) :
-    Impl.NewPrice.choose
+    Impl.choose
       (decide (UInt64.ofNat ((amountWord d).toNat * d.mkt.before.markPrice.toNat / Price.perUnit) ≤
         UInt64.ofNat d.room))
       (UInt64.ofNat ((amountWord d).toNat * d.mkt.before.markPrice.toNat / Price.perUnit))
@@ -249,7 +252,7 @@ theorem funding_word (d : Price) (lim : Limits d.mkt.before) (room : d.room < 2 
     · simp
     · rfl
   rw [is]
-  unfold Impl.NewPrice.choose
+  unfold Impl.choose
   simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le, ofNat_toNat' fits, ofNat_toNat' room]
   split <;> rename_i h
   · rw [Nat.min_eq_left h]
@@ -257,21 +260,21 @@ theorem funding_word (d : Price) (lim : Limits d.mkt.before) (room : d.room < 2 
 
 theorem charged_ok (d : Price) (lim : Limits d.mkt.before) (room : d.room < 2 ^ 64) (r : UInt64) :
     (mulDivCeil (UInt64.ofNat d.funding) Impl.NewPrice.PER_UNIT
-      (Impl.NewPrice.choose (d.mkt.before.markPrice == 0) 1 d.mkt.before.markPrice)).eval = .ok r ↔
+      (Impl.choose (d.mkt.before.markPrice == 0) 1 d.mkt.before.markPrice)).eval = .ok r ↔
       r = UInt64.ofNat d.charged := by
   have small : d.funding < 2 ^ 64 := Nat.lt_of_le_of_lt (funding_room d) room
   have most := charged_le d
   have owed := owed_small d lim
   have fits : d.charged < 2 ^ 64 := by omega
   have value : (mulDivCeil (UInt64.ofNat d.funding) Impl.NewPrice.PER_UNIT
-      (Impl.NewPrice.choose (d.mkt.before.markPrice == 0) 1 d.mkt.before.markPrice)).eval = .ok r ↔
+      (Impl.choose (d.mkt.before.markPrice == 0) 1 d.mkt.before.markPrice)).eval = .ok r ↔
       r = UInt64.ofNat d.charged := by
     rw [ceil_ok, ofNat_toNat' small, perUnit_nat]
     have same : (d.funding * Price.perUnit +
-        (Impl.NewPrice.choose (d.mkt.before.markPrice == 0) 1 d.mkt.before.markPrice).toNat - 1) /
-        (Impl.NewPrice.choose (d.mkt.before.markPrice == 0) 1 d.mkt.before.markPrice).toNat = d.charged ∧
-        Impl.NewPrice.choose (d.mkt.before.markPrice == 0) 1 d.mkt.before.markPrice ≠ 0 := by
-      unfold Impl.NewPrice.choose Price.charged
+        (Impl.choose (d.mkt.before.markPrice == 0) 1 d.mkt.before.markPrice).toNat - 1) /
+        (Impl.choose (d.mkt.before.markPrice == 0) 1 d.mkt.before.markPrice).toNat = d.charged ∧
+        Impl.choose (d.mkt.before.markPrice == 0) 1 d.mkt.before.markPrice ≠ 0 := by
+      unfold Impl.choose Price.charged
       by_cases zero : d.mkt.before.markPrice = 0
       · have none : d.funding = 0 := by
           have := funding_le d
@@ -316,7 +319,7 @@ theorem signed_word (o : Int) (w x : UInt64) (is : (w.toNat : Int) - PREM_ZERO.t
 /-- What stays owed, as the program stores it. -/
 theorem left_word (d : Price) (lim : Limits d.mkt.before) :
     Impl.Funding.signed (owedWord d)
-      (Impl.NewPrice.choose
+      (Impl.choose
         (decide (amountWord d - UInt64.ofNat d.charged ≤
           Impl.Funding.top d.mkt.before.fundingCfg d.mkt.before.maxMoveBps * (SLOTS_PER_8H * 10)))
         (amountWord d - UInt64.ofNat d.charged)
@@ -355,10 +358,10 @@ theorem left_word (d : Price) (lim : Limits d.mkt.before) :
   have rest : (amountWord d - UInt64.ofNat d.charged).toNat = (amountWord d).toNat - d.charged := by
     have c : (UInt64.ofNat d.charged).toNat = d.charged := ofNat_toNat' (by omega)
     rw [sub_toNat (by rw [c]; exact le), c]
-  generalize xIs : Impl.NewPrice.choose _ (amountWord d - UInt64.ofNat d.charged) _ = x
+  generalize xIs : Impl.choose _ (amountWord d - UInt64.ofNat d.charged) _ = x
   have value : x.toNat = min ((amountWord d).toNat - d.charged) (Funding.top d.mkt.before * 720000) := by
     rw [← xIs]
-    unfold Impl.NewPrice.choose
+    unfold Impl.choose
     simp only [decide_eq_true_eq, UInt64.le_iff_toNat_le, rest, capWord]
     split <;> rename_i h
     · rw [rest, Nat.min_eq_left h]
@@ -496,7 +499,7 @@ theorem move_iff (d : Price) (lim : Limits d.mkt.before) (r : Impl.NewPrice.Move
       (Impl.Funding.speed d.mkt.before.fundingCfg (Impl.Funding.top d.mkt.before.fundingCfg d.mkt.before.maxMoveBps))
       d.mkt.before.premiumEwma d.mkt.before.premiumSlot d.mkt.before.fundingOwed d.mkt.before.lastOracleSlot
       d.c.slot = owedWord d := rfl
-  have amountIs : Impl.NewPrice.choose (priceSeen d).empty 0 (Impl.Funding.sizeOf (owedWord d)) = amountWord d := rfl
+  have amountIs : Impl.choose (priceSeen d).empty 0 (Impl.Funding.sizeOf (owedWord d)) = amountWord d := rfl
   unfold priceSeen at amountIs
   simp only [owedIs, amountIs]
   constructor
@@ -525,7 +528,7 @@ theorem move_iff (d : Price) (lim : Limits d.mkt.before) (r : Impl.NewPrice.Move
       exact UInt64.toNat_lt _
     have stepIs := UInt64.toNat_inj.mp (facts.1.trans (ofNat_toNat' fits).symm)
     erw [stepIs] at rest
-    obtain ⟨⟨a, b, c, e⟩, rfl⟩ := (sides d fits _ facts.2 _ r).mp
+    obtain ⟨⟨a, b, c, e⟩, rfl⟩ := (sides d lim fits _ facts.2 _ _ r).mp
       (by simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at rest ⊢; exact rest)
     exact ⟨⟨later, priced.1, priced.2, spent, notional, fits, a, b, c, e⟩, rfl⟩
   · rintro ⟨⟨later, positive, most, budget, notional, fits, longLow, shortLow, longHigh, shortHigh⟩, rfl⟩
@@ -546,7 +549,8 @@ theorem move_iff (d : Price) (lim : Limits d.mkt.before) (r : Impl.NewPrice.Move
     erw [shortsPay_eq d lim, left_word d lim]
     have stepIs := UInt64.toNat_inj.mp (facts.1.trans (ofNat_toNat' fits).symm)
     erw [stepIs]
-    have done := (sides d fits _ facts.2 (UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat) _).mpr
+    have done := (sides d lim fits _ facts.2 (UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat)
+      ((Proofs.NewMoney.of d.mkt.before).rolled (hourOf d.c)) _).mpr
       ⟨⟨longLow, shortLow, longHigh, shortHigh⟩, rfl⟩
     simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at done ⊢
     exact done

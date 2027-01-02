@@ -63,58 +63,21 @@ theorem numbers_of {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) 
     (is : p = h.loser ∨ p = h.taker) : Numbers (termsOf h.m) (bookOf h.m) (read h.before p h.market) :=
   numbers sane (done.parties is).1 done.records.2.2 (done.parties is).2
 
+attribute [local irreducible] TradeDone.read bookOf marketAt in
 theorem sound {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) (fee : UInt64) :
     Sound (bookOf h.m) (h.start fee h.buyer) (h.start fee h.seller) := by
-  have isM := done.records.2.2
-  have limits := sane.limits h.market isM
-  obtain ⟨-, -, -, longCut, shortCut, -⟩ := limits
   have b := buyer_is h
   have s := seller_is h
-  have one (p : Pubkey) (is : p = h.loser ∨ p = h.taker) := (numbers_of done sane is).oneSide
   obtain ⟨lb, eb⟩ := start_eq h fee b done.two
   obtain ⟨ls, es⟩ := start_eq h fee s done.two
   rw [eb, es]
-  have two := (buyer_seller done).1
-  have pb := (done.parties b).1
-  have ps := (done.parties s).1
-  have ob := one h.buyer b
-  have os := one h.seller s
-  generalize h.buyer = u at two pb ps ob os ⊢
-  generalize h.seller = v at two ps os ⊢
-  have nodup : [u, v].Nodup :=
-    List.nodup_cons.mpr ⟨fun has => two (List.mem_singleton.mp has),
-      List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩⟩
-  have sums := sane.1 [u, v] nodup (fun q hq => by
-    rcases List.mem_cons.mp hq with rfl | hq
-    · exact pb
-    · rw [List.mem_singleton.mp hq]
-      exact ps) h.market isM
-  have held (p : Pubkey) (is : PortfolioOf h.before h.pid h.dex p) :
-      (TradeDone.read h.before p h.market).long.toNat =
-        (((positions h.before p).filter (·.market = h.market)).map (Positions.units SIDE_LONG)).sum ∧
-      (TradeDone.read h.before p h.market).short.toNat =
-        (((positions h.before p).filter (·.market = h.market)).map (Positions.units SIDE_SHORT)).sum := by
-    have e : (positions h.before p).filter (·.market = h.market) = legsIn h.before p h.market := rfl
-    rw [e]
-    unfold TradeDone.read
-    rcases one_record (k := h.market) sane is with e | ⟨l, e, -, -⟩
-    · simp only [e, List.map_nil, List.sum_nil]
-      exact ⟨rfl, rfl⟩
-    · simp only [e, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, Positions.units,
-        TradeDone.positionOf]
-      exact ⟨by split <;> rfl, by split <;> rfl⟩
-  have x := held u pb
-  have y := held v ps
-  unfold heldIn at sums
-  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at sums
-  have l := sums.1
-  have r := sums.2.1
-  rw [← x.1, ← y.1] at l
-  rw [← x.2, ← y.2] at r
-  unfold Hit.m
-  generalize TradeDone.read h.before u h.market = ru at l r ob os ⊢
-  generalize TradeDone.read h.before v h.market = rv at l r os ⊢
-  generalize marketAt h.before h.market = m at l r longCut shortCut ⊢
-  exact ⟨⟨longCut, shortCut⟩, ⟨ob, os⟩, l, r⟩
+  have u := numbers_of done sane b
+  have v := numbers_of done sane s
+  have bu := TakeoverMoney.both_within u.oneSide u.fit
+  have bv := TakeoverMoney.both_within v.oneSide v.fit
+  generalize read h.before h.buyer h.market = x at u v bu bv ⊢
+  generalize read h.before h.seller h.market = y at u v bu bv ⊢
+  generalize bookOf h.m = m at u v bu bv ⊢
+  exact ⟨⟨u.oneSide, v.oneSide⟩, bu.1, bu.2, bv.1, bv.2⟩
 
 end Percolator.Core.Proofs.TakeoverDone

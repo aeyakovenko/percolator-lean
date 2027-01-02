@@ -107,9 +107,9 @@ variable {n : Nat} {len : UInt64} {la : Nat} {L A o : Type} {h : Trade n len la 
 /-! ### One table at the end -/
 
 theorem sum_fits {d : ByteArray} {off : Nat} {f : Rec.Leg → UInt64}
-    (reads : ∀ j, byteArrayReadU64 d (136 + j * 96 + off) = f (positionIn d j)) (small : sumRec f d < 2 ^ 64) :
+    (reads : ∀ j, byteArrayReadU64 d (136 + j * 104 + off) = f (positionIn d j)) (small : sumRec f d < 2 ^ 64) :
     ∃ v, OfferCall.sumOf (holdings a) d off = .ok v := by
-  have same : ((List.range 8).map fun j => (byteArrayReadU64 d (136 + j * 96 + off)).toNat).sum = sumRec f d :=
+  have same : ((List.range 8).map fun j => (byteArrayReadU64 d (136 + j * 104 + off)).toNat).sum = sumRec f d :=
     congrArg List.sum (List.map_congr_left fun j _ => congrArg UInt64.toNat (reads j))
   rw [← same] at small
   exact ⟨_, ite_eq_left small⟩
@@ -158,9 +158,9 @@ theorem side_ends {p : Purse} {free t gets pays credit : UInt64} {T T₁ T₂ : 
   have b1 := X.locked.toNat_lt
   have b2 := X.allMm.toNat_lt
   have b3 := X.allIm.toNat_lt
-  have words : ∀ j : Nat, byteArrayReadU64 T₂ (136 + j * 96 + 88) = (positionIn T₂ j).lockedMm ∧
-      byteArrayReadU64 T₂ (136 + j * 96 + 72) = (positionIn T₂ j).cachedMm ∧
-      byteArrayReadU64 T₂ (136 + j * 96 + 80) = (positionIn T₂ j).cachedIm := fun j => by
+  have words : ∀ j : Nat, byteArrayReadU64 T₂ (136 + j * 104 + 88) = (positionIn T₂ j).lockedMm ∧
+      byteArrayReadU64 T₂ (136 + j * 104 + 72) = (positionIn T₂ j).cachedMm ∧
+      byteArrayReadU64 T₂ (136 + j * 104 + 80) = (positionIn T₂ j).cachedIm := fun j => by
     rw [Words.positionIn_eq]
     exact ⟨rfl, rfl, rfl⟩
   obtain ⟨u, h1⟩ := sum_fits (a := a) (f := (·.lockedMm)) (fun j => (words j).1) (by omega)
@@ -245,6 +245,10 @@ theorem after_works (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecor
     have run := ran r hr
     rw [← e, ← hO] at run
     exact (markets _ (member _ (List.fst_mem_of_mem_zipIdx hz))).small _ _ _ run
+  have written : ∀ r ∈ rs, r.1.Written := fun r hr => by
+    obtain ⟨z, hz, e⟩ := from_ r hr
+    rw [← e, ← hO]
+    exact TradeAfter.written_of ((markets _ (member _ (List.fst_mem_of_mem_zipIdx hz))).sound _ _)
   have oldA (f : Position → UInt64) : ((takers rs).map fun w => (f w.old).toNat) =
       ((tradedOf h x).map (idAt ·.1)).map fun id => (f (held T id)).toNat := by
     have := congrArg (List.map fun o : Offer => (f o.x).toNat) names
@@ -263,16 +267,20 @@ theorem after_works (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecor
     refine within_ok purseT goodT ids (by simpa only [takers, List.length_map, long] using few) oldA
       (fun w hw => ?_) fun w hw => ?_
     all_goals obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hw
-    · exact (run_keeps (ran r hr)).1.lock.1
+    · exact (run_keeps (written r hr) (ran r hr)).1.lock.1
     · exact (margins r hr).1
   have inM : Within q (lps rs) := by
     refine within_ok purseM goodM ids (by simpa only [lps, List.length_map, long] using few) oldB
       (fun w hw => ?_) fun w hw => ?_
     all_goals obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hw
-    · exact (run_keeps (ran r hr)).2.1.lock.1
+    · exact (run_keeps (written r hr) (ran r hr)).2.1.lock.1
     · exact (margins r hr).2
   obtain ⟨vs, creditT, creditM, t, u, offers, res, each, sumT, sumM, sideT, sideM⟩ :=
-    whole_works calc_ purseT.start purseM.start inT inM money
+    whole_works calc_ purseT.start purseM.start inT inM (fun f hf => by
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hf
+      rw [← hO]
+      exact TradeAfter.written_of
+        ((markets _ (member _ (List.fst_mem_of_mem_zipIdx hz))).sound _ _)) money
   subst res
   -- the fills of the program
   have same : vs.length = (tradedOf h x).length := by

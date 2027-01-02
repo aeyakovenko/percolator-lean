@@ -37,8 +37,7 @@ structure Did (d : Call) : Prop where
   dexIs : (Rec.Dex.account {} : AccountSpec (Fin 7)).Sat (seenBy d) dex
   pflIs : pflSpec.Sat (seenBy d) pfl
   linked : Linked (seenBy d)
-  ready : ∀ j < MAX_LEGS.toNat, isOpen (Audit.positionIn (seenBy d |>.acct pfl).data j) = true →
-    HasReadyMarket d.c.slot d.pid (seenBy d).rest (Audit.positionIn (seenBy d |>.acct pfl).data j)
+  places : (positionsReady (l := (9 : UInt64).toNat) pfl d.c.slot).eval (seenBy d) = .ok ()
   sums : (left (seen (seenBy d))).eval = .ok ((seen (seenBy d)).free - (seen (seenBy d)).amount)
   classic : d.token.key = splTokenProgId
   called : ∃ made, d.calls = [made] ∧ made.Is splTokenProgId
@@ -57,7 +56,7 @@ theorem did {d : Call} (ok : d.ok) : Did d := by
     withdraw (safe _) (bounded _)
     (spl := payment) (when_ := fun _ _ _ => true) (fun _ _ _ _ => rfl) d.fits run (by decide)
     (fun _ => ⟨show pfl ≠ vault by decide, show pfl ≠ dest by decide⟩)
-  obtain ⟨rfl, linked, ready⟩ := read_iff.mp read
+  obtain ⟨rfl, linked, places⟩ := read_places.mp read
   obtain ⟨rfl, -⟩ := left_iff.mp computed
   obtain ⟨allowed, called, token⟩ := done
   have classic : d.token.key = splTokenProgId := beq_iff_eq.mp allowed
@@ -68,7 +67,7 @@ theorem did {d : Call} (ok : d.ok) : Did d := by
   have writableDest := (sat (dest, { writable := true }) (.tail _ (.tail _ (.tail _ (.head _))))).writable rfl
   have writableVault := (sat (vault, { writable := true })
     (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))).writable rfl
-  refine ⟨unique, signed, writableDest, writableVault, sat _ (.head _), sat _ (.tail _ (.head _)), linked, ready,
+  refine ⟨unique, signed, writableDest, writableVault, sat _ (.head _), sat _ (.tail _ (.head _)), linked, places,
     computed,
     classic, ?_, paid, wrote⟩
   rw [← classic]

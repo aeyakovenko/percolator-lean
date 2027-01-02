@@ -23,14 +23,14 @@ theorem small_cleared : Small cleared := small_of (by decide +kernel)
 def lentMoves : List Move := [⟨market, top.market, lent.market⟩, ⟨ann, top.ann, lent.ann⟩]
 
 theorem lent_words : (Settling.walk .refresh).eval (seenBy .refresh top .one) top.slot = .ok [
-    (market, [(360, 0), (368, 886178000), (376, 0), (384, 713822000)]),
-    (ann, [(192, 4611686035565607904), (200, 0), (208, 856911000), (216, 1028293200), (224, 856911000),
-      (104, 855911000), (112, 856911000), (120, 856911000), (128, 1028293200)])] :=
-  (settle_pieces .refresh top .one (cash := 499000000) (s := ⟨1212822000, 0, 0, 1022⟩)
-    (s' := ⟨1212822000, 0, 1212822000, 1022⟩) (g := ⟨1212822000, 0, 855911000, 1022⟩)
-    (av := [(360, 0), (368, 886178000), (376, 0), (384, 713822000)])
-    (rv := [(56, 4611686035565607904), (64, 0), (72, 856911000), (80, 1028293200), (88, 856911000)])
-    (sums := [856911000, 856911000, 1028293200])
+    (market, [(360, 0), (368, 860000000), (376, 0), (384, 740000000)]),
+    (ann, [(192, 4611686035827387904), (200, 0), (208, 870000000), (216, 1078800000), (224, 870000000),
+      (104, 869000000), (112, 870000000), (120, 870000000), (128, 1078800000)])] :=
+  (settle_pieces .refresh top .one (cash := 499000000) (s := ⟨1239000000, 0, 0, 1023⟩)
+    (s' := ⟨1239000000, 0, 1239000000, 1023⟩) (g := ⟨1239000000, 0, 869000000, 1023⟩)
+    (av := [(360, 0), (368, 860000000), (376, 0), (384, 740000000)])
+    (rv := [(56, 4611686035827387904), (64, 0), (72, 870000000), (80, 1078800000), (88, 870000000)])
+    (sums := [870000000, 870000000, 1078800000])
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)).trans
     (congrArg Except.ok (by decide +kernel))
@@ -51,17 +51,19 @@ theorem to_lent : Leads top (refreshMetas .one) [] (settleData .refresh) lent :=
 def brokenMoves : List Move := [⟨market, lent.market, broken.market⟩, ⟨bob, lent.bob, broken.bob⟩]
 
 theorem broken_words : (Settling.walk .close).eval (seenBy .close lent .two) lent.slot = .ok [
-    (market, [(360, 0), (368, 1595178000), (376, 0), (384, 4822000), (0, 1407374889195948877), (456, 1022), (392, 0), (352, 1),
-      (328, 0), (344, 0), (320, 1000000000)]),
+    (market, [(360, 0), (368, 1589000000), (376, 0), (384, 11000000), (0, 1407374889195948877), (456, 1023), (392,
+        0), (352, 1),
+      (328, 0), (344, 0), (320, 1000000000), (480, 1000000000000000000), (472, 1000000000000000000)]),
     (bob, [(192, 0), (200, 0), (208, 0), (216, 0), (224, 0), (136, 0), (144, 0), (152, 0), (160, 0), (168, 0),
-      (176, 0), (184, 0), (192, 0), (200, 0), (208, 0), (216, 0), (224, 0),
+      (176, 0), (184, 0), (192, 0), (200, 0), (208, 0), (216, 0), (224, 0), (232, 0),
       (0, 5625366096), (104, 0), (112, 0), (120, 0), (128, 0)])] :=
-  (settle_pieces .close lent .two (cash := 109000000) (s := ⟨109000000, 213822000, 0, 1022⟩)
-    (s' := ⟨109000000, 213822000, 0, 1022⟩) (g := ⟨0, 213822000, 1, 1022⟩)
-    (av := [(360, 0), (368, 1595178000), (376, 0), (384, 4822000), (0, 1407374889195948877), (456, 1022), (392, 0), (352, 1),
-      (328, 0), (344, 0), (320, 1000000000)])
+  (settle_pieces .close lent .two (cash := 129000000) (s := ⟨129000000, 240000000, 0, 1023⟩)
+    (s' := ⟨129000000, 240000000, 0, 1023⟩) (g := ⟨0, 240000000, 1, 1023⟩)
+    (av := [(360, 0), (368, 1589000000), (376, 0), (384, 11000000), (0, 1407374889195948877), (456, 1023), (392, 0),
+        (352, 1),
+      (328, 0), (344, 0), (320, 1000000000), (480, 1000000000000000000), (472, 1000000000000000000)])
     (rv := [(56, 0), (64, 0), (72, 0), (80, 0), (88, 0), (0, 0), (8, 0), (16, 0), (24, 0), (32, 0), (40, 0), (48, 0),
-      (56, 0), (64, 0), (72, 0), (80, 0), (88, 0)])
+      (56, 0), (64, 0), (72, 0), (80, 0), (88, 0), (96, 0)])
     (sums := [0, 0, 0])
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)).trans
@@ -102,7 +104,8 @@ theorem goes_sixth : Goes dep nothingYet (climbed 1022 1020 1586873) := by
   have e := (d.wait (c := climbed 1020 1018 1469327) (by decide) rfl).leads to_sixth
   exact e.wait (c := climbed 1022 1020 1586873) (by decide) rfl
 
-theorem goes_top : Goes dep nothingYet top := goes_sixth.leads to_top
+theorem goes_top : Goes dep nothingYet top := (goes_sixth.leads to_top |>.wait (c := climbed 1023 1022 1713822) (by
+    decide) rfl).leads to_last
 theorem goes_lent : Goes dep nothingYet lent := goes_top.leads to_lent
 theorem goes_broken : Goes dep nothingYet broken := goes_lent.leads to_broken
 
@@ -113,7 +116,7 @@ theorem Goes.reached {w : World} (goes : Goes dep nothingYet w) : Reached Percol
 /-! ### Ann's position is cleared -/
 
 /-- Her position, settled at the last price. -/
-def annLast : Rec.Leg := held SIDE_LONG 1000000000 4611686035565607904 856911000 1028293200 856911000
+def annLast : Rec.Leg := held SIDE_LONG 1000000000 4611686035827387904 870000000 1078800000 870000000
 
 theorem ann_places : (List.range 8).map (positionIn broken.ann.data) = annLast :: List.replicate 7 noPosition := by
   simp only [broken, lent]
@@ -191,8 +194,10 @@ theorem clear_facts : ∃ n, Proofs.ClearPosition.Facts clearCall 0 annLast n :=
   obtain rfl : l = annLast := here.symm.trans (Option.some.inj at_i).symm
   exact ⟨n, f⟩
 
-/-- Without units on the long side, and without positions. -/
-def noLongs (m : Rec.Market) : Rec.Market := { m with oiLong := 0, rawBasisLong := 0, activeLegs := 0 }
+/-- Without contracts and without positions, and both factors one. -/
+def noLongs (m : Rec.Market) : Rec.Market :=
+  { m with oiLong := 0, holdersLong := 0, factorLong := FACTOR_ONE, oiShort := 0, holdersShort := 0,
+           factorShort := FACTOR_ONE, activeLegs := 0 }
 
 theorem cleared_market_is : noLongs (Rec.Market.readBytes broken.market.data) =
     Rec.Market.readBytes cleared.market.data := by
@@ -202,7 +207,7 @@ theorem cleared_market_is : noLongs (Rec.Market.readBytes broken.market.data) =
   exact of_numbers (by decide +kernel)
 
 theorem cleared_ann_is : { Rec.Portfolio.readBytes broken.ann.data with
-      capital := 1712822000, totalLockedMm := 0, totalMm := 0, totalIm := 0 } =
+      capital := 1739000000, totalLockedMm := 0, totalMm := 0, totalIm := 0 } =
     Rec.Portfolio.readBytes cleared.ann.data := by
   simp only [broken, lent, cleared]
   looked_up
@@ -224,17 +229,21 @@ theorem clear_records {n : Proofs.ClearPosition.Numbers} (f : Proofs.ClearPositi
   rw [m, h] at c
   rw [m, ite_eq_left (show annLast.side = SIDE_LONG from rfl)] at newM
   rw [h] at newH
-  obtain ⟨-, contracts, units, open_, free, locked, mm, im⟩ := c
   have value {x : UInt64} {n : Nat} (y : UInt64) (is : x.toNat = n) (eq : n = y.toNat) : x = y :=
     UInt64.toNat_inj.mp (is.trans eq)
-  have contracts : n.contracts = 0 := value _ (Nat.eq_sub_of_add_eq contracts) (by decide +kernel)
-  have units : n.units = 0 := value _ (Nat.eq_sub_of_add_eq units) (by decide +kernel)
-  have open_ : n.openPositions = 0 := value _ (Nat.eq_sub_of_add_eq open_) (by decide +kernel)
-  have free : n.free = 1712822000 := value _ free (by decide +kernel)
-  have locked : n.locked = 0 := value _ (Nat.eq_sub_of_add_eq locked) (by decide +kernel)
-  have mm : n.mm = 0 := value _ (Nat.eq_sub_of_add_eq mm) (by decide +kernel)
-  have im : n.im = 0 := value _ (Nat.eq_sub_of_add_eq im) (by decide +kernel)
-  rw [contracts, units, open_] at newM
+  have holders : n.holders = 0 := value _ (Nat.eq_sub_of_add_eq c.holders) (by decide +kernel)
+  have other : n.otherHolders = 0 := c.otherHolders.trans (by decide +kernel)
+  have empty : Proofs.ClearPosition.Empty n := ⟨holders, other⟩
+  have factor : n.factor = FACTOR_ONE := value _ c.factor (by rw [ite_eq_left holders])
+  have otherFactor : n.otherFactor = FACTOR_ONE := value _ c.otherFactor (by rw [ite_eq_left other])
+  have contracts : n.contracts = 0 := value _ c.contracts (by rw [ite_eq_left empty]; rfl)
+  have otherContracts : n.otherContracts = 0 := value _ c.otherContracts (by rw [ite_eq_left empty]; rfl)
+  have open_ : n.openPositions = 0 := value _ (Nat.eq_sub_of_add_eq c.openPositions) (by decide +kernel)
+  have free : n.free = 1739000000 := value _ c.free (by decide +kernel)
+  have locked : n.locked = 0 := value _ (Nat.eq_sub_of_add_eq c.locked) (by decide +kernel)
+  have mm : n.mm = 0 := value _ (Nat.eq_sub_of_add_eq c.mm) (by decide +kernel)
+  have im : n.im = 0 := value _ (Nat.eq_sub_of_add_eq c.im) (by decide +kernel)
+  rw [contracts, holders, factor, otherContracts, other, otherFactor, open_] at newM
   rw [free, locked, mm, im] at newH
   exact ⟨newM.trans cleared_market_is, newH.trans cleared_ann_is⟩
 

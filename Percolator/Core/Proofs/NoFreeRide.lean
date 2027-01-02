@@ -200,8 +200,8 @@ private theorem full_locks {c : Chain} {pid dex vault p k : Pubkey} (h : Holder 
     omega
   have facts := (h.ready.sane.2.1 _ h.is).2.2.2 l inL
   have limits := (h.ready.sane.2.2.1 l.market facts.1).1
-  obtain ⟨-, -, -, -, -, -, -, -, ⟨fee, -, least, -⟩, -⟩ := limits
-  have held : l.rawBasis ≠ 0 := fun none => side (facts.2.2.2.2.1.mpr none)
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, ⟨fee, -, least, -⟩, -⟩ := limits
+  have held : l.qty ≠ 0 := fun none => side (facts.2.2.2.2.1.mpr none)
   have positive : 0 < mm l (r.m l) := by
     change 0 < marginNeeded l (r.m l) (r.m l).mmBps
     unfold marginNeeded

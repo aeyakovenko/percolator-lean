@@ -55,7 +55,7 @@ theorem one_party {a b : Chain} {pid dex k q : Pubkey} {ps : List Pubkey} (sane 
 /-! ### The money of one market -/
 
 theorem funds_is (m : Rec.Market) : funds m =
-    Proofs.Portfolio.fundsOf ⟨0, 0, 0, 0, m.maxFrontBps.toUInt64, false⟩
+    Proofs.Portfolio.fundsOf ⟨0, 0, 0, 0, m.maxFrontBps.toUInt64, m.newMoney, false⟩
       ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩ := by
   unfold funds Proofs.Portfolio.fundsOf
   rfl
@@ -64,6 +64,7 @@ theorem funds_is (m : Rec.Market) : funds m =
     market
 can still pay the others what it owes them. -/
 theorem market_step {m m' : Rec.Market} {paidIn out gain U : Nat} (limit : m'.maxFrontBps = m.maxFrontBps)
+    (young : m'.newMoney = m.newMoney)
     (cash : m'.realizedPool.toNat = m.realizedPool.toNat + (paidIn - min paidIn m.crossMarginLent.toNat) - out)
     (held : m'.crossMarginBuffer.toNat + (out - (m.realizedPool.toNat + (paidIn - min paidIn m.crossMarginLent.toNat)))
         =
@@ -77,7 +78,7 @@ theorem market_step {m m' : Rec.Market} {paidIn out gain U : Nat} (limit : m'.ma
       ⟨m'.realizedPool, m'.crossMarginBuffer, m'.totalPosPnl, m'.crossMarginLent⟩ paidIn out := ⟨cash, held, lent⟩
   have before := funds_is m
   have after := funds_is m'
-  rw [limit] at after
+  rw [limit, young] at after
   have pool : m'.realizedPool.toNat ≤ funds m' := by
     unfold funds
     omega
@@ -151,17 +152,20 @@ theorem portfolio_gains {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
     exact of_leg.1.2.2.2.symm.trans market.2.2.2
   have happ : r.Happened := happ0
   have money := Proofs.PortfolioMoney.marketMoney r which happ l inside
-  have limit : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps := by
+  obtain ⟨limit, young⟩ : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps ∧
+      (marketAt r.after l.market).newMoney = (r.m l).newMoney := by
     by_cases goes : r.Goes l
     · have close : r.isClose := goes.elim And.left And.left
       obtain ⟨moved, -⟩ := Proofs.PortfolioMoney.othersInTheMarket r close happ l inside goes
       unfold OnlyMoneyAndSides at moved
       rw [moved]
+      exact ⟨rfl, rfl⟩
     · have broke : ¬ r.Broke l := fun broke => goes (.inl ⟨which.resolve_left fun refresh =>
         Proofs.PortfolioMoney.brokeIsRefused r refresh happ l inside broke, broke⟩)
       have moved := ((Proofs.PortfolioThen.positionsStay r which happ).1 l inside broke fun s => goes (.inr s)).1
       unfold OnlyMoneyMoved at moved
       rw [moved]
+      exact ⟨rfl, rfl⟩
   have size : (r.after.acctOrEmpty k).data.size = Rec.Market.size.toNat := by
     obtain ⟨a, mem, key⟩ := List.mem_map.mp (listed.mem_iff.mp (List.mem_map.mpr ⟨l, inside, here⟩))
     have old := sizes a mem
@@ -201,7 +205,7 @@ theorem portfolio_gains {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
       rw [no, this, Nat.zero_min]
   obtain ⟨cash, held, lent, -, -⟩ := money
   obtain ⟨takes, came, others⟩ := market_step (m := r.m l) (m' := marketAt r.after l.market) (U := l.posPnl.toNat)
-    (gain := r.gain l) limit cash held lent apart rfl
+    (gain := r.gain l) limit young cash held lent apart rfl
   refine one_party saneA market once are isQd (fun p inside' ne => ?_) (fun rest le => ?_) (fun mine rest le => ?_)
   · have isP := are p inside'
     have out : p ∉ r.portfolio.key :: r.markets.map (·.key) := fun m => by
@@ -218,7 +222,7 @@ theorem portfolio_gains {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
     rw [unpaidA, before] at le
     omega
   · have isB : PortfolioOf r.committed r.pid dex r.portfolio.key := live.2.2.2 _ mine
-    have long : (r.after.acctOrEmpty r.portfolio.key).data.size = 904 := data.2.2.trans isQ.2.1
+    have long : (r.after.acctOrEmpty r.portfolio.key).data.size = 968 := data.2.2.trans isQ.2.1
     have eqQ := Pays.committed_after ok (k := r.portfolio.key) (by rw [long]; decide)
     have held' : positions r.committed r.portfolio.key = r.mine' := by
       unfold positions PortfolioText.Call.mine' positions
@@ -271,7 +275,11 @@ theorem portfolio_gains {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
             have index_ : l'.entryK = index (r.m l₀) l₀.side := by
               rw [n.index]
               simp only [Proofs.PortfolioMoney.at_, Proofs.PortfolioLegs.positionOf, ite_eq_right open_]
-            rw [← index_, entry, Int.sub_self, Int.mul_zero, Int.zero_ediv]
+            have zero : Audit.moved l₀ l₀.entryK = 0 := by
+              unfold Audit.moved
+              rw [Int.sub_self, Int.zero_mul, Int.zero_ediv]
+              rfl
+            rw [← index_, entry, zero, Int.mul_zero, Int.zero_ediv]
             dsimp only
             omega
         rw [gainIs, nothing]

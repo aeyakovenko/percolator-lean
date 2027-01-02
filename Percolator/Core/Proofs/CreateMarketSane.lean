@@ -43,6 +43,12 @@ theorem sane_new {c c' : Chain} {pid dex new : Pubkey} (sane : Sane c pid dex)
     have same (f : Rec.Leg → Nat) : heldIn c' ps k f = heldIn c ps k f := by
       unfold heldIn
       exact congrArg _ (List.map_congr_left fun p hp => by rw [held p (all p hp)])
+    have legs : ∀ p ∈ ps, positions c' p = positions c p := fun p hp => held p (all p hp)
+    have unheld (side : UInt8) (m : marketAt c' k = marketAt c k) :
+        withoutHolder c' ps k side = withoutHolder c ps k side := by
+      unfold withoutHolder
+      simp only [m]
+      rw [List.map_congr_left fun p hp => by rw [legs p hp]]
     by_cases e : k = new
     · subst e
       -- a position names a real market, so nobody can have one here
@@ -57,9 +63,28 @@ theorem sane_new {c c' : Chain} {pid dex new : Pubkey} (sane : Sane c pid dex)
         unfold SaneStep.own
         rw [empty]
         rfl
-      simp only [same, zero, Nat.zero_le, and_self]
+      -- so nothing is held here
+      have nobody (side : UInt8) : 0 ≤ withoutHolder c' ps k side := by
+        have empty : ∀ p ∈ ps, (positions c' p).filter (·.market = k) = [] := fun p hp =>
+          List.filter_eq_nil_iff.mpr fun l hl named => by
+            have real := ((shapes p (old p hp)).2.2.2 l (legs p hp ▸ hl)).1
+            rw [of_decide_eq_true named] at real
+            exact fresh real
+        have none (f : Rec.Leg → Rat) :
+            (ps.map fun p => (((positions c' p).filter (·.market = k)).map f).sum).sum = 0 := by
+          rw [List.map_congr_left (g := fun _ => (0 : Rat)) fun p hp => by rw [empty p hp]; rfl]
+          have zeros : ∀ l : List Pubkey, (l.map fun _ => (0 : Rat)).sum = 0 := fun l => by
+            induction l with
+            | nil => rfl
+            | cons _ _ ih => rw [List.map_cons, List.sum_cons, Rat.zero_add]; exact ih
+          exact zeros ps
+        unfold withoutHolder
+        dsimp only
+        rw [none, Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
+        exact Rat.natCast_nonneg
+      simp only [same, zero, nobody, Nat.zero_le, and_self]
     · obtain ⟨was, record⟩ := market k e isM
-      simp only [same, record]
+      simp only [same, unheld _ record, record]
       exact sums ps once old k was
   · obtain ⟨was, same⟩ := portfolio p isP
     obtain ⟨exact_, free, once, each⟩ := shapes p was
@@ -88,8 +113,9 @@ theorem sane_new {c c' : Chain} {pid dex new : Pubkey} (sane : Sane c pid dex)
       · exact (is.elim no.1 no.2.1).elim
 
 /-- The rules that Op 2 accepts are within the limits of the program. -/
-theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle : Pubkey) (numbered : number ≠ 0) :
-    Limits (marketOf ⟨t, number, dex, oracle⟩ now) := by
+theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle market : Pubkey)
+    (numbered : number ≠ 0) :
+    Limits (marketOf ⟨t, number, dex, oracle, market⟩ now) := by
   have mm := gap s
   obtain ⟨covers, one, im, -, move, -, -, least, minMm, -, -, fee, front, -, -, -, keys, -⟩ := s
   have front' := UInt64.le_iff_toNat_le.mp front
@@ -98,10 +124,14 @@ theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle :
   have premium (n : Nat) : ((PREM_ZERO.toNat : Int) - PREM_ZERO.toNat).natAbs ≤ n := by
     rw [Int.sub_self]
     exact Nat.zero_le _
-  refine ⟨fun _ => rfl, zero _, zero _, zero _, zero _, zero _, zero _, ?_, ?_, im, fee, ?_, minMm, move, zero _,
-    premium _, premium _, fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
-    fun _ => rfl, fun _ => ⟨.inl rfl, .inl rfl⟩, keys, numbered, .inl rfl, fun _ => rfl, zero _⟩
-  · exact Nat.zero_le _
+  have one_ : Percolator.FACTOR_ONE.toNat = Audit.FACTOR_ONE := by decide
+  have some : (0 : UInt64).toNat < Audit.FACTOR_ONE := by decide
+  have kept : FactorKept Audit.FACTOR_ONE := .inr (by decide)
+  refine ⟨fun _ => rfl, zero _, zero _, Nat.le_of_eq one_, Nat.le_of_eq one_, some, some, fun _ => one_, fun _ => one_,
+    fun _ => ⟨rfl, rfl⟩, ?_, ?_, im, fee, ?_, minMm, move, zero _, premium _, premium _, premium _,
+    fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, fun _ => rfl, fun _ => ⟨?_, ?_⟩, keys, numbered, .inl rfl,
+    fun _ => rfl, zero _⟩
+  · exact Nat.le_trans (Nat.le_of_eq (Nat.zero_mul _)) (Nat.zero_le _)
   · refine ⟨?_, ?_, least, covers⟩ <;> rw [UInt64.le_iff_toNat_le]
     · change t.liqFeeBps.toNat ≤ t.mmBps.toNat
       omega
@@ -110,6 +140,10 @@ theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle :
   · change t.maxFrontBps.toUInt16.toNat ≤ 10000
     rw [UInt64.toNat_toUInt16]
     exact Nat.le_trans (Nat.mod_le _ _) front'
+  · change FactorKept Percolator.FACTOR_ONE.toNat
+    exact one_ ▸ kept
+  · change FactorKept Percolator.FACTOR_ONE.toNat
+    exact one_ ▸ kept
 
 /-- What the accounts of the call were and are, for any dex. -/
 theorem accounts (d : Call) (ok : d.ok) (dex : Pubkey) :
@@ -139,7 +173,7 @@ theorem keepsSane (d : Call) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane d
   refine sane_new sane fresh none_ ?_ (exactlyAsAsked d ok).2.1.1 (fun isDex => ?_) (fun k ne => ?_)
       (Percolator.DexSol.later d ok)
   · rw [show marketAt d.after d.market.key = _ from market_is d ok]
-    exact ⟨new_limits allowed.2.2.2.2.2.2.2.2.2.2.2 _ _ _ _
+    exact ⟨new_limits allowed.2.2.2.2.2.2.2.2.2.2.2.1 _ _ _ _ _
       (UInt64.pos_iff_ne_zero.mp allowed.2.2.2.2.2.2.2.2.2.1), Nat.zero_le _⟩
   · by_cases e : dex = d.dex.key
     · subst e

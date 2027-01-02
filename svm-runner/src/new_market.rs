@@ -3,7 +3,9 @@
 use super::*;
 
 /// The size of a market account.
-pub(crate) const MARKET_SIZE: usize = 472;
+pub(crate) fn market_size() -> usize {
+    crate::world::size("Market")
+}
 /// No key: "nobody".
 pub(crate) const NOBODY: Address = Address::new_from_array([0; 32]);
 
@@ -76,7 +78,7 @@ pub(crate) fn ix_new_market(
 pub(crate) fn market_without_price(
     svm: &mut LiteSVM, payer: &Keypair, prog: Address, dex: Address, mint: Address, oracle: Address, terms: &Terms,
 ) -> Address {
-    let market = create_prog_acc_kp(svm, &prog, MARKET_SIZE);
+    let market = create_prog_acc_kp(svm, &prog, market_size());
     send_ok(svm, ix_new_market(prog, dex, market.pubkey(), mint, oracle, terms), payer, &[payer, &market]);
     market.pubkey()
 }

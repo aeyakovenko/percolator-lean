@@ -4,7 +4,7 @@ import Percolator.Core.Proofs.PortfolioThen
 namespace Percolator.Core.Proofs.PortfolioThen
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText
-open Percolator.Core.Audit (positionIn sideContracts sideUnits marginNeeded)
+open Percolator.Core.Audit (positionIn sideContracts marginNeeded)
 open Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio
 open Percolator.Core.Proofs.Portfolio Percolator.Core.Proofs.PortfolioLegs
 open Percolator.Core.Proofs.PortfolioBooked (mine recordOf tableOf)
@@ -250,12 +250,25 @@ theorem index_side (r : Call op) (l : Rec.Leg) : (at_ r l).side.k =
     if l.side = SIDE_FLAT then l.entryK else index (r.m l) l.side := rfl
 
 theorem margin_moved {l l' : Rec.Leg} {m m' : Rec.Market} (moved : OnlyMoneyMoved m m') (side : l.side = l'.side)
-    (units : l.rawBasis = l'.rawBasis) :
+    (units : l.qty = l'.qty) (factor : l.factor = l'.factor) :
     mm l' m' = mm l m ∧ im l' m' = im l m ∧ index m' l'.side = index m l.side := by
-  rw [moved]
-  unfold mm im marginNeeded contractsUp sideContracts sideUnits
-  rw [← side, ← units]
-  exact ⟨rfl, rfl, rfl⟩
+  have same : sideFactor l' m' = sideFactor l m := by
+    unfold sideFactor
+    rw [moved, side]
+  have mark : m'.markPrice = m.markPrice := by rw [moved]
+  have floor : m'.minMm = m.minMm := by rw [moved]
+  have bps : m'.mmBps = m.mmBps := by rw [moved]
+  have bpsIm : m'.imBps = m.imBps := by rw [moved]
+  have any (b : UInt64) : marginNeeded l' m' b = marginNeeded l m b := by
+    unfold marginNeeded contractsUp
+    rw [same, mark, floor, units, factor]
+  refine ⟨?_, ?_, ?_⟩
+  · unfold mm
+    rw [bps, any]
+  · unfold im
+    rw [bpsIm, any]
+  · rw [moved, side]
+    rfl
 
 /-- A market owes at least what its pool can pay for no gain: nothing is payable of a gain of 0. -/
 theorem payable_zero (m : Rec.Market) (owed : Nat) : Positions.payable m owed 0 = 0 := by
@@ -285,6 +298,7 @@ theorem nothing_more {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Ha
   change _ ≤ (r.m l).totalPosPnl.toNat at owes
   have status : (marketAt r.after l.market).status = (r.m l).status := by rw [moved]
   have front : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps := by rw [moved]
+  have fresh : (marketAt r.after l.market).newMoney = (r.m l).newMoney := by rw [moved]
   by_cases off : (r.m l).status ≠ STATUS_ACTIVE
   · exact ite_eq_left (status ▸ off)
   have on : (r.m l).status = STATUS_ACTIVE := Classical.not_not.mp off
@@ -292,7 +306,8 @@ theorem nothing_more {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Ha
     intro enough
     refine Nat.lt_irrefl (r.gain l) (Nat.lt_of_le_of_lt (Nat.le_of_eq ?_) waits)
     exact (ite_eq_right (fun c => c on) |>.trans (ite_eq_left enough)).symm
-  have part : r.paid l = (r.m l).realizedPool.toNat - ((r.m l).totalPosPnl.toNat - l.posPnl.toNat + r.gain l - r.gain l) :=
+  have part : r.paid l = (r.m l).realizedPool.toNat - ((r.m l).totalPosPnl.toNat - l.posPnl.toNat + r.gain l -
+      r.gain l) :=
     (ite_eq_right (fun c => c on) |>.trans (ite_eq_right short))
   have cashLe : (r.m l).realizedPool.toNat ≤ funds (r.m l) := by
     unfold funds
@@ -305,8 +320,8 @@ theorem nothing_more {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Ha
   have none : r.paid l - (r.m l).realizedPool.toNat = 0 := by omega
   rw [none] at crossMarginBuffer lent
   have same : funds (marketAt r.after l.market) + r.paid l = funds (r.m l) := by
-    unfold funds
-    rw [pool, show (marketAt r.after l.market).crossMarginBuffer.toNat = (r.m l).crossMarginBuffer.toNat by omega,
+    unfold funds counted inBuffer
+    rw [pool, fresh, show (marketAt r.after l.market).crossMarginBuffer.toNat = (r.m l).crossMarginBuffer.toNat by omega,
       show (marketAt r.after l.market).crossMarginLent.toNat = (r.m l).crossMarginLent.toNat by omega, front]
     omega
   unfold Positions.payable
@@ -324,7 +339,7 @@ theorem upToDateAfterwards : UpToDateAfterwards := by
   · obtain ⟨l, m, fine, -, n⟩ := t.back member
     obtain ⟨-, market, side, units⟩ := n.id
     have moved := onlyMoneyMoves which h m fine
-    obtain ⟨a, b, c⟩ := margin_moved moved side units
+    obtain ⟨a, b, c⟩ := margin_moved moved side units (by rw [n.same])
     dsimp only
     rw [← market, a, b, c]
     refine ⟨?_, n.mm, n.im⟩

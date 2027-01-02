@@ -49,7 +49,7 @@ theorem half (o : Nat) (h : ∀ x ∈ offs, o + 4 ≤ x ∨ x + 8 ≤ o) :
 end Other
 
 theorem bookOffs (b : Impl.TradeFill.Book) : (bookWords b).words.map (fun w => w.1.toNat) =
-    [320, 336, 328, 344, 360, 368, 376, 384, 352, 400, 296, 440, 448] := rfl
+    [320, 336, 328, 344, 472, 480, 360, 368, 376, 384, 352, 400, 296, 440, 448, 488] := rfl
 
 theorem headOffs (p : Purse) : (headWords p).words.map (fun w => w.1.toNat) = [104, 112, 120, 128] := rfl
 
@@ -72,7 +72,7 @@ theorem portfolio_put (d : ByteArray) (size : d.size = Rec.Portfolio.accountSize
     Rec.Portfolio.readBytes (OfferCall.OfferCall.put d 0 (headWords p)) =
       { Rec.Portfolio.readBytes d with
         capital := p.free, totalLockedMm := p.locked, totalMm := p.allMm, totalIm := p.allIm } := by
-  have s : d.size = 904 := size
+  have s : d.size = 968 := size
   rw [put_zero]
   unfold Rec.Portfolio.readBytes
   simp only [Rec.Portfolio.mk.injEq]

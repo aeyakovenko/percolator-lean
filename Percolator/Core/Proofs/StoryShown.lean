@@ -134,81 +134,81 @@ theorem shown4e : Call dep dex (chain moved) (refreshMetas .one) [] (chain annFr
 
 /-! ### 4b: the cross-margin buffer had lent 80. Then both are settled. -/
 
-theorem settled_both : ∀ who : Who, ∀ l ∈ legsOf [annSettled] [bobSettled] [] who, l.entryK =
-    index (live 1080000 1010 4611686029227387904 4611686007627387904 2 1600000000 0) l.side := by
+theorem settled_both : ∀ who : Who, ∀ l ∈ legsOf [annHigher] [bobSettled] [] who, l.entryK =
+    index (live 1090000 1011 4611686029327387904 4611686007527387904 2 1600000000 0) l.side := by
   each
 
 theorem shown4b : (marketAt (chain annFresh) market).crossMarginLent = 80000000 ∧
-    ReachedWithLossesInFull dep dex market (chain bobFresh) ∧ MarketOf (chain bobFresh) program dex market ∧
-    (marketAt (chain bobFresh) market).status = STATUS_ACTIVE ∧ sided (chain bobFresh) ann = [annSettled] ∧
-    sided (chain bobFresh) bob = [bobSettled] ∧
-    ∀ p, PortfolioOf (chain bobFresh) program dex p → ∀ l ∈ sided (chain bobFresh) p, l.market = market →
-      l.entryK = index (marketAt (chain bobFresh) market) l.side := by
-  refine ⟨congrArg Rec.Market.crossMarginLent annFresh_market, reached_in_full (way_withMarket.trans way_bobFresh),
-    by decide +kernel, congrArg Rec.Market.status bobFresh_market, ?_, ?_, ?_⟩
+    (∃ w cut, History dep dex market (chain annAgain) w cut) ∧ MarketOf (chain annAgain) program dex market ∧
+    (marketAt (chain annAgain) market).status = STATUS_ACTIVE ∧ sided (chain annAgain) ann = [annHigher] ∧
+    sided (chain annAgain) bob = [bobSettled] ∧
+    ∀ p, PortfolioOf (chain annAgain) program dex p → ∀ l ∈ sided (chain annAgain) p, l.market = market →
+      l.entryK = index (marketAt (chain annAgain) market) l.side := by
+  refine ⟨congrArg Rec.Market.crossMarginLent annFresh_market, history_market (way_withMarket.trans way_annAgain),
+    by decide +kernel, congrArg Rec.Market.status annAgain_market, ?_, ?_, ?_⟩
   · unfold sided
-    rw [bobFresh_ann]
+    rw [annAgain_ann]
     decide +kernel
   · unfold sided
-    rw [bobFresh_bob]
+    rw [annAgain_bob]
     decide +kernel
   · intro p is l member _
     obtain ⟨who, rfl⟩ := who_of (by decide +kernel) is
     have member := (List.mem_filter.mp member).1
-    rw [three_are bobFresh_ann bobFresh_bob (no_cleo rfl) who] at member
-    rw [bobFresh_market]
+    rw [three_are annAgain_ann annAgain_bob (no_cleo rfl) who] at member
+    rw [annAgain_market]
     exact settled_both who l member
 
 /-! ### 4g: at the same place every portfolio is up to date, and Ann's gain of 80 has been paid -/
 
-theorem shown4g : Reached Percolator.Core.program dep (chain bobFresh) ∧
-    (∀ k, MarketOf (chain bobFresh) program dex k → ReachedWithLossesInFull dep dex k (chain bobFresh)) ∧
-    (∀ p, PortfolioOf (chain bobFresh) program dex p → UpToDate (chain bobFresh) p) ∧
-    PortfolioOf (chain bobFresh) program dex ann ∧ annSettled ∈ positions (chain bobFresh) ann ∧
-    (marketAt (chain bobFresh) market).status = STATUS_ACTIVE ∧ booked (chain moved) annHeld = 80000000 ∧
-    annSettled.posPnl = 0 := by
-  have only : ∀ a ∈ allAccounts bobFresh, a.owner = program → a.data.size = Rec.Market.size.toNat →
+theorem shown4g : Reached Percolator.Core.program dep (chain annAgain) ∧
+    (∀ k, MarketOf (chain annAgain) program dex k → ∃ w cut, History dep dex k (chain annAgain) w cut) ∧
+    (∀ p, PortfolioOf (chain annAgain) program dex p → UpToDate (chain annAgain) p) ∧
+    PortfolioOf (chain annAgain) program dex ann ∧ annHigher ∈ positions (chain annAgain) ann ∧
+    (marketAt (chain annAgain) market).status = STATUS_ACTIVE ∧ booked (chain moved) annHeld = 80000000 ∧
+    annHigher.posPnl = 0 := by
+  have only : ∀ a ∈ allAccounts annAgain, a.owner = program → a.data.size = Rec.Market.size.toNat →
       a.key ∈ [market, second] := by
     decide +kernel
-  refine ⟨reached_from way_bobFresh, fun k is => ?_, fun p is => ?_, by decide +kernel, ?_,
-    congrArg Rec.Market.status bobFresh_market, booked_moved, rfl⟩
+  refine ⟨reached_from way_annAgain, fun k is => ?_, fun p is => ?_, by decide +kernel, ?_,
+    congrArg Rec.Market.status annAgain_market, booked_moved, rfl⟩
   · have in_ : k ∈ keys := by
       refine Decidable.byContradiction fun no => ?_
       have owner := is.1
       rw [empty no] at owner
       exact absurd owner (show Pubkey.zero ≠ program by decide)
-    obtain ⟨a, member, rfl⟩ := exists_of (w := bobFresh) in_
+    obtain ⟨a, member, rfl⟩ := exists_of (w := annAgain) in_
     have at_ := holds member
     have either := only a member (at_ ▸ is.1) (at_ ▸ is.2.1)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at either
     rcases either with h | h <;> rw [h]
-    · exact reached_in_full (way_withMarket.trans way_bobFresh)
-    · exact reached_in_full_second (way_withMarket.trans way_bobFresh)
+    · exact history_market (way_withMarket.trans way_annAgain)
+    · exact history_second (way_withMarket.trans way_annAgain)
   · obtain ⟨who, rfl⟩ := who_of (by decide +kernel) is
-    have mine := three_are bobFresh_ann bobFresh_bob (no_cleo rfl) who
+    have mine := three_are annAgain_ann annAgain_bob (no_cleo rfl) who
     unfold UpToDate Settled
     rw [mine]
-    have at_ : ∀ l ∈ legsOf [annSettled] [bobSettled] [] who, l.market = market := by
+    have at_ : ∀ l ∈ legsOf [annHigher] [bobSettled] [] who, l.market = market := by
       cases who <;> decide +kernel
     refine ⟨fun l member _ => ?_, fun l member => ?_, ?_⟩
-    · rw [at_ l member, bobFresh_market]
+    · rw [at_ l member, annAgain_market]
       revert l member
       cases who <;> decide +kernel
-    · rw [at_ l member, bobFresh_market]
+    · rw [at_ l member, annAgain_market]
       unfold Positions.payable funds
       revert l member
       cases who <;> decide +kernel
     · cases who <;> decide +kernel
-  · rw [bobFresh_ann]
+  · rw [annAgain_ann]
     exact List.mem_singleton_self _
 
 /-! ### 4c: the takeover makes Bob's lock smaller, together with his units -/
 
-theorem shown4c : Call dep dex (chain bobFresh) (takeoverMetas .two .three) [cleoKey] (chain taken) ∧
-    PortfolioOf (chain bobFresh) program dex bob ∧ bobSettled ∈ sided (chain bobFresh) bob ∧
+theorem shown4c : Call dep dex (chain annAgain) (takeoverMetas .two .three) [cleoKey] (chain taken) ∧
+    PortfolioOf (chain annAgain) program dex bob ∧ bobSettled ∈ sided (chain annAgain) bob ∧
     bobLess ∈ sided (chain taken) bob ∧ bobLess.market = bobSettled.market ∧ bobLess.side = bobSettled.side ∧
     bobLess.lockedMm < bobSettled.lockedMm := by
-  refine ⟨call_at way_bobFresh (by decide +kernel) to_taken, by decide +kernel, ?_, ?_, rfl, rfl, by decide⟩
+  refine ⟨call_at way_annAgain (by decide +kernel) to_taken, by decide +kernel, ?_, ?_, rfl, rfl, by decide⟩
   · rw [shown4b.2.2.2.2.2.1]
     exact List.mem_singleton_self _
   · unfold sided
@@ -225,7 +225,7 @@ theorem shown4d : MarginRule (marketAt (chain withMarket) market) ∧
 /-! ### 4f: the price changes while Ann's position is not settled again -/
 
 theorem unsettled_moved : Unsettled (chain moved) program dex ann annHeld := by
-  refine ⟨by decide +kernel, annHeld, ?_, rfl, rfl, rfl, rfl⟩
+  refine ⟨by decide +kernel, annHeld, ?_, rfl, rfl, rfl, rfl, rfl⟩
   unfold sided
   rw [moved_ann]
   decide +kernel
@@ -256,7 +256,7 @@ theorem shown4f : ∃ es, Reached Percolator.Core.program dep (chain traded) ∧
 
 theorem shown_covers : [market, second, ann, bob, cleo].Nodup ∧
     owedByAll (chain old) program dex [market, second, ann, bob, cleo] = tokens (chain old) vault ∧
-    tokens (chain old) vault = 5215000000 := by
+    tokens (chain old) vault = 5235000000 := by
   refine ⟨by decide +kernel, ?_, by decide +kernel⟩
   unfold owedByAll owedBy
   decide +kernel

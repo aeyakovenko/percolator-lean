@@ -13,7 +13,7 @@ open Percolator.Core.Audit.PortfolioText (resultOf)
 /-! ### Words -/
 
 def legsIn (c : Chain) (p k : Pubkey) : List Rec.Leg := (positions c p).filter (·.market = k)
-def onSide (c : Chain) (side : UInt8) (k p : Pubkey) : Nat := ((legsIn c p k).map (Positions.units side)).sum
+def onSide (c : Chain) (side : UInt8) (k p : Pubkey) : Nat := ((legsIn c p k).map (Positions.holds side)).sum
 /-- **Position** of `p` in market `k`, in contracts: positive is long, negative is short. -/
 def position (c : Chain) (p k : Pubkey) : Int := ((legsIn c p k).map fun l =>
   if l.side = SIDE_LONG then (contracts l (marketAt c k) : Int)
@@ -42,17 +42,20 @@ def credit (c : Chain) (p : Pubkey) : Nat := ((positions c p).map fun l =>
 /-- The initial margins of all open positions of `p`, each at its market's mark price. -/
 def initialMargins (c : Chain) (p : Pubkey) : Nat :=
   (((positions c p).filter (·.side ≠ SIDE_FLAT)).map fun l => im l (marketAt c l.market)).sum
-/-- How many positions with units `p` has in market `k`. -/
+/-- The size with its fraction, long or short. -/
+def exactSize (c : Chain) (p k : Pubkey) : Rat := ((legsIn c p k).map fun l =>
+  Positions.exactOn SIDE_LONG (marketAt c k) l + Positions.exactOn SIDE_SHORT (marketAt c k) l).sum
+/-- How many open positions `p` has in market `k`. -/
 def openIn (c : Chain) (p k : Pubkey) : Nat := ((legsIn c p k).filter (·.side ≠ SIDE_FLAT)).length
-/-- From `c` to `c'`, market `k` counts what the positions of `a` and `b` in it changed: open positions and units. If it
-    did not, it could never be resolved and closed. -/
+/-- From `c` to `c'`, market `k` counts what the positions of `a` and `b` in it changed: open positions and holders.
+    If it did not, it could never be resolved and closed. -/
 def CountsFollow (c c' : Chain) (a b k : Pubkey) : Prop :=
   let m := marketAt c k; let m' := marketAt c' k
   m'.activeLegs.toNat + openIn c a k + openIn c b k = m.activeLegs.toNat + openIn c' a k + openIn c' b k ∧
-  m'.rawBasisLong.toNat + onSide c SIDE_LONG k a + onSide c SIDE_LONG k b =
-    m.rawBasisLong.toNat + onSide c' SIDE_LONG k a + onSide c' SIDE_LONG k b ∧
-  m'.rawBasisShort.toNat + onSide c SIDE_SHORT k a + onSide c SIDE_SHORT k b =
-    m.rawBasisShort.toNat + onSide c' SIDE_SHORT k a + onSide c' SIDE_SHORT k b
+  m'.holdersLong.toNat + onSide c SIDE_LONG k a + onSide c SIDE_LONG k b =
+    m.holdersLong.toNat + onSide c' SIDE_LONG k a + onSide c' SIDE_LONG k b ∧
+  m'.holdersShort.toNat + onSide c SIDE_SHORT k a + onSide c SIDE_SHORT k b =
+    m.holdersShort.toNat + onSide c' SIDE_SHORT k a + onSide c' SIDE_SHORT k b
 
 /-- One agreed trade in one market. Price 0 means the mark. -/
 structure Fill where
@@ -90,8 +93,6 @@ def gain (p : Pubkey) : Nat := (unpaid c p f.market + f.result c p).toNat
 def loss (p : Pubkey) : Nat := (-(unpaid c p f.market + f.result c p)).toNat
 /-- The loss that the position's own lock does not cover. -/
 def debt (p : Pubkey) : Nat := f.loss c p - ((legsIn c p f.market).map (·.lockedMm.toNat)).sum
-/-- No liquidation has cut a side of this market: one unit is one contract. -/
-def Uncut : Prop := (f.m c).oiLong = (f.m c).rawBasisLong ∧ (f.m c).oiShort = (f.m c).rawBasisShort
 
 /-- **What the order and the market must allow.** Every trade that happens satisfies it, and one that satisfies it
     works if the two traders can afford it (17, 18). -/
@@ -104,9 +105,8 @@ def Fits : Prop :=
   (f.sellerOnlyReduces → f.qty ≤ position c f.seller f.market) ∧
   -- opening needs an active market; a winding-down market still lets you close or hand over, at its last price
   (0 < f.bothOpen c → (f.m c).status = STATUS_ACTIVE) ∧
-  -- nothing is opened while a side has units but no contract left: those positions are cleared first (`ClearPosition`)
-  (0 < f.bothOpen c → ((f.m c).oiLong = 0 → (f.m c).rawBasisLong = 0) ∧
-    ((f.m c).oiShort = 0 → (f.m c).rawBasisShort = 0)) ∧
+  -- nothing is opened while a side is put out: those positions are cleared first (`ClearPosition`)
+  (0 < f.bothOpen c → (f.m c).factorLong ≠ 0 ∧ (f.m c).factorShort ≠ 0) ∧
   -- unless both only close, an active market's price is young
   (f.bothClose c < f.qty → (f.m c).status = STATUS_ACTIVE → Young c (f.m c)) ∧
   -- a stated price is at most initial minus maintenance margin from the mark, unless both only close
@@ -134,21 +134,25 @@ def Ready (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
 def NeedsInitial (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
   ∃ f ∈ fills, 0 < f.adds c p ∨ f.Outside c ∧ 0 < f.cost c p
 
-/-- **The cushion**: in a market that a liquidation has cut, rounding can make a position slightly larger than agreed.
-    It is the margin of 2 of the smallest units (0.000001 of a coin), and one millionth of a dollar for every started 2
-    coins of the position: the latter is what the margin of a cut side has on top anyway (`marginNeeded`). Only a cut
-    side needs it; it is asked on both sides to keep this short. -/
-def cushion (m : Rec.Market) (size : Nat) (bps : UInt64) : Nat :=
-  if m.oiLong = m.rawBasisLong ∧ m.oiShort = m.rawBasisShort then 0 else
-    divUp (divUp (2 * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat + divUp (size + 2) 2_000_000
-/-- The margin of a position of `size` contracts, at the mark and at the rate `bps`, with the cushion. -/
+/-- The margin of a position of `size` contracts, at the mark and at the rate `bps`. -/
 def marginOf (m : Rec.Market) (size : Nat) (bps : UInt64) : Nat := if size = 0 then 0 else
-  max (divUp (divUp (size * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat) m.minMm.toNat +
-    cushion m size bps
+  max (divUp (divUp (size * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat) m.minMm.toNat
 
-/-- The contracts that `p` holds after this trade, on either side. -/
+/-- The contracts that `p` holds after this trade, on either side, rounded up. A contract is a millionth of a coin.
+    A fraction of a contract stays with a position that stays on its side, and is dropped when the trade takes all its
+    whole contracts, also when it has none. With 10.5 contracts, selling 9 leaves 1.5, which counts as 2; selling 10
+    leaves nothing; selling 12 leaves 2 on the other side. With 0.5 contracts, selling 1 leaves 1 on the other side,
+    and buying 3 makes 3.5, which counts as 4. -/
 def Fill.sizeAfter (f : Fill) (c : Chain) (p : Pubkey) : Nat :=
-  (position c p f.market + if p = f.buyer then (f.qty : Int) else -(f.qty : Int)).natAbs
+  let side := if p = f.buyer then SIDE_LONG else SIDE_SHORT   -- the side that this trade adds to
+  let before := position c p f.market
+  if (∃ l ∈ legsIn c p f.market, l.side = side) ∨ f.qty < before.natAbs then
+    -- it stays on its side: its size rounded up, plus or minus the quantity
+    ((legsIn c p f.market).map fun l =>
+      if l.side = side then contractsUp l (f.m c) + f.qty else contractsUp l (f.m c) - f.qty).sum
+  else
+    -- nothing of the position stays: what is left of the trade alone
+    (before + if p = f.buyer then (f.qty : Int) else -(f.qty : Int)).natAbs
 
 /-- What `p` needs to pay for these trades and to carry the positions that they leave: the losses, the costs, and the
     margins of all positions, the traded ones at their new size. Unpaid gains help with initial margins only, as
@@ -178,8 +182,8 @@ def CanTrade (c : Chain) (a b : Pubkey) (fills : List Fill) : Prop :=
   -- one sum for the whole call fits in 64 bits: the money of both and of the traded markets, price differences, fees
   cash c a + cash c b + (fills.map fun f => ((f.m c).realizedPool.toNat + (f.m c).crossMarginBuffer.toNat +
     (f.m c).rewardAccrued.toNat + (f.priceDiff c).natAbs + f.fee c f.buyer + f.fee c f.seller : Int)).sum < 2 ^ 64 ∧
-  -- no market's count of positions is near 64 bits (never the case in practice)
-  (∀ f ∈ fills, (f.m c).activeLegs.toNat ≤ 2 ^ 62) ∧
+  -- no market's counts of positions are near 64 bits (never the case in practice: sentence 9 of `Never`)
+  (∀ f ∈ fills, CountsFit (f.m c)) ∧
   ∀ p ∈ [a, b], Ready c p fills ∧ Affords c a b p fills ∧
     ((positions c p).map (·.market) ++ fills.map (·.market)).eraseDups.length ≤ 8
 

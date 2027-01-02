@@ -17,7 +17,7 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 
 /-- A portfolio is not an account of another size. -/
 private theorem not_sized {c : Chain} {pid dex p k : Pubkey} (is : PortfolioOf c pid dex p) (same : p = k) {n : Nat}
-    (size : (c.acctOrEmpty k).data.size = n) (other : n ≠ 904) : False := by
+    (size : (c.acctOrEmpty k).data.size = n) (other : n ≠ 968) : False := by
   rw [← same, is.2.1] at size
   exact other (size.symm.trans rfl)
 
@@ -253,8 +253,8 @@ theorem deposit_same (kind : Audit.PayIn.Goal) : SameOpStep kind.op :=
         rw [first] at is ⊢
         have gained : portfolioAt d.after call.goal.key = { portfolioAt d.c call.goal.key with
             capital := (portfolioAt d.c call.goal.key).capital + call.amount, bankrupt := 0 } := got
-        have room : (portfolioAt d.c call.goal.key).capital.toNat + call.amount.toNat < 2 ^ 64 := fits
-        have size : (d.after.acctOrEmpty call.goal.key).data.size = 904 := after.1.2.2.1
+        have room : (portfolioAt d.c call.goal.key).capital.toNat + call.amount.toNat < 2 ^ 64 := fits.1
+        have size : (d.after.acctOrEmpty call.goal.key).data.size = 968 := after.1.2.2.1
         have eq := Pays.committed_after ok (k := call.goal.key) (by rw [size]; decide)
         have held : positions d.after call.goal.key = positions d.c call.goal.key := by
           unfold positions
@@ -358,7 +358,7 @@ theorem portfolio_left {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   dsimp only at books
   unfold PortfolioText.Call.mine' PortfolioText.Call.mine at books
   have kept := only_capital _ _ r.result r.missing r.forfeit r.h r.h' none none' books
-  have now : (r.after.acctOrEmpty r.portfolio.key).data.size = 904 := data.2.2.trans facts.1.2.1
+  have now : (r.after.acctOrEmpty r.portfolio.key).data.size = 968 := data.2.2.trans facts.1.2.1
   have eq := Pays.committed_after ok (k := r.portfolio.key) (by rw [now]; decide)
   refine of_after (mid := r.after) eq ?_ ?_
   · rw [none, none']

@@ -33,9 +33,10 @@ theorem Keeps.token {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : A
 theorem Keeps.money {c c' : Chain} {pid dex k : Pubkey} (was : ExactCounts c pid dex) {size : UInt64}
     (old : IsRecord (c.acctOrEmpty k) pid size Rec.Market.marker)
     (new : IsRecord (c'.acctOrEmpty k) pid size Rec.Market.marker) (is : size = Rec.Market.size)
-    {crossMarginBuffer bankruptcyBuffer reward : UInt64}
+    {crossMarginBuffer bankruptcyBuffer reward newMoney newNow newWindow : UInt64}
     (now : marketAt c' k = { marketAt c k with
-        crossMarginBuffer := crossMarginBuffer, bankruptcyBuffer := bankruptcyBuffer, rewardAccrued := reward }) :
+        crossMarginBuffer := crossMarginBuffer, bankruptcyBuffer := bankruptcyBuffer, rewardAccrued := reward,
+        newMoney := newMoney, newNow := newNow, newWindow := newWindow }) :
     Keeps c c' pid dex k := by
   subst is
   refine .sameCounts old.2.1 old.2.2.1 old.2.2.2 new.2.2.1 (by rw [now]) (by rw [now]) (by rw [now])
@@ -75,8 +76,11 @@ theorem payIn_keeps {kind : Goal} (d : Audit.PayIn.Call kind) (ok : d.ok) (dex :
       have full : positions d.after d.goal.key ≠ [] → positions d.c d.goal.key ≠ [] := fun has => same ▸ has
       exact .samePositions old.2.1 old.2.2.1 old.2.2.2 after.1.2.1 after.1.2.2.1 after.1.2.2.2 dex' shares full
     | crossMarginBuffer =>
-      have gained : marketAt d.after d.goal.key = { marketAt d.c d.goal.key with
-          crossMarginBuffer := (marketAt d.c d.goal.key).crossMarginBuffer + d.amount } := got
+      have gained : marketAt d.after d.goal.key = PayIn.intoBuffer
+          (Proofs.NewMoney.put (marketAt d.c d.goal.key)
+            ((Proofs.NewMoney.of (marketAt d.c d.goal.key)).rolled (Positions.hourOf d.c))) d.amount := by
+        rw [← Proofs.NewMoney.rolled_eq]
+        exact got
       exact .money was takes.1 after.1 rfl gained
     | bankruptcyBuffer =>
       have gained : marketAt d.after d.goal.key = { marketAt d.c d.goal.key with
@@ -96,7 +100,11 @@ theorem potPayout_keeps {pot : Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok) (
     (fun k out => d.after_of_onlyChanges ok only out) fun k m => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl
-  · have moved : marketAt d.after d.mkt.key = pot.take (marketAt d.c d.mkt.key) d.amount := now
+  · have moved : marketAt d.after d.mkt.key =
+        pot.take (pot.view (Positions.hourOf d.c) (marketAt d.c d.mkt.key)) d.amount := by
+      refine now.trans ?_
+      rw [Audit.PotPayout.market_eq]
+      rfl
     cases pot
     all_goals exact .money was isMkt after rfl moved
   · exact .token ok moves.destination.2.1 (moves.destinationBytes.2.1.trans moves.destination.2.1)

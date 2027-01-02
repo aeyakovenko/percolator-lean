@@ -41,7 +41,7 @@ theorem to_withBoth : Leads withDex (initMetas otherDex otherVault) [otherDex, p
 theorem small_withBoth : Small withBoth := small_of (by decide +kernel)
 
 def terms : Impl.CreateMarket.Terms where
-  imBps := 6000
+  imBps := 6200
   mmBps := 5000
   liqFeeBps := 50
   tradeFeeBps := 10
@@ -70,7 +70,7 @@ theorem small_withMarket : Small withMarket := small_of (by decide +kernel)
 open Percolator.Core.Audit.Cranks in
 theorem new_allowed {w : World} (small : Small w) (who : Who) (dexIs : IsRecord ((chain w).acctOrEmpty dex) program
       Rec.Dex.size Rec.Dex.marker) (blank_ : (w.of who).owner = program ∧ (w.of who).lamports ≠ 0 ∧
-      (w.of who).data.size = 904 ∧ byteArrayReadU32 (w.of who).data 0 = 0) : (newCall small who).Allowed := by
+      (w.of who).data.size = 968 ∧ byteArrayReadU32 (w.of who).data 0 = 0) : (newCall small who).Allowed := by
   have old : (newCall small who).pfl.old = (w.of who).at_ who.place := holds (of_in who)
   have once : ([dex, who.place, who.key] : List Pubkey).Nodup := by
     cases who

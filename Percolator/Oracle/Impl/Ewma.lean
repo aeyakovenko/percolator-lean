@@ -31,6 +31,10 @@ def MAGIC_EWMA_ORACLE : UInt32 := 0x4F415745 -- "EWAO"
 
 def MAX_MARK_HORIZON_SLOTS : UInt64 := 10_000_000 -- ~46 days at 400ms/slot (overflow-free birth check!)
 
+/-- The most that a crank takes of the sum that the market wrote down, and of the size of its premium. A market of Core
+stays far inside both. With them no step of the sum leaves 64 bits. -/
+def MAX_STOOD : UInt64 := 1_000_000_000_000_000_000
+
 namespace EErr
   def badFeeBudget    : UInt64 := 704
   def badPda          : UInt64 := 705
@@ -39,14 +43,14 @@ end EErr
 /-! ### Pure Step & Birth-Check Specifications (shared by runtime & formal proofs!) -/
 
 /-- Exact integer EV≤0 birth-check predicate (zero overflow in `UInt64` when
-    `maxMoveBps ≤ BPS_DEN`, `maxFundBps ≤ MAX_FUND_8H_BPS`, `decaySlots ≤ 65535`,
+    `maxMoveBps ≤ BPS_DEN`, `maxFundBps ≤ MAX_FUND_8H_BPS`, `fadeSlots ≤ 65535`,
     `irrecFeeBps ≤ BPS_DEN`, `markHorizonSlots ≤ MAX_MARK_HORIZON_SLOTS`):
-    `2 * max(maxFundBps, maxMoveBps) * decaySlots * (markHorizonSlots + 72_000)
+    `2 * max(maxFundBps, maxMoveBps) * fadeSlots * (markHorizonSlots + 72_000)
        ≤ irrecFeeBps * 72_000 * markHorizonSlots`. -/
 @[inline] def evBudgetOkU64
-    (maxMoveBps maxFundBps decaySlots irrecFeeBps markHorizonSlots : UInt64) : Bool :=
+    (maxMoveBps maxFundBps fadeSlots irrecFeeBps markHorizonSlots : UInt64) : Bool :=
   let effRate := if maxFundBps > maxMoveBps then maxFundBps else maxMoveBps
-  let lhs := 2 * effRate * decaySlots * (markHorizonSlots + SLOTS_PER_8H)
+  let lhs := 2 * effRate * fadeSlots * (markHorizonSlots + SLOTS_PER_8H)
   let rhs := irrecFeeBps * SLOTS_PER_8H * markHorizonSlots
   lhs <= rhs
 
@@ -75,7 +79,8 @@ structure CrankCfg where
   lastLive : UInt64
   liveSlot : UInt64
   maxDrift : UInt64
-  decay    : UInt64
+  /-- The part of a price unit that the drift has not moved yet, in parts of `PREM_FULL * horizon`. -/
+  rem      : UInt64
   horizon  : UInt64
   maxConf  : UInt64
   maxAge   : UInt64
@@ -89,7 +94,8 @@ structure CrankMkt where
   lastSlot : UInt64
   maxMove  : UInt64
   empty    : Bool
-  premium  : UInt64
+  /-- The premium of every slot since the last price, added up, stored above `PREM_ZERO`. -/
+  stood    : UInt64
 
 /-- A feed reading. `price` and `conf` count only when `fresh`. -/
 structure Quote where
@@ -109,6 +115,7 @@ structure CrankOut where
   mark     : UInt64
   lastLive : UInt64
   liveSlot : UInt64
+  rem      : UInt64
 
 /-- `lastLive + d` and `lastLive - d`, kept inside `[BPS_DEN, MAX_PRICE]`, stop the mark. A mark
 already past the edge in the direction of the push stays where it is. -/
@@ -142,20 +149,21 @@ already past the edge in the direction of the push stays where it is. -/
   -- $0.01 would be kept fresh for ever, and nobody could wind it down (#497).
   Query.Scalar.require (!(m.mark == BPS_DEN && i.cfg.lastLive <= BPS_DEN && !(usable && i.feed.price >= BPS_DEN)))
     OErr.feedStale
-  -- The drift with the feed down: the premium, at most `maxMove` basis points, over `horizon`.
-  let up := m.premium > PREM_ZERO
-  let mag := if m.premium == 0 then 0 else
-    if up then m.premium - PREM_ZERO else PREM_ZERO - m.premium
-  let cap := m.maxMove * 100 * POS_SCALE
-  let prem := if mag < cap then mag else cap
-  let since := i.slot - m.lastSlot
-  let dt := if since < i.cfg.decay then since else i.cfg.decay
-  let perHorizon ← Query.Scalar.mulDiv m.mark prem PREM_FULL
-  -- the whole units that fall into these slots: what one crank leaves of a unit, the next one counts
-  let a := m.lastSlot % i.cfg.horizon
-  let upTo ← Query.Scalar.mulDiv perHorizon (← DslArith.checkedAdd a dt) i.cfg.horizon
-  let before ← Query.Scalar.mulDiv perHorizon a i.cfg.horizon
-  let raw := upTo - before
+  -- The drift with the feed down: the premium of every slot since the last price, over `horizon`. What is less than a
+  -- price unit is kept: the mark times the sum, plus the remainder, in whole units, rounded down.
+  let up := m.stood >= PREM_ZERO
+  let mag := if up then m.stood - PREM_ZERO else PREM_ZERO - m.stood
+  let parts := PREM_FULL * i.cfg.horizon
+  -- what Init and a crank store: a horizon whose parts fit a word, and less than one unit left over
+  Query.Scalar.require (i.cfg.horizon <= MAX_MARK_HORIZON_SLOTS && i.cfg.rem < parts) PErr.invalidParams
+  let whole ← Query.Scalar.mulDiv m.mark mag parts
+  let part := m.mark * mag - whole * parts
+  let rem := i.cfg.rem
+  let carry := if up then rem >= parts - part else rem < part
+  let raw := if carry then whole + 1 else whole
+  let remUp := if carry then rem - (parts - part) else rem + part
+  let remDown := if carry then parts - (part - rem) else rem - part
+  let rem' := if up then remUp else remDown
   let nudge := if raw < allowed then raw else allowed
   let cand := if up then
       (if nudge <= MAX_PRICE - m.mark then m.mark + nudge else MAX_PRICE)
@@ -173,7 +181,8 @@ already past the edge in the direction of the push stays where it is. -/
   let lo := Min.min next target
   let hi := Max.max next target
   let near := Max.max lo (Min.min i.cfg.lastLive hi)
-  return ⟨next, if usable then near else i.cfg.lastLive, if usable then i.slot else i.cfg.liveSlot⟩
+  return ⟨next, if usable then near else i.cfg.lastLive, if usable then i.slot else i.cfg.liveSlot,
+    if usable then 0 else rem'⟩
 
 /-- What the checks of one crank read. -/
 structure CrankView where
@@ -187,30 +196,34 @@ variable {ι : Type} {l : Nat}
   let lastLive ← Query.word 0 Rec.Oracle.lastLivePriceOff
   let liveSlot ← Query.word 0 Rec.Oracle.lastLiveSlotOff
   let maxDrift ← Query.word 0 Rec.Oracle.maxDriftSlotsOff
-  let decay ← Query.word 0 Rec.Oracle.decaySlotsOff
+  let rem ← Query.word 0 Rec.Oracle.driftRemainderOff
   let horizon ← Query.word 0 Rec.Oracle.markHorizonSlotsOff
   let maxConf ← Query.word 0 Rec.Oracle.maxConfBpsOff
   let maxAge ← Query.word 0 Rec.Oracle.maxFeedAgeOff
   let band ← queryU16 0 Rec.Oracle.ahBandBpsOff
   let feedKind ← Query.byte 0 Rec.Oracle.feedKindOff
   let bump ← Query.byte 0 Rec.Oracle.pdaBumpOff
-  return { lastLive, liveSlot, maxDrift, decay, horizon, maxConf, maxAge, band, feedKind, bump }
+  return { lastLive, liveSlot, maxDrift, rem, horizon, maxConf, maxAge, band, feedKind, bump }
 
-/-- The premium is what is left of the market's premium at `now` (`Core/Audit/Funding.lean`). -/
+/-- `stood` is the premium of every slot since the last price: what trades wrote down, and what the standing premium
+    added up to since (`Core/Audit/Funding.lean`). -/
 @[inline] def crankMktQ (now : UInt64) : Query (Fin 5) l CrankMkt := do
   let mark ← Query.word 1 Percolator.Rec.Market.markPriceOff
   let lastSlot ← Query.word 1 Percolator.Rec.Market.lastOracleSlotOff
   let maxMove ← Query.word 1 Percolator.Rec.Market.maxMoveBpsOff
   let oiL ← Query.word 1 Percolator.Rec.Market.oiLongOff
   let oiS ← Query.word 1 Percolator.Rec.Market.oiShortOff
-  let rL ← Query.word 1 Percolator.Rec.Market.rawBasisLongOff
-  let rS ← Query.word 1 Percolator.Rec.Market.rawBasisShortOff
+  let rL ← Query.word 1 Percolator.Rec.Market.holdersLongOff
+  let rS ← Query.word 1 Percolator.Rec.Market.holdersShortOff
   let stored ← Query.word 1 Percolator.Rec.Market.premiumEwmaOff
   let since ← Query.word 1 Percolator.Rec.Market.premiumSlotOff
   let cfg ← Query.word 1 Percolator.Rec.Market.fundingCfgOff
+  let written ← Query.word 1 Percolator.Rec.Market.premiumStoodOff
+  Query.check (Percolator.Core.Impl.Funding.sizeOf stored <= PREM_FULL &&
+    Percolator.Core.Impl.Funding.sizeOf written <= MAX_STOOD) PErr.invalidParams
   let speed := Percolator.Core.Impl.Funding.speed cfg (Percolator.Core.Impl.Funding.top cfg maxMove)
   return { mark, lastSlot, maxMove, empty := oiL == 0 && oiS == 0 && rL == 0 && rS == 0,
-           premium := Percolator.Core.Impl.Funding.premiumAt speed stored since now }
+           stood := Percolator.Core.Impl.Funding.owedAt speed stored since written lastSlot now }
 
 /-- The config's program and market. -/
 @[inline] def crankMarketQ : Query (Fin 5) l Unit := do
@@ -295,6 +308,7 @@ positive and at most `MAX_PRICE`. -/
     Writes.nil
       |>.put Rec.Oracle.lastLiveSlotOff o.liveSlot
       |>.put Rec.Oracle.lastLivePriceOff o.lastLive
+      |>.put Rec.Oracle.driftRemainderOff o.rem
   event := fun _ slot o => ⟨1, o.mark, slot, o.lastLive, 0⟩
   after := fun a _ o p => callUpdateOracle (p.slot 0) (p.slot 1) (p.slot 3) (p.slot 4) o.mark a.cfg.bump
 

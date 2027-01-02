@@ -67,7 +67,7 @@ private theorem withdrawn (entry : dep.entrypoint = Percolator.Core.program)
         have before : call.mkt.before = marketAt a call.mkt.key := by
           rw [← same]
           rfl
-        rw [eq, moneyAfter, before]
+        rw [eq, moneyAfter, show call.market = call.mkt.before from rfl, before]
       have was : call.mkt.before = marketAt a k := by
         rw [first, ← same]
         rfl
@@ -76,7 +76,7 @@ private theorem withdrawn (entry : dep.entrypoint = Percolator.Core.program)
         rw [← was]
         exact UInt64.le_iff_toNat_le.mp held
       have asked := (floor rfl).1
-      rw [was] at asked
+      rw [show call.market = call.mkt.before from rfl, was] at asked
       change _ ≤ ((marketAt a k).bankruptcyBuffer - call.amount).toNat
       rw [Settle.sub_toNat enough]
       exact asked

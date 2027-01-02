@@ -58,9 +58,9 @@ theorem same_key {a b : ByteArray} {o : Nat} (h : byteArrayReadPubkey a o = byte
   injection h with x y z w
   exact (same_u64 x).glue ((same_u64 y).glue ((same_u64 z).glue (same_u64 w)))
 
-theorem same_leg {a b : ByteArray} {o : Nat} (h : legFrom a o = legFrom b o) : Same a b o 96 := by
+theorem same_leg {a b : ByteArray} {o : Nat} (h : legFrom a o = legFrom b o) : Same a b o 104 := by
   unfold legFrom at h
-  injection h with active side r1 r2 id market raw entry pnl mm im lock
+  injection h with active side r1 r2 id market raw entry pnl mm im lock factor
   have two : Same a b o 2 := by
     intro k lt
     rcases k with _ | _ | k
@@ -75,9 +75,9 @@ theorem same_leg {a b : ByteArray} {o : Nat} (h : legFrom a o = legFrom b o) : S
     · omega
   exact two.glue <| word.glue <| (same_u32 r2).glue <| (same_u64 id).glue <| (same_key market).glue <|
     (same_u64 raw).glue <| (same_u64 entry).glue <| (same_u64 pnl).glue <| (same_u64 mm).glue <|
-    (same_u64 im).glue (same_u64 lock)
+    (same_u64 im).glue <| (same_u64 lock).glue (same_u64 factor)
 
-theorem portfolio_ext {a b : ByteArray} (sa : a.size = 904) (sb : b.size = 904)
+theorem portfolio_ext {a b : ByteArray} (sa : a.size = 968) (sb : b.size = 968)
     (marker : byteArrayReadU32 a 0 = byteArrayReadU32 b 0)
     (header : Rec.Portfolio.readBytes a = Rec.Portfolio.readBytes b)
     (places : ∀ j < 8, positionIn a j = positionIn b j) : a = b := by
@@ -93,11 +93,11 @@ theorem portfolio_ext {a b : ByteArray} (sa : a.size = 904) (sb : b.size = 904)
     (same_u32 marker).glue <| (same_u32 bankrupt).glue <| (same_key dex).glue <| (same_key owner).glue <|
       (same_key matcher).glue <| (same_u64 capital).glue <| (same_u64 locked).glue <| (same_u64 mm).glue
       (same_u64 im)
-  have leg (j : Nat) (lt : j < 8) : Same a b (136 + j * 96) 96 := by
+  have leg (j : Nat) (lt : j < 8) : Same a b (136 + j * 104) 104 := by
     have h := places j lt
     rw [positionIn_eq, positionIn_eq] at h
     exact same_leg h
-  have all : Same a b 0 904 := head.glue <| (leg 0 (by decide)).glue <| (leg 1 (by decide)).glue <|
+  have all : Same a b 0 968 := head.glue <| (leg 0 (by decide)).glue <| (leg 1 (by decide)).glue <|
     (leg 2 (by decide)).glue <| (leg 3 (by decide)).glue <| (leg 4 (by decide)).glue <|
     (leg 5 (by decide)).glue <| (leg 6 (by decide)).glue (leg 7 (by decide))
   refine bytes_eq (sa.trans sb.symm) fun i lt => ?_

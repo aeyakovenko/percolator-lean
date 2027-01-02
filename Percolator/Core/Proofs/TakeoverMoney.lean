@@ -16,6 +16,7 @@ open Percolator.Core.Impl.TradeFill (Book Position Purse Tally topUp)
 open Percolator.Core.Proofs.Settle Percolator.Core.Proofs.TakeoverSteps Percolator.Core.Proofs.TakeoverHand
 open Percolator.Core.Proofs.TakeoverPiece (sideAt)
 open Percolator.Core.Proofs.TradeReduces (InLimits)
+open Percolator.Core.Proofs.TradeWorks (Within move_few)
 open Percolator.Core.Proofs.TakeoverDone (Numbers)
 
 /-- The purse has this position in its sums, the other locks are within their margins, and no fill was added yet. -/
@@ -103,25 +104,42 @@ structure Fine (i : Input) : Prop where
   p : Holds i.p i.x
   q : Holds i.q i.y
 
-/-- **What an accepted takeover does with contracts, units and money.** -/
+/-- **What an accepted takeover does with contracts, sizes and money.** -/
 structure Facts (i : Input) (o : Output) (b : Between) : Prop where
   one : (i.x.long = 0) ≠ (i.x.short = 0)
-  held : b.held.toNat = TradeSides.worth (sideAt i.m i.x).units.toNat (sideAt i.m i.x).contracts.toNat
-    (i.x.long + i.x.short).toNat
+  held : b.held.toNat = (i.x.long + i.x.short).toNat * (sideAt i.m i.x).factor.toNat /
+    (i.x.factor.toNat * Percolator.PARTS.toNat)
   qty : b.qty.toNat = min i.asks.toNat b.need.toNat ∧ b.qty ≤ b.held ∧ 0 < b.qty
   fee : b.fee.toNat ≤ i.x.lock.toNat
+  /-- The size rounded up, which the fee's share of the lock divides by. -/
+  size : b.size.toNat = Proofs.Settle.ceilDiv ((i.x.long + i.x.short).toNat * (sideAt i.m i.x).factor.toNat)
+    (i.x.factor.toNat * Percolator.PARTS.toNat)
   hand : ∃ s' took added, Handed { i.t with feeBps := 0 } i.m o.m { i.x with lock := i.x.lock - b.fee } i.y b.x b.y b.tx
       b.ty b.qty b.held s' took added ∧
-    TradeSides.Moved (sideAt i.m i.x) s' (i.x.long + i.x.short) b.qty b.qty took added ∧
-    -- the taker gets at least a unit for each contract, and never more units than the loser gives
-    b.qty.toNat ≤ added.toNat ∧ added.toNat ≤ took.toNat ∧
+    TradeSides.Moved (sideAt i.m i.x) s' (i.x.long + i.x.short) i.x.factor b.held b.qty (i.y.long + i.y.short)
+      i.y.factor b.qty took added ∧
     b.fee.toNat = min (b.qty.toNat * i.t.mark.toNat / 10 ^ 6 * i.feeBps.toNat / 10 ^ 4)
-      (i.x.lock.toNat * took.toNat / (i.x.long + i.x.short).toNat)
+      (i.x.lock.toNat * b.qty.toNat / b.size.toNat)
   loser : Moved i.p o.p i.x b.x o.x b.fee.toNat 0 b.tx.needsInitial
   taker : Moved i.q o.q i.y b.y o.y 0 b.fee.toNat true
 
+/-- A position that fits its own side fits both: it has nothing on the other one. -/
+theorem both_within {m : Book} {x : Position} (one : x.long = 0 ∨ x.short = 0)
+    (fit : Within (sideAt m x) (x.long + x.short) x.factor) :
+    Within m.long x.long x.factor ∧ Within m.short x.short x.factor := by
+  unfold sideAt at fit
+  by_cases l : x.long = 0
+  · rw [ite_eq_right (fun h => h l), l, UInt64.zero_add] at fit
+    exact ⟨.inl l, fit⟩
+  have s := one.resolve_left l
+  rw [ite_eq_left l, s, UInt64.add_zero] at fit
+  exact ⟨fit, .inl s⟩
+
 theorem facts {i : Input} {o : Output} {b : Between} (fine : Fine i) (s : Steps i o b) : Facts i o b := by
-  have held := TradeFill.worth_ok s.held.1
+  have written := fine.loser.fit.written
+  have held := contractsDown_ok written s.held.1
+  change b.held.toNat = (i.x.long + i.x.short).toNat * (sideAt i.m i.x).factor.toNat /
+    (i.x.factor.toNat * Percolator.PARTS.toNat) at held
   have pos := UInt64.lt_iff_toNat_lt.mp s.held.2
   have z : (0 : UInt64).toNat = 0 := rfl
   rw [z] at pos
@@ -130,8 +148,7 @@ theorem facts {i : Input} {o : Output} {b : Between} (fine : Fine i) (s : Steps 
       rcases fine.loser.oneSide with h | h
       · exact ⟨h, e ▸ h⟩
       · exact ⟨e.symm ▸ h, h⟩
-    rw [both.1, both.2, UInt64.add_zero] at held
-    have := held.trans (TakeoverPiece.worth_zero _ _)
+    rw [both.1, both.2, UInt64.add_zero, z, Nat.zero_mul, Nat.zero_div] at held
     omega
   obtain ⟨q1, -⟩ := TakeoverPiece.taken_ok s.qty
   have need := TakeoverPiece.needed_ok s.need
@@ -141,65 +158,37 @@ theorem facts {i : Input} {o : Output} {b : Between} (fine : Fine i) (s : Steps 
       omega
     · omega
   have le' := UInt64.le_iff_toNat_le.mpr le
-  obtain ⟨units, u1, had, fee⟩ := Takeover.feeFor_ok s.fee
+  have size : b.size.toNat = Proofs.Settle.ceilDiv ((i.x.long + i.x.short).toNat * (sideAt i.m i.x).factor.toNat)
+      (i.x.factor.toNat * Percolator.PARTS.toNat) := contractsOf_ok written s.size
+  have hSize : b.held.toNat ≤ b.size.toNat := by
+    rw [held, size]
+    exact Takeover.floor_le_ceil _ _
+  obtain ⟨-, fee⟩ := Takeover.feeFor_ok s.fee
   -- the fee is a part of the lock
-  have sides : (sideAt i.m i.x).contracts.toNat ≤ (sideAt i.m i.x).units.toNat ∧ (sideAt i.m i.x).units ≤ MAX_RAW := by
-    unfold sideAt
-    split
-    · exact ⟨fine.limits.long.1, fine.limits.long.2.1⟩
-    · exact ⟨fine.limits.short.1, fine.limits.short.2.1⟩
-  have part := UInt64.le_iff_toNat_le.mp fine.loser.part
+  have fits : b.fee.toNat ≤ i.x.lock.toNat := by
+    have : i.x.lock.toNat * b.qty.toNat / b.size.toNat ≤ i.x.lock.toNat :=
+      Nat.div_le_of_le_mul (by
+        rw [Nat.mul_comm b.size.toNat]
+        exact Nat.mul_le_mul_left _ (Nat.le_trans le hSize))
+    omega
+  have paid := sub_toNat fits
   have hx := fine.loser.now.quiet
   have qx : Takeover.Quiet i.t.toTerms (sideAt i.m i.x).k i.m.pool
-      (TradeReduces.asTrader { i.x with lock := i.x.lock - b.fee }) := ⟨hx.booked, hx.owed, hx.waits⟩
+      (TradeReduces.asTrader { i.x with lock := i.x.lock - b.fee }) := ⟨hx.booked, hx.written, hx.owed, hx.waits⟩
+  have bx := both_within fine.loser.oneSide fine.loser.fit
+  have by_ := both_within fine.taker.oneSide fine.taker.fit
+  have sound : TradeEffects.Sound i.m { i.x with lock := i.x.lock - b.fee } i.y :=
+    ⟨⟨fine.loser.oneSide, fine.taker.oneSide⟩, bx.1, bx.2, by_.1, by_.2⟩
   have fill := s.fill
   obtain ⟨s', took, added, hand⟩ := hand (t := { i.t with feeBps := 0 })
-    (x := { i.x with lock := i.x.lock - b.fee }) rfl one qx fine.taker.now.quiet s.sameSide held le' fill
+    (x := { i.x with lock := i.x.lock - b.fee }) rfl one qx fine.taker.now.quiet s.sameSide sound s.held.1 le' fill
   have some : 0 < b.qty := by
     simp only [TradeFill.fillTaker_eq, Scalar.eval_ok_bind] at fill
     obtain ⟨⟨_, ⟨_, _⟩, _, _⟩, h, -⟩ := fill
-    obtain ⟨_, _, _, _, _, _, _, _, _, -, -, some, -⟩ := (TradeFill.fill_ok h).parts
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, some, -⟩ := (TradeFill.fill_ok h).parts
     exact some
-  have moved_ := TradeSides.move_ok (UInt64.le_iff_toNat_le.mpr sides.1) fine.loser.part held le' hand.moved
-  have few : units = took := by
-    by_cases e : b.qty = b.held
-    · rw [ite_eq_left e] at u1
-      rw [u1]
-      exact (moved_.all (by rw [e]; exact held)).symm
-    · rw [ite_eq_right e] at u1
-      have h5 := hand.moved
-      simp only [Impl.TradeSides.move, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure,
-        Prod.mk.injEq] at h5
-      obtain ⟨_, -, _, c, -, -, -, -, -, -, -, rfl, -⟩ := h5
-      rw [Scalar.eval_ite, decide_eq_false e] at c
-      exact Except.ok.inj (u1.symm.trans c)
-  subst few
-  have fits : b.fee.toNat ≤ i.x.lock.toNat := by
-    have : i.x.lock.toNat * units.toNat / (i.x.long + i.x.short).toNat ≤ i.x.lock.toNat :=
-      Nat.div_le_of_le_mul (by
-        rw [Nat.mul_comm (i.x.long + i.x.short).toNat]
-        exact Nat.mul_le_mul_left _ moved_.enough)
-    omega
-  have paid := sub_toNat fits
-  -- what the taker gets
-  have fewer : added.toNat ≤ units.toNat := by
-    obtain ⟨_, _, _, same, h⟩ := TakeoverWorks.hand_works sides.1 sides.2 part held some le'
-    have e := Except.ok.inj (hand.moved.symm.trans same)
-    simp only [Prod.mk.injEq] at e
-    obtain ⟨-, rfl, rfl⟩ := e
-    exact h.fewer
-  have more : b.qty.toNat ≤ added.toNat := by
-    have h5 := hand.moved
-    simp only [Impl.TradeSides.move, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure,
-      Prod.mk.injEq] at h5
-    obtain ⟨_, c, _, -, -, -, -, -, -, -, -, -, rfl⟩ := h5
-    rw [Scalar.eval_ite] at c
-    split at c
-    · rw [Except.ok.inj c]
-      exact Nat.le_refl _
-    · obtain ⟨d, -, e, -⟩ := mulDivFloor_exact c
-      rw [e, Nat.le_div_iff_mul_le d]
-      exact Nat.mul_le_mul_left _ sides.1
+  have few := move_few fine.loser.fit s.held.1
+  have moved_ := TradeSides.move_ok (Nat.le_trans le few) hand.moved
   obtain ⟨l1, l2, l3⟩ := s.loser
   obtain ⟨t1, t2, t3⟩ := s.taker
   have gets := (checkedAdd_exact s.gets).2.2
@@ -208,7 +197,7 @@ theorem facts {i : Input} {o : Output} {b : Between} (fine : Fine i) (s : Steps 
   have b1 := hand.taker.lock
   have b2 := hand.taker.freed
   dsimp only at a1 a2
-  refine ⟨one, held, ⟨q1, le', some⟩, fits, ⟨s', units, added, hand, moved_, more, fewer, fee⟩, ?_, ?_⟩
+  refine ⟨one, held, ⟨q1, le', some⟩, fits, size, ⟨s', took, added, hand, moved_, fee⟩, ?_, ?_⟩
   · exact moved (extra := 0) fine.p hand.loser.debt (by rw [hand.loser.cost]; rfl) (by omega) (by omega) l1 l2 l3
   · have := moved (away := 0) (extra := b.fee.toNat) fine.q (n := { b.ty with gets := b.gets }) hand.taker.debt
       (by dsimp only; rw [gets, hand.taker.cost]) (by dsimp only; omega) (by omega) t1 t2 t3

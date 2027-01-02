@@ -82,7 +82,7 @@ impl Outages {
     /// The feed gets old. People trade at `percent` of the mark and somebody cranks, until no crank moves the mark.
     fn outage(&mut self, percent: u64) {
         self.w.wait(61);
-        for _ in 0..200 {
+        for round in 0..600 {
             self.w.wait(10);
             // the premium has faded: eight trades, each a quarter of the way, bring it most of the way back
             for _ in 0..8 {
@@ -92,7 +92,8 @@ impl Outages {
                 let ix = self.w.trade_ix(self.m, buyer, seller, 40 * U, price);
                 self.w.send(ix, &[&buyer.kp, &seller.kp]).unwrap();
             }
-            if self.crank().is_err() {
+            // in the first round nothing has stood yet: a trade counts from the slot after it
+            if self.crank().is_err() && round > 0 {
                 return;
             }
         }
@@ -129,7 +130,7 @@ fn a_flat_feed_keeps_the_band() {
         assert!(o.mark() > 103 * U, "the mark has not arrived: {}", o.mark());
         assert_eq!(o.last_good(), 100 * U, "round {round}");
     }
-    assert_eq!(o.w.units(&alice, o.m), 100 * U);
+    assert_eq!(o.w.contracts(&alice, o.m), 100 * U);
 }
 
 /// A real move takes the band along, also when the mark had drifted past the old price.
@@ -155,4 +156,37 @@ fn one_spike() {
     o.w.wait(1);
     o.crank().unwrap();
     assert_eq!((o.mark(), o.last_good()), (100 * U, 100 * U));
+}
+
+/// The drift follows what traders paid (#455): a premium moves the mark only for the slots in which it stood, each
+/// once, however often somebody cranks.
+#[test]
+fn the_drift_is_what_stood() {
+    let story = |every_slot: bool| {
+        let mut o = Outages::new();
+        o.w.wait(61);
+        let ix = o.w.trade_ix(o.m, &o.ann, &o.bob, 40 * U, 101 * U);
+        o.w.send(ix, &[&o.ann.kp, &o.bob.kp]).unwrap();
+        // it has stood for no slot yet
+        o.crank().expect_err("nothing has stood");
+        assert_eq!(o.mark(), 100 * U);
+        let premium = o.w.of_market(o.m, "premiumEwma") - (1 << 62);
+        // the largest premium, 5 basis points, is gone after 10 slots
+        let fade = 5 * 100_000_000 / 10;
+        let area: u64 = (0..).map(|i| premium.saturating_sub(fade * i)).take_while(|p| *p > 0).sum();
+        for slot in 1..=30 {
+            o.w.wait(1);
+            if every_slot || slot == 30 {
+                let _ = o.crank();
+            }
+        }
+        // the mark times the premium-slots, over the horizon of 10 slots
+        (o.mark() - 100 * U, 100 * U * area / (1_000_000_000_000 * 10))
+    };
+    let (often, expected) = story(true);
+    let (once, _) = story(false);
+    println!("       [core] drift of one premium: {often} cranked every slot, {once} cranked once, {expected} stood");
+    assert!(expected > 1_000, "{expected}");
+    assert_eq!(once, expected);
+    assert_eq!(often, expected);
 }

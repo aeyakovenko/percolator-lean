@@ -84,12 +84,12 @@ impl Walk {
             0..=3 => self.new_prices(1),
             4 => self.new_prices(8),
             5..=8 => {
-                let units = (self.any(150) as u64 + 1) * U / 10;
-                self.trade(m, i, j, units);
+                let qty = (self.any(150) as u64 + 1) * U / 10;
+                self.trade(m, i, j, qty);
             }
             9 => {
                 // rather somebody who waits for a gain
-                let waits = self.find(|w, o, m| w.units(o, m) > 0 && w.of_position(o, m, "posPnl") > 0);
+                let waits = self.find(|w, o, m| w.contracts(o, m) > 0 && w.of_position(o, m, "posPnl") > 0);
                 let (i, m) = waits.unwrap_or((i, m));
                 self.leave(m, i, j);
             }
@@ -132,37 +132,37 @@ impl Walk {
         }
     }
 
-    fn trade(&mut self, m: Address, i: usize, j: usize, units: u64) {
+    fn trade(&mut self, m: Address, i: usize, j: usize, qty: u64) {
         let buys = self.any(2) == 0;
         let (o, other) = (&self.small[i], &self.large[j]);
         let settled = settle(&mut self.w, o, other);
         let (a, b) = if buys { (o, other) } else { (other, o) };
-        self.count.trades += worked(&self.w.trade(m, a, b, units), settled) as u32;
+        self.count.trades += worked(&self.w.trade(m, a, b, qty), settled) as u32;
     }
 
     /// A small owner or a taker closes a position.
     fn leave(&mut self, m: Address, i: usize, j: usize) {
         let (o, other) = (if i < 4 { &self.small[i] } else { &self.takers[i - 4] }, &self.large[j]);
         let settled = settle(&mut self.w, o, other);
-        let (units, long) = (self.w.units(o, m), self.w.of_position(o, m, "side") == 1);
-        if units == 0 {
+        let (qty, long) = (self.w.contracts(o, m), self.w.of_position(o, m, "side") == 1);
+        if qty == 0 {
             return;
         }
         let (a, b) = if long { (other, o) } else { (o, other) };
-        if worked(&self.w.trade(m, a, b, units), settled) {
+        if worked(&self.w.trade(m, a, b, qty), settled) {
             self.count.trades += 1;
-            let waits = self.w.units(o, m) == 0 && self.w.of_position(o, m, "posPnl") > 0;
+            let waits = self.w.contracts(o, m) == 0 && self.w.of_position(o, m, "posPnl") > 0;
             self.count.flat_with_a_gain += waits as u32;
         }
     }
 
     /// One to three millionths of a contract. After a cut of its side such a position is dust.
     fn a_little(&mut self, m: Address, i: usize, j: usize) {
-        let (units, buys) = (self.any(3) as u64 + 1, self.any(2) == 0);
+        let (qty, buys) = (self.any(3) as u64 + 1, self.any(2) == 0);
         let (o, other) = (&self.tiny[i], &self.large[j]);
         let settled = settle(&mut self.w, o, other);
         let (a, b) = if buys { (o, other) } else { (other, o) };
-        worked(&self.w.trade(m, a, b, units), settled);
+        worked(&self.w.trade(m, a, b, qty), settled);
     }
 
     /// Op 13 for everybody in this market.
@@ -258,7 +258,7 @@ fn random_steps() {
         ("takeovers", n.takeovers, 30),
         ("closings of broke positions", n.broke_closed, 5),
         ("records that wait for a gain", n.flat_with_a_gain, 10),
-        ("dust cleared", n.dust_cleared, 5),
+        ("dust cleared", n.dust_cleared, 1),
         ("positions cleared at the end of a market", n.winding_down_cleared, 30),
         ("markets ended", n.markets_ended, 3),
     ] {

@@ -30,9 +30,9 @@ def EveryCallIsDescribed : Prop := ∀ (dep : Deployment) (c c' : Chain) (accoun
   EntryStep dep c entry c' →
   (∃ d : Init, Ran d dep c entry c') ∨ ∃ d : Crank, Ran d dep c entry c'
 
-/-- What Init chose: the record without the two things that change later. -/
+/-- What Init chose: the record without the three things that change later. -/
 def settings (o : Rec.Oracle) : Rec.Oracle :=
-  { o with lastLiveSlot := 0, lastLivePrice := 0 }
+  { o with lastLiveSlot := 0, lastLivePrice := 0, driftRemainder := 0 }
 
 /-- 2. An oracle is never closed, and its settings never change: the market and its program, the feeds, their owners and
     formats, all limits, and the bump of the address that signs. -/

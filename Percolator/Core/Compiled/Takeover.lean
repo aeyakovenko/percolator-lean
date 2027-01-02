@@ -28,11 +28,11 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
 
 @[inline, dsl_unroll] def askCalc (i o : Ptr) : SolanaM Unit := do
   let m : MarketAsk := ⟨← w i 0, ⟨← w i 1, ← w i 2, ← w i 3⟩, ⟨← w i 4, ← w i 5, ← w i 6⟩, ← w i 7, ← w i 8,
-    ← w i 9, ← w i 10, ← w i 11, ← w i 12, ← w i 13, ← w i 14, ← w i 15, ← w i 16, ← w i 17⟩
+    ← w i 9, ← w i 10, ← w i 11, ← w i 12, ← w i 13, ← w i 14, ← w i 15, ← w i 16, ← w i 17, ← w i 18⟩
   let x ← positionAt i 20
-  let y ← positionAt i 27
+  let y ← positionAt i 28
   let (gains, other, flags) ←
-    (lookCalc (← w i 34) (← w i 35) (← w i 36) (← w i 37) (← w i 38) (← w i 39) (← w i 40) m x y).run
+    (lookCalc (← w i 36) (← w i 37) (← w i 38) (← w i 39) (← w i 40) (← w i 41) (← w i 42) m x y).run
   p o 0 gains; p o 1 other; p o 2 flags
 
 @[noinline] def askF (i o : Ptr) : SolanaM Unit :=
@@ -44,14 +44,14 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
 
 @[inline, dsl_unroll] def askWork (room run leg data pt pm _at : Ptr) : SolanaM Unit := do
   copyWords data room
-    [(8, 0), (304, 8), (320, 16), (336, 24), (312, 32), (328, 40), (344, 48), (360, 56), (368, 64), (376, 72),
-     (384, 80), (280, 88), (208, 96), (216, 104), (256, 112), (0, 120), (288, 128), (264, 136)]
-  copyWords pt room [(0, 160), (48, 168), (56, 176), (64, 184), (72, 192), (80, 200), (88, 208)]
-  copyWords pm room [(0, 216), (48, 224), (56, 232), (64, 240), (72, 248), (80, 256), (88, 264)]
-  copyWords run room [(96, 272), (128, 280), (272, 296), (256, 304), (264, 312), (280, 320)]
-  storeU64 room 288 (← loadU64 leg 0)
-  askF room (room + 352)
-  copyWords (room + 352) run [(0, 256), (8, 264), (16, 280)]
+    [(8, 0), (304, 8), (320, 16), (472, 24), (312, 32), (328, 40), (480, 48), (360, 56), (368, 64), (376, 72),
+     (384, 80), (280, 88), (208, 96), (216, 104), (256, 112), (0, 120), (288, 128), (264, 136), (496, 144)]
+  copyWords pt room [(0, 160), (48, 168), (96, 176), (56, 184), (64, 192), (72, 200), (80, 208), (88, 216)]
+  copyWords pm room [(0, 224), (48, 232), (96, 240), (56, 248), (64, 256), (72, 264), (80, 272), (88, 280)]
+  copyWords run room [(96, 288), (128, 296), (272, 312), (256, 320), (264, 328), (280, 336)]
+  storeU64 room 304 (← loadU64 leg 0)
+  askF room (room + 368)
+  copyWords (room + 368) run [(0, 256), (8, 264), (16, 280)]
 
 @[noinline] def askOne (acc firstT firstM run i : UInt64) : SolanaM Unit :=
   unroll_reached call [askBody, askWork, copyWords, zeroAt, stackSize, findAt, legAt]

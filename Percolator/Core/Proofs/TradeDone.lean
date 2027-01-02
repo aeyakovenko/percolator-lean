@@ -33,6 +33,7 @@ def termsOf (m : Rec.Market) : TradeStep.Terms where
   mmBps := m.mmBps
   minMargin := m.minMm
   lendBps := m.maxFrontBps.toUInt64
+  newMoney := m.newMoney
   active := m.status == STATUS_ACTIVE
   feeBps := m.tradeFeeBps
   maxContracts := m.maxOi
@@ -43,27 +44,31 @@ def termsOf (m : Rec.Market) : TradeStep.Terms where
 
 /-- The numbers of a market that a fill changes. -/
 def bookOf (m : Rec.Market) : Book where
-  long := ⟨m.kLong, m.oiLong, m.rawBasisLong⟩
-  short := ⟨m.kShort, m.oiShort, m.rawBasisShort⟩
+  long := ⟨m.kLong, m.oiLong, m.factorLong⟩
+  short := ⟨m.kShort, m.oiShort, m.factorShort⟩
+  holdersLong := m.holdersLong
+  holdersShort := m.holdersShort
   pool := ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩
   openLegs := m.activeLegs
   fees := m.rewardAccrued
   premium := m.premiumEwma
   premiumSlot := m.premiumSlot
   fundingOwed := m.fundingOwed
+  premiumStood := m.premiumStood
 
 /-- The market with these numbers. Nothing else of it changes. -/
 def marketWith (m : Rec.Market) (b : Book) : Rec.Market :=
   { m with
-    oiLong := b.long.contracts, rawBasisLong := b.long.units, oiShort := b.short.contracts
-    rawBasisShort := b.short.units, realizedPool := b.pool.cash, crossMarginBuffer := b.pool.crossMarginBuffer
+    oiLong := b.long.contracts, factorLong := b.long.factor, holdersLong := b.holdersLong
+    oiShort := b.short.contracts, factorShort := b.short.factor, holdersShort := b.holdersShort, realizedPool := b.pool.cash, crossMarginBuffer := b.pool.crossMarginBuffer
     totalPosPnl := b.pool.owed, crossMarginLent := b.pool.lent, activeLegs := b.openLegs, rewardAccrued := b.fees
-    premiumEwma := b.premium, premiumSlot := b.premiumSlot, fundingOwed := b.fundingOwed }
+    premiumEwma := b.premium, premiumSlot := b.premiumSlot, fundingOwed := b.fundingOwed, premiumStood := b.premiumStood }
 
 /-- The position that a record holds. -/
 def positionOf (l : Rec.Leg) : Position where
-  long := if l.side = SIDE_LONG then l.rawBasis else 0
-  short := if l.side = SIDE_SHORT then l.rawBasis else 0
+  long := if l.side = SIDE_LONG then l.qty else 0
+  short := if l.side = SIDE_SHORT then l.qty else 0
+  factor := l.factor
   entryK := l.entryK
   unpaid := l.posPnl
   mm := l.cachedMm
@@ -74,7 +79,7 @@ def positionOf (l : Rec.Leg) : Position where
 def read (c : Chain) (p k : Pubkey) : Position :=
   match legsIn c p k with
   | l :: _ => positionOf l
-  | [] => ⟨0, 0, 0, 0, 0, 0, 0⟩
+  | [] => ⟨0, 0, 0, 0, 0, 0, 0, 0⟩
 
 /-- A portfolio's free money and sums, before any fill. -/
 def purseOf (c : Chain) (p : Pubkey) : Purse :=
@@ -113,7 +118,7 @@ def otherCredit (c : Chain) (p : Pubkey) (traded : List Pubkey) : Nat :=
 structure Holds (l : Rec.Leg) (k : Pubkey) (marketId : UInt64) (y : Position) : Prop where
   place : l.active ≠ 0 ∧ l.market = k ∧ l.marketId = marketId
   side : l.side = if y.long ≠ 0 then SIDE_LONG else if y.short ≠ 0 then SIDE_SHORT else SIDE_FLAT
-  numbers : l.rawBasis = y.long + y.short ∧ l.entryK = y.entryK ∧ l.posPnl = y.unpaid ∧ l.cachedMm = y.mm ∧
+  numbers : l.qty = y.long + y.short ∧ l.factor = y.factor ∧ l.entryK = y.entryK ∧ l.posPnl = y.unpaid ∧ l.cachedMm = y.mm ∧
     l.cachedIm = y.im ∧ l.lockedMm = y.lock
 
 /-- Portfolio `p` holds position `y` in market `k` afterwards: no record if nothing is left of it. -/
