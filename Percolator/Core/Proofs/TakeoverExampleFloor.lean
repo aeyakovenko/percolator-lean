@@ -27,7 +27,7 @@ def accounts : List ChainAcct :=
     portfolio 22 32 100000000 55000000 55000000 110000000
       (leg SIDE_SHORT 1 11 10000000 0 50000000 100000000 50000000 ++
        leg SIDE_LONG 2 12 1000000 0 5000000 10000000 5000000),
-    market 11 1 10000000 10000000 2 0 0, market 12 2 1000000 1000000 2 0 0, market 13 3 0 0 1 0 100000000,
+    market 11 1 10000000 1 2 0 0, market 12 2 1000000 1 2 0 0, market 13 3 0 0 1 0 100000000,
     ⟨key 40, splTokenProgId, 1, ⟨⟨blank 64 ++ u64ToLeBytes 1000000000000 ++ blank 93⟩⟩, false⟩]
 
 abbrev chain : Chain := chainOf accounts
@@ -39,15 +39,16 @@ reads quickly. -/
 macro "takeover_facts" : tactic => `(tactic| kernel_facts [Call.CanBeTaken, Call.TakerIsReady, Call.loser, Call.taker,
   Call.markets, Call.hit, Hit.m, Hit.x, Hit.y, Hit.held, Hit.qty, Hit.needed, Hit.smallest, Hit.enough, Hit.terms,
   Hit.side, Attempt.account, Attempt.passed, AttemptAccount.before, positionAt, TradeText.legsIn, TradeText.position,
-  cash, Settled, UpToDate, Young, Priced, contracts, index, mm, im, payable, funds])
+  cash, Settled, UpToDate, Young, Priced, CountsFit, contracts, index, mm, im, payable, funds])
 
 theorem isMarket : ∀ a ∈ accounts, MarketOf chain (key 1) (key 10) a.key → a.key ∈ passed := by
   kernel_facts
 theorem isPortfolio : ∀ a ∈ accounts, PortfolioOf chain (key 1) (key 10) a.key → a.key ∈ portfolios := by
   kernel_facts
 theorem sums : ∀ k ∈ passed, let m := marketAt chain k
-    heldIn chain portfolios k (Positions.units SIDE_LONG) ≤ m.holdersLong.toNat ∧
-    heldIn chain portfolios k (Positions.units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
+    heldIn chain portfolios k (holds SIDE_LONG) ≤ m.holdersLong.toNat ∧
+    heldIn chain portfolios k (holds SIDE_SHORT) ≤ m.holdersShort.toNat ∧
+    0 ≤ withoutHolder chain portfolios k SIDE_LONG ∧ 0 ≤ withoutHolder chain portfolios k SIDE_SHORT ∧
     heldIn chain portfolios k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
     heldIn chain portfolios k (fun p => if p.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
   kernel_facts
@@ -62,6 +63,7 @@ theorem real : ∀ p ∈ portfolios, ∀ q ∈ positions chain p,
     MarketOf chain (key 1) (key 10) q.market ∧ q.marketId = (marketAt chain q.market).marketId ∧
     (q.side ≠ SIDE_FLAT ∨ 0 < q.posPnl) ∧ (q.side = SIDE_FLAT ∨ q.side = SIDE_LONG ∨ q.side = SIDE_SHORT) ∧
     (q.side = SIDE_FLAT ↔ q.qty = 0) ∧
+    (q.side ≠ SIDE_FLAT → 0 < q.factor ∧ sideFactor q (marketAt chain q.market) ≤ q.factor) ∧
     (q.side ≠ SIDE_FLAT → (marketAt chain q.market).status ≠ STATUS_RESOLVED) ∧
     q.cachedMm.toNat ≤ 2 ^ 57 ∧ q.cachedIm.toNat ≤ 2 ^ 57 := by
   kernel_facts
@@ -140,7 +142,7 @@ theorem examples :
       ∃ p, PortfolioOf r.c r.pid r.dex.key p ∧ p ≠ r.loser.key ∧ p ≠ r.taker.key ∧
         TradeText.position r.c p r.hit.market ≠ 0 := by
   have whole : call_.hit.x'.side = SIDE_FLAT :=
-    (Percolator.Core.Proofs.TakeoverCalls.takesWhatIsNeeded _ happened).2.2.2.mpr (by takeover_facts)
+    (Percolator.Core.Proofs.TakeoverCalls.takesWhatIsNeeded _ happened).2.2.1.mpr (by takeover_facts)
   refine ⟨⟨happened, whole, ready, distinct, backed⟩, ⟨call_, happened, ?_⟩,
     call_, happened, by takeover_facts, key 22, by takeover_facts, by decide +kernel, by decide +kernel,
     by takeover_facts⟩

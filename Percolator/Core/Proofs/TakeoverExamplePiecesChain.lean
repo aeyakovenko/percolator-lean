@@ -16,7 +16,7 @@ def accounts : List ChainAcct :=
     portfolio 21 31 200000000 0 0 0 [],
     portfolio 22 32 100000000 50000000 50000000 100000000
       (leg SIDE_SHORT 1 11 10000000 0 50000000 100000000 50000000),
-    market 11 1 10000000 10000000 2 0 0]
+    market 11 1 10000000 1 2 0 0]
 
 abbrev chain : Chain := chainOf accounts
 def passed : List Pubkey := [key 11]
@@ -27,8 +27,9 @@ theorem isMarket : ∀ a ∈ accounts, MarketOf chain (key 1) (key 10) a.key →
 theorem isPortfolio : ∀ a ∈ accounts, PortfolioOf chain (key 1) (key 10) a.key → a.key ∈ portfolios := by
   kernel_facts
 theorem sums : ∀ k ∈ passed, let m := marketAt chain k
-    heldIn chain portfolios k (Positions.units SIDE_LONG) ≤ m.holdersLong.toNat ∧
-    heldIn chain portfolios k (Positions.units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
+    heldIn chain portfolios k (holds SIDE_LONG) ≤ m.holdersLong.toNat ∧
+    heldIn chain portfolios k (holds SIDE_SHORT) ≤ m.holdersShort.toNat ∧
+    0 ≤ withoutHolder chain portfolios k SIDE_LONG ∧ 0 ≤ withoutHolder chain portfolios k SIDE_SHORT ∧
     heldIn chain portfolios k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
     heldIn chain portfolios k (fun p => if p.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
   kernel_facts
@@ -43,6 +44,7 @@ theorem real : ∀ p ∈ portfolios, ∀ q ∈ positions chain p,
     MarketOf chain (key 1) (key 10) q.market ∧ q.marketId = (marketAt chain q.market).marketId ∧
     (q.side ≠ SIDE_FLAT ∨ 0 < q.posPnl) ∧ (q.side = SIDE_FLAT ∨ q.side = SIDE_LONG ∨ q.side = SIDE_SHORT) ∧
     (q.side = SIDE_FLAT ↔ q.qty = 0) ∧
+    (q.side ≠ SIDE_FLAT → 0 < q.factor ∧ sideFactor q (marketAt chain q.market) ≤ q.factor) ∧
     (q.side ≠ SIDE_FLAT → (marketAt chain q.market).status ≠ STATUS_RESOLVED) ∧
     q.cachedMm.toNat ≤ 2 ^ 57 ∧ q.cachedIm.toNat ≤ 2 ^ 57 := by
   kernel_facts
