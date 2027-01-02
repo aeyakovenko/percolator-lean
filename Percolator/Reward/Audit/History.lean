@@ -130,10 +130,10 @@ def Backed (dep : Deployment) (cfg : Pubkey) (c : Chain) : Prop :=
   dep.entrypoint = entry ∧ dep.progId ≠ systemProgId ∧ dep.progId ≠ splTokenProgId ∧
   ∃ c₀ history m, StartsNew dep.progId c₀ ∧ HistoryPath (MoneyStep dep cfg m) c₀ history c
 
-/-- ASSUMED: nobody but this program signs for an address that it derives from the authority seeds of the reward at `cfg`
-(`authoritySeeds`). Solana derives such an address with SHA-256 and keeps it off the curve. So it has no private key,
-and another program could get the same address only through a hash collision. That it is not the incinerator's address
-is in `AuthorityAlone`. -/
+/-- ASSUMED: nobody but this program signs for an address that it derives from the authority seeds of the reward at
+`cfg` (`authoritySeeds`). Solana derives such an address with SHA-256 and keeps it off the curve. So it has no private
+key, and another program could get the same address only through a hash collision. That it is not the incinerator's
+address is in `AuthorityAlone`. -/
 def AuthorityIsOurs (dep : Deployment) (cfg : Pubkey) : Prop := ∀ (bump : UInt8) (k : Pubkey),
   LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes (authoritySeeds cfg bump) dep.progId k = true →
     dep.isProgPda k ∧ dep.isOffCurve k ∧ ¬ dep.pdaSigns k

@@ -22,8 +22,8 @@ open Percolator.Core.Audit.Never (vaultOf)
 /-! ### The premises -/
 
 /-- `mkt` is a dead market of `dex`, on a chain that the program made. ASSUMED: nobody but Core signs for the vault
-(`VaultIsOurs`, which says what is assumed and what is proved), the vault holds fewer than 2^64 - 1 tokens, and no account is larger than Solana
-allows. -/
+(`VaultIsOurs`, which says what is assumed and what is proved), the vault holds fewer than 2^64 - 1 tokens, and no
+account is larger than Solana allows. -/
 def DeadMarket (dep : Deployment) (c : Chain) (dex mkt : Pubkey) : Prop :=
   Reached Percolator.Core.program dep c ∧ DexOf c dep.progId dex ∧
   VaultIsOurs dep c dex ∧ tokens c (dexAt c dex).vaultPda < most ∧

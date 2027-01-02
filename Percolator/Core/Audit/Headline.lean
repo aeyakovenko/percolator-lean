@@ -182,7 +182,8 @@ def VaultIsThere (c : Chain) (dex : Pubkey) : Prop :=
   v.splIsNative = 0
 
 /-- 0. In every history, whatever anybody does, every DEX is sane. Where nobody but Core signs for its vault
-    (`VaultIsOurs`, which says what is assumed and what is proved), the vault also stays usable and holds what the DEX owes. -/
+    (`VaultIsOurs`, which says what is assumed and what is proved), the vault also stays usable and holds what the DEX
+    owes. -/
 def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →
   DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda

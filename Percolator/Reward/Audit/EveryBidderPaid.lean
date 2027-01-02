@@ -11,10 +11,9 @@ settlement needs nobody's signature. Each claim needs its bidder's. A share is w
 it 0 for a small bid, and the dust stays in the vault.
 
 ASSUMED: the chain was made by instructions in which every program that was called obeys the token program's signature
-rule, and of the authority address and the wrapped SOL rent what `History.lean`
-says (`Backed`); nobody but the program signs for the
-reward authority (`AuthorityIsOurs`); no two rewards have the same authority, and no claim address is it (`OwnAuthority`); the accounts
-are as on Solana (`QuoteInOrder`, `BidsInOrder`, `InOrder`).
+rule, and of the authority address and the wrapped SOL rent what `History.lean` says (`Backed`); nobody but the program
+signs for the reward authority (`AuthorityIsOurs`); no two rewards have the same authority, and no claim address is it
+(`OwnAuthority`); the accounts are as on Solana (`QuoteInOrder`, `BidsInOrder`, `InOrder`).
 
 WARNING: if the quote token has a freeze authority, its issuer can freeze the vault, and while it is frozen nobody is
 paid; the claims stay. A claim is always refused for a bidder whose key is the reward's quote mint or quote vault.
