@@ -267,9 +267,13 @@ theorem payIn_still {kind : Goal} (d : Audit.PayIn.Call kind) (ok : d.ok) (dex k
         rw [show (d.after.acctOrEmpty d.goal.key).data.size = Rec.Portfolio.accountSize.toNat from after.1.2.2.1]
         decide
       | crossMarginBuffer =>
-        have gained : marketAt d.after d.goal.key = { marketAt d.c d.goal.key with
-            crossMarginBuffer := (marketAt d.c d.goal.key).crossMarginBuffer + d.amount } := got
-        exact .kept takes.1.2.1 takes.1.2.2.1 takes.1.2.2.2 (by rw [gained]) (by rw [gained]) (by rw [gained])
+        have gained : Rec.Market.readBytes d.goal.new.data =
+            Audit.PayIn.intoBuffer (rolled (Rec.Market.readBytes d.goal.old.data) (hourOf d.c)) d.amount := got
+        obtain ⟨_, _, _, _, only_⟩ :=
+          Audit.PayIn.into_only (Rec.Market.readBytes d.goal.old.data) (hourOf d.c) d.amount
+        have same : marketAt d.after d.goal.key = _ := gained.trans only_
+        exact .kept takes.1.2.1 takes.1.2.2.1 takes.1.2.2.2 (by rw [same]; rfl) (by rw [same]; rfl)
+          (by rw [same]; rfl)
       | bankruptcyBuffer =>
         have gained : marketAt d.after d.goal.key = { marketAt d.c d.goal.key with
             bankruptcyBuffer := (marketAt d.c d.goal.key).bankruptcyBuffer + d.amount } := got
@@ -307,7 +311,8 @@ theorem potPayout_still {pot : Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok) (
   obtain ⟨now, -, after⟩ := Audit.PotPayout.onlyThisPotPays pot d ok
   obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot d ok
   have moves := Audit.PotPayout.tokensArrive pot d ok
-  have moved : marketAt d.after d.mkt.key = pot.take (marketAt d.c d.mkt.key) d.amount := now
+  have moved : marketAt d.after d.mkt.key = pot.take d.market d.amount := now
+  obtain ⟨_, _, _, _, _, _, only_⟩ := Audit.PotPayout.take_only d
   have first : (d.committed.acctOrEmpty d.dest.key).data.size = 165 :=
     moves.destinationBytes.2.1.trans moves.destination.2.1
   have second : (d.committed.acctOrEmpty d.vault.key).data.size = 165 :=
@@ -324,7 +329,7 @@ theorem potPayout_still {pot : Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok) (
     (fun mine => ?_) fun a m => ?_
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
     rcases mine with rfl | rfl | rfl
-    · refine .kept isMkt.2.1 isMkt.2.2.1 isMkt.2.2.2 ?_ ?_ ?_ <;> rw [moved] <;> cases pot <;> rfl
+    · refine .kept isMkt.2.1 isMkt.2.2.1 isMkt.2.2.2 ?_ ?_ ?_ <;> rw [moved.trans only_] <;> rfl
     · exact token _ first
     · exact token _ second
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m

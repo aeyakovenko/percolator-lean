@@ -41,7 +41,7 @@ theorem book_ok {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
       p.crossMarginBuffer.toNat + p.cash.toNat + x.cash.toNat + debt.toNat := by
   simp only [TradeBook.book, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨⟨p1, x1, d⟩, h1, p2, h2, rfl, rfl, rfl⟩ := h
-  obtain ⟨m, -, broke⟩ := settle_ok 0 written h1
+  obtain ⟨m, -, broke⟩ := settle_ok 0 0 written h1
   have w := m.worth
   have e := m.money
   have q := m.claims

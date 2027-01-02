@@ -118,7 +118,7 @@ theorem book_works {k : UInt64} {p : Pool} {x : Trader} (owed : x.unpaid.toNat �
         p.crossMarginBuffer.toNat + p.cash.toNat + x.cash.toNat + debt.toNat ∧
       p'.owed.toNat + x.unpaid.toNat = p.owed.toNat + x'.unpaid.toNat := by
   obtain ⟨p1, x1, debt, h⟩ := settle_works (k := k) owed (by omega)
-  obtain ⟨m, -, broke⟩ := settle_ok 0 written h
+  obtain ⟨m, -, broke⟩ := settle_ok 0 0 written h
   have w := m.worth
   have c := m.claims
   have e := m.money
@@ -157,12 +157,12 @@ theorem payBoth_works {t : Terms} {p : Pool} {a b : Trader} (bps : t.lendBps.toN
     ∃ r, (payBoth t p a b).eval = .ok r := by
   have b1 := p.owed.toNat_lt
   have sum := add_toNat (a := a.unpaid) (b := b.unpaid) (by omega)
-  have lim : (backing p).toNat * t.lendBps.toNat / 10000 < 2 ^ 64 := by
-    have := (backing p).toNat_lt
-    have := Nat.mul_le_mul_left (backing p).toNat bps
+  have lim : (excess (backing p) t.newMoney).toNat * t.lendBps.toNat / 10000 < 2 ^ 64 := by
+    have := (excess (backing p) t.newMoney).toNat_lt
+    have := Nat.mul_le_mul_left (excess (backing p) t.newMoney).toNat bps
     omega
-  have hl := (bpsFloor_eval_ok_iff (backing p) t.lendBps _).mpr ⟨lim, rfl, ofNat_toNat lim⟩
-  generalize UInt64.ofNat ((backing p).toNat * t.lendBps.toNat / 10000) = limit at *
+  have hl := (bpsFloor_eval_ok_iff (excess (backing p) t.newMoney) t.lendBps _).mpr ⟨lim, rfl, ofNat_toNat lim⟩
+  generalize UInt64.ofNat ((excess (backing p) t.newMoney).toNat * t.lendBps.toNat / 10000) = limit at *
   have hf := ofNat_toNat (n := p.cash.toNat + min p.crossMarginBuffer.toNat (limit.toNat - p.lent.toNat)) (by omega)
   generalize UInt64.ofNat (p.cash.toNat + min p.crossMarginBuffer.toNat (limit.toNat - p.lent.toNat)) = funds at *
   have paid : ∀ paid, paid = (if t.active && p.owed ≤ funds then a.unpaid + b.unpaid else 0) →

@@ -258,14 +258,14 @@ private theorem book_both {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' 
 /-- Cross-margin buffer stays with the market, only lent: cross-margin buffer and lent cross-margin buffer keep their
     sum, the pool and lent cross-margin buffer are never both nonzero, and no more is lent than `bps` of the sum (as far
     as a field holds it), unless it was lent before. -/
-structure Lent (bps : Nat) (p p' : Pool) : Prop where
+structure Lent (bps new : Nat) (p p' : Pool) : Prop where
   total : p'.crossMarginBuffer.toNat + p'.lent.toNat = p.crossMarginBuffer.toNat + p.lent.toNat
   one : p.cash = 0 ∨ p.lent = 0 → p'.cash = 0 ∨ p'.lent = 0
-  most : p'.lent.toNat ≤ max p.lent.toNat (min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) * bps / 10000)
+  most : p'.lent.toNat ≤ max p.lent.toNat ((min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - new) * bps / 10000)
 
-theorem Lent.refl (bps : Nat) (p : Pool) : Lent bps p p := ⟨rfl, id, Nat.le_max_left _ _⟩
+theorem Lent.refl (bps new : Nat) (p : Pool) : Lent bps new p p := ⟨rfl, id, Nat.le_max_left _ _⟩
 
-theorem Lent.trans {bps : Nat} {p q r : Pool} (a : Lent bps p q) (b : Lent bps q r) : Lent bps p r := by
+theorem Lent.trans {bps new : Nat} {p q r : Pool} (a : Lent bps new p q) (b : Lent bps new q r) : Lent bps new p r := by
   refine ⟨b.total.trans a.total, fun h => b.one (a.one h), Nat.le_trans b.most ?_⟩
   rw [a.total]
   exact Nat.max_le.mpr ⟨a.most, Nat.le_max_right _ _⟩
@@ -273,8 +273,8 @@ theorem Lent.trans {bps : Nat} {p q r : Pool} (a : Lent bps p q) (b : Lent bps q
 private theorem zero_iff (u : UInt64) : u = 0 ↔ u.toNat = 0 :=
   ⟨fun h => h ▸ rfl, fun h => UInt64.toNat_inj.mp h⟩
 
-private theorem collect_lent {bps : Nat} {p p' : Pool} {money : UInt64} (h : (collect p money).eval = .ok p') :
-    Lent bps p p' := by
+private theorem collect_lent {bps new : Nat} {p p' : Pool} {money : UInt64} (h : (collect p money).eval = .ok p') :
+    Lent bps new p p' := by
   have f := (collect_flows h).1
   have c := f.cash
   have i := f.crossMarginBuffer
@@ -284,7 +284,7 @@ private theorem collect_lent {bps : Nat} {p p' : Pool} {money : UInt64} (h : (co
   omega
 
 private theorem pay_lent {inPart : Bool} {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains inPart t p x).eval = .ok (p', x')) :
-    Lent t.lendBps.toNat p p' := by
+    Lent t.lendBps.toNat t.newMoney.toNat p p' := by
   obtain ⟨limit, funds, paid, l1, l2, l3, l4, l5, -, l7⟩ :=
     (Percolator.Core.Proofs.TradeBook.payGains_iff ..).mp h
   simp only [Prod.mk.injEq] at l7
@@ -304,10 +304,10 @@ private theorem pay_lent {inPart : Bool} {t : Terms} {p p' : Pool} {x x' : Trade
     · rename_i can
       omega
     split at pays <;> omega
-  have scaled : limit.toNat ≤ min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 :=
+  have scaled : limit.toNat ≤ (min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat) * t.lendBps.toNat / 10000 :=
       by
     rw [cap]
-    exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (by omega))
+    exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (by rw [excess_toNat]; omega))
   have grown := add_toNat (a := p.lent) (b := paid - least paid p.cash) (by
     have := limit.toNat_lt
     have := p.lent.toNat_lt
@@ -321,14 +321,14 @@ private theorem pay_lent {inPart : Bool} {t : Terms} {p p' : Pool} {x x' : Trade
   · change (p.lent + (paid - least paid p.cash)).toNat ≤ _
     omega
 
-private theorem book_lent {bps : Nat} {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
+private theorem book_lent {bps new : Nat} {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
     (written : Written x.qty x.factor) (h : (Impl.TradeBook.book k p x).eval = .ok (p', x', debt)) :
-    Lent bps p p' := by
+    Lent bps new p p' := by
   simp only [TradeBook.book, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨⟨p1, x1, d⟩, h1, p2, h2, rfl, rfl, rfl⟩ := h
   obtain ⟨got, lost, owed, -, -, -, -, -, h4, -, -⟩ := settle_split written h1
-  have first : Lent bps p p1 := by
-    have c := collect_lent (bps := bps) h4
+  have first : Lent bps new p p1 := by
+    have c := collect_lent (bps := bps) (new := new) h4
     exact ⟨c.total, c.one, c.most⟩
   exact first.trans (collect_lent h2)
 
@@ -336,7 +336,7 @@ private theorem book_lent {bps : Nat} {k : UInt64} {p p' : Pool} {x x' : Trader}
 theorem fill_lent {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
     {ta tb : Tally}
     (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
-    Lent t.lendBps.toNat m.pool m'.pool := by
+    Lent t.lendBps.toNat t.newMoney.toNat m.pool m'.pool := by
   obtain ⟨_, _, x, y, _, _, _, _, _, _, _, -, -, -, -, -, -, h10, -⟩ := (fill_ok h).parts
   obtain ⟨wa, wb⟩ := sound.written
   change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
