@@ -68,7 +68,7 @@ theorem side_word (s : UInt8) : (s.toUInt64 ^^^ 1 = 0 ↔ s = SIDE_LONG) ∧ (s.
 
 /-- The position that is made of a loaded record. -/
 theorem position_of (d : ByteArray) (o : Nat) :
-    TradeRecords.positionOf (byteArrayReadU64 d o) (byteArrayReadU64 d (o + 48)) (byteArrayReadU64 d (o + 56))
+    TradeRecords.positionOf (byteArrayReadU64 d o) (byteArrayReadU64 d (o + 48)) (byteArrayReadU64 d (o + 96)) (byteArrayReadU64 d (o + 56))
       (byteArrayReadU64 d (o + 64)) (byteArrayReadU64 d (o + 72)) (byteArrayReadU64 d (o + 80))
       (byteArrayReadU64 d (o + 88)) = TradeDone.positionOf (Words.legFrom d o) := by
   unfold TradeRecords.positionOf TradeDone.positionOf Words.legFrom
@@ -79,16 +79,17 @@ theorem position_eval {n : Nat} (a : Fin n) (d : ByteArray) (j : Nat) :
   rw [Words.positionIn_eq, ← position_of]
   have e {i : Nat} (h : i + 8 ≤ 104) := PortfolioLegs.extract_u64 (t := d) (a := 136 + j * 104) (n := 104) h
   change TradeRecords.positionOf (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 0)
-    (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 48)
+    (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 48) (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 96)
     (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 56)
     (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 64)
     (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 72)
     (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 80)
     (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 88) = _
-  rw [e (by decide), e (by decide), e (by decide), e (by decide), e (by decide), e (by decide), e (by decide)]
+  rw [e (by decide), e (by decide), e (by decide), e (by decide), e (by decide), e (by decide), e (by decide),
+    e (by decide)]
   rfl
 
-theorem position_zeros : TradeRecords.position.eval (zeros 104) = ⟨0, 0, 0, 0, 0, 0, 0⟩ := by
+theorem position_zeros : TradeRecords.position.eval (zeros 104) = ⟨0, 0, 0, 0, 0, 0, 0, 0⟩ := by
   have byte (i : Nat) : byteArrayRead (zeros 104) i = 0 := by
     unfold byteArrayRead
     split
@@ -97,7 +98,7 @@ theorem position_zeros : TradeRecords.position.eval (zeros 104) = ⟨0, 0, 0, 0,
   have word (i : Nat) : byteArrayReadU64 (zeros 104) i = 0 := by
     simp only [byteArrayReadU64, byteArrayReadU32, byte]
     rfl
-  change TradeRecords.positionOf (byteArrayReadU64 (zeros 104) 0) (byteArrayReadU64 (zeros 104) 48)
+  change TradeRecords.positionOf (byteArrayReadU64 (zeros 104) 0) (byteArrayReadU64 (zeros 104) 48) (byteArrayReadU64 (zeros 104) 96)
     (byteArrayReadU64 (zeros 104) 56) (byteArrayReadU64 (zeros 104) 64) (byteArrayReadU64 (zeros 104) 72)
     (byteArrayReadU64 (zeros 104) 80) (byteArrayReadU64 (zeros 104) 88) = _
   simp only [word]
