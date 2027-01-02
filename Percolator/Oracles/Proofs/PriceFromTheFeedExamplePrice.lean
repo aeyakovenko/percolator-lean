@@ -141,7 +141,7 @@ theorem there {c : Chain} {k : Pubkey} (live : (c.acctOrEmpty k).lamports ≠ 0)
 /-- **The price moves in a Step** with all the premises of the goals: the adapter's Crank, with the real Core behind
 it. The market that it leaves has the price of the feed and of the slot of the Crank; before, it had another price, of
 an older slot. -/
-theorem priceMoves (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bump ada.progId authority → b = adapter) :
+theorem priceMoves :
     Fed ada core ready dex market adapter ∧
     ∃ d : Crank, d.ok ∧ d.adapter.key = adapter ∧ d.market.key = market ∧
     Step ada core ready (.ours d.metas d.sg d.ix d.calls)
@@ -149,8 +149,9 @@ theorem priceMoves (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bum
     MarketOf d.committed core.progId dex market ∧
     (marketAt d.committed market).marketId = (marketAt ready market).marketId ∧
     (marketAt d.committed market).lastOracleSlot = 1001 ∧ (marketAt ready market).lastOracleSlot = 1000 ∧
-    (marketAt d.committed market).markPrice = update ∧ (marketAt ready market).markPrice ≠ update := by
-  refine ⟨fed own, ?_⟩
+    (marketAt d.committed market).markPrice = update ∧ (marketAt ready market).markPrice ≠ update ∧
+    OwnKey d.committed ada.progId (marketAt ready market).oracleAuth adapter := by
+  refine ⟨fed, ?_⟩
   obtain ⟨d, was, by_, adapterIs, marketIs, decided_, ok, deployed, coreIs, metas, sg, back⟩ := crank
   obtain ⟨post, done, accepted⟩ := id ok
   have committed : d.committed = commitIx ready crankMetas [] post := by
@@ -254,7 +255,21 @@ theorem priceMoves (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bum
   have run1 : EntryStep core ready (.ours priceCall.metas [authority] priceCall.ix priceCall.calls) d.committed := by
     rw [same]
     exact priceStep
-  refine ⟨d, ok, adapterIs, marketIs, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  have here : MarketOf d.committed core.progId dex market := by
+    rw [same]
+    exact ⟨owner, record.2.2.1, record.2.2.2, dex_⟩
+  have own : OwnKey d.committed ada.progId (marketAt ready market).oracleAuth adapter := by
+    intro b _ is _
+    have other : b ≠ market := fun isMarket => by
+      subst isMarket
+      exact absurd (is.2.1.symm.trans here.1) (show pid ≠ coreId by decide)
+    refine owned_ready b ?_
+    have kept : d.committed.acctOrEmpty b = ready.acctOrEmpty b := by
+      unfold Chain.acctOrEmpty
+      rw [same, onlyMarket b other]
+    rw [← kept]
+    exact is.2.1
+  refine ⟨d, ok, adapterIs, marketIs, ?_, here, ?_, ?_, ?_, ?_, ?_, own⟩
   · refine .crossMarginBuffer ?_ (.core run1 (.nil _)) ?_
     · have after : d.committed = commitIx d.c d.metas d.sg post := by rw [committed, was, metas, sg]
       have start : d.start = { serializeTxWithCpi ready d.metas d.sg d.ix d.pid d.cpi with
@@ -283,8 +298,6 @@ theorem priceMoves (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bum
           simp only [metas]
           rfl]
         exact .head _)
-  · rw [same]
-    exact ⟨owner, record.2.2.1, record.2.2.2, dex_⟩
   · rw [marketSame]
     exact number
   · rw [marketSame]

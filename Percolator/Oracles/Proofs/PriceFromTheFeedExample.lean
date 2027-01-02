@@ -5,8 +5,9 @@ import Percolator.Oracles.Proofs.PriceFromTheFeedExampleRecord
 
 One history of the two real programs. Core makes a DEX (InitDex) and a market whose price key is the address that the
 adapter signs with (CreateMarket). Then the adapter is set up for this market (Init) and, a slot later, reads its feed
-(Record). The chain `ready` that this leaves can be reached by both deployed programs, and in it all of `Fed` holds,
-except `own`, which is assumed (it says that there is no SHA-256 collision). `premises` gives a step from there.
+(Record). The chain `ready` that this leaves can be reached by both deployed programs, and in it all of `Fed` holds.
+The adapter is the only adapter record there, so `OwnKey` holds without a word about SHA-256 (`ownKey`). `premises` gives
+a step from there.
 A Crank on `ready` is in `PriceFromTheFeedExampleCrank`.
 -/
 set_option autoImplicit false
@@ -44,6 +45,22 @@ theorem adaInit : EntryStep ada given_ (.ours initCall.metas initCall.sg initCal
 theorem adaRecord : EntryStep ada later (.ours recordCall.metas recordCall.sg recordCall.ix recordCall.calls) ready :=
   recordIs ▸ ours recordCall recordOk nofun
 
+/-- Before the account of the adapter is made, the adapter program owns nothing. -/
+theorem beside_unowned (k : Pubkey) : (beside.acctOrEmpty k).owner ≠ pid := by
+  unfold beside
+  rw [holds_put, holds_put]
+  split
+  · exact show source ≠ pid by decide
+  split
+  · exact show systemProgId ≠ pid by decide
+  by_cases in_ : k ∈ keys
+  · obtain ⟨x, member, rfl⟩ := Percolator.Core.Proofs.Story.exists_of (w := created) in_
+    rw [Percolator.Core.Proofs.Story.holds member]
+    revert x
+    decide +kernel
+  · rw [Percolator.Core.Proofs.Story.empty in_]
+    exact show Pubkey.zero ≠ pid by decide
+
 theorem adaReached : Reached Percolator.Oracle.Adapter.dispatch ada ready := by
   refine ⟨rfl, show pid ≠ systemProgId by decide, beside, _, ⟨fun k => ?_, fun k a found => ?_⟩,
     .entry (added (p := systemProgId) free_given (show systemProgId ≠ pid by decide) (by decide)
@@ -63,20 +80,7 @@ theorem adaReached : Reached Percolator.Oracle.Adapter.dispatch ada ready := by
       rw [← Option.some.inj ((Percolator.Core.Proofs.Story.accts_of member).symm.trans found)]
       exact alive x member
     · exact nomatch (Percolator.Core.Proofs.Story.nothing in_).symm.trans found
-  show (beside.acctOrEmpty k).owner ≠ pid
-  unfold beside
-  rw [holds_put, holds_put]
-  split
-  · exact show source ≠ pid by decide
-  split
-  · exact show systemProgId ≠ pid by decide
-  by_cases in_ : k ∈ keys
-  · obtain ⟨x, member, rfl⟩ := Percolator.Core.Proofs.Story.exists_of (w := created) in_
-    rw [Percolator.Core.Proofs.Story.holds member]
-    revert x
-    decide +kernel
-  · rw [Percolator.Core.Proofs.Story.empty in_]
-    exact show Pubkey.zero ≠ pid by decide
+  exact beside_unowned k
 
 theorem init_as_core : EntryStep core given_ (.other pid) set :=
   initIs ▸ others initCall initOk (k := adapter) (p := pid) (by decide) (by decide +kernel)
@@ -157,9 +161,22 @@ theorem adapterBump : (adapterAt ready adapter).pdaBump = bump := adapterReady.2
 
 /-! ### The premises of the goals -/
 
-/-- All of `Fed`. Its last field is assumed: no other adapter has the same address. -/
-theorem fed (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bump ada.progId authority → b = adapter) :
-    Fed ada core ready dex market adapter := by
+/-- The only account of the adapter program in `ready` is the adapter. -/
+theorem owned_ready (k : Pubkey) (owns : (ready.acctOrEmpty k).owner = pid) : k = adapter := by
+  refine Decidable.byContradiction fun other => beside_unowned k ?_
+  have same : ready.acctOrEmpty k = beside.acctOrEmpty k := by
+    unfold ready later set given_
+    dsimp only
+    rw [holds_put, ite_eq_right (show k ≠ afterRecord.key from other)]
+    change (put (put beside fresh) afterInit).acctOrEmpty k = _
+    rw [holds_put, ite_eq_right (show k ≠ afterInit.key from other), holds_put,
+      ite_eq_right (show k ≠ fresh.key from other)]
+  rwa [same] at owns
+
+theorem ownKey : OwnKey ready ada.progId authority adapter := fun b _ is _ => owned_ready b is.2.1
+
+/-- All of `Fed`. -/
+theorem fed : Fed ada core ready dex market adapter := by
   obtain ⟨isAdapter, prog, mkt, dex_, number, -⟩ := adapterReady
   refine ⟨⟨adaReached, coreReached, show pid ≠ coreId by decide⟩, marketHere, isAdapter, ?_, ?_, ?_, ?_⟩
   · exact ⟨prog, mkt, dex_, number.trans marketNumber.symm⟩
@@ -172,7 +189,7 @@ theorem fed (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bump ada.p
     unfold ConcreteIsOffCurvePda
     decide +kernel
   · rw [marketKey]
-    exact own
+    exact ownKey
 
 def third : Pubkey := ⟨5, 6, 7, 8⟩
 
@@ -187,11 +204,12 @@ theorem idle {dep : Deployment} (c : Chain) (notOurs : third ≠ dep.progId) : E
     fun no => absurd no (show third ≠ splTokenProgId by decide)⟩ rfl
 
 /-- **The premises of `ThePriceIsTheFeeds` and `ItStaysFed` hold together.** -/
-theorem premises (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bump ada.progId authority → b = adapter) :
+theorem premises :
     Fed ada core ready dex market adapter ∧ Step ada core ready (.other third) [] ready ∧
-    MarketOf ready core.progId dex market ∧ (marketAt ready market).marketId = (marketAt ready market).marketId :=
-  ⟨fed own, .third (idle ready (show third ≠ pid by decide)) (idle ready (show third ≠ coreId by decide)),
-    marketHere, rfl⟩
+    MarketOf ready core.progId dex market ∧ (marketAt ready market).marketId = (marketAt ready market).marketId ∧
+    OwnKey ready ada.progId (marketAt ready market).oracleAuth adapter :=
+  ⟨fed, .third (idle ready (show third ≠ pid by decide)) (idle ready (show third ≠ coreId by decide)),
+    marketHere, rfl, by rw [marketKey]; exact ownKey⟩
 
 #print axioms premises
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles.Proofs.PriceFromTheFeed.Example."

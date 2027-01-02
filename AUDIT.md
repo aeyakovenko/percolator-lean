@@ -108,7 +108,7 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
 * The address of a reward authority is not the System program's or the incinerator's, and no multisig stands at it
   (same page, `AuthorityAlone`): only its own signature could put one there.
 * No two oracle adapters sign with the same address (that would be a SHA-256 collision). The promises that a market's
-  price comes from its adapter only ([PriceFromTheFeed](Percolator/Oracles/Audit/PriceFromTheFeed.lean), `own`) assume it.
+  price comes from its adapter only ([PriceFromTheFeed](Percolator/Oracles/Audit/PriceFromTheFeed.lean), `OwnKey`) assume it.
 * A call into Percolator Core that would succeed does succeed (`CoreAnswers`). The sentences that a call works with the
   real Core assume this: a pool's withdrawal ([BufferPoolsWithdraw](Percolator/BufferPools/Audit/BufferPoolsWithdraw.lean)),
   the reward's `Collect` ([ClaimArrives](Percolator/Reward/Audit/ClaimArrives.lean)) and the cranks of both oracles

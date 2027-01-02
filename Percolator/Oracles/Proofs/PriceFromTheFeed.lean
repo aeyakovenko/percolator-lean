@@ -236,7 +236,7 @@ theorem only_its_crank {ada core : Deployment} {c c' : Chain} {metas : List TxAc
     rw [authority] at inside
     exact unsigned inside
   have isA : d.adapter.key = a := by
-    refine fed.own d.adapter.key d.adapter.before.pdaBump ?_
+    refine fed.own d.adapter.key d.adapter.before.pdaBump allowed.1.2.1 ?_
     rw [← authority]
     exact itself
   have before : d.adapter.before = adapterAt c a := by
@@ -383,7 +383,7 @@ theorem thePriceIsTheFeeds : ThePriceIsTheFeeds := by
     exact ⟨d, u, ran, isA, isM, decided, mark, slot, looked.trans now, fresh⟩
 
 theorem itStaysFed : ItStaysFed := by
-  intro ada core c c' dex mkt a e runs fed step is same
+  intro ada core c c' dex mkt a e runs fed step is same own
   obtain ⟨reachedCore, auth, -⟩ := core_runs_price fed.programs.2.1 (core_view step) fed.market is same
   obtain ⟨reachedAda, here, settings⟩ := adapter_stays fed.programs.1 fed.adapter step
   have field {α : Type} (f : Percolator.Oracle.Rec.Adapter → α)
@@ -402,7 +402,7 @@ theorem itStaysFed : ItStaysFed := by
   · rw [auth]
     exact fed.alone
   · rw [auth]
-    exact fed.own
+    exact own
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles.Proofs.PriceFromTheFeed."
 

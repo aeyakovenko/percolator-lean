@@ -20,7 +20,8 @@ What this does not say:
 * that the feed is right: the adapter trusts what its feed account holds, within the limits set at `Init`;
 * anything about funding.
 
-ASSUMED: no other adapter record has the same signing address (`Fed.own`; it would be a SHA-256 collision).
+ASSUMED: no other adapter record has the same signing address (`OwnKey`; it would be a SHA-256 collision). It is asked
+of the records before the step, and for `ItStaysFed` also of those after it, because a step can set up an adapter.
 
 Proofs in `Proofs/PriceFromTheFeed.lean`. That the premises hold together, also for a step in which the price moves, is
 shown in `Proofs/PriceFromTheFeedExample*.lean`.
@@ -33,6 +34,10 @@ open Percolator.Core.Audit Percolator.Oracles.Audit.AdapterHistory Percolator.Or
 open Percolator.Oracles.Audit.AdapterRead (Young)
 open Percolator.BufferPools.Audit.ShareValue (Step)
 
+/-- ASSUMED: no adapter record on the chain but `a` signs for the address `k` (that would be a SHA-256 collision). -/
+def OwnKey (c : Chain) (pid k a : Pubkey) : Prop :=
+  ∀ b bump, IsAdapter c pid b → IsProgramAddress (AdapterInit.seeds b) bump pid k → b = a
+
 /-- The market `mkt` of the real Core gets its price from the adapter `a`: they name each other, and the market's price
 key is the address that only the adapter signs for. -/
 structure Fed (ada core : Deployment) (c : Chain) (dex mkt a : Pubkey) : Prop where
@@ -44,8 +49,7 @@ structure Fed (ada core : Deployment) (c : Chain) (dex mkt a : Pubkey) : Prop wh
     (adapterAt c a).marketId = (marketAt c mkt).marketId
   key : IsProgramAddress (AdapterInit.seeds a) (adapterAt c a).pdaBump ada.progId (marketAt c mkt).oracleAuth
   alone : OnlyItSigns ada (marketAt c mkt).oracleAuth
-  /-- ASSUMED: no other adapter signs for the same address (that would be a SHA-256 collision). -/
-  own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bump ada.progId (marketAt c mkt).oracleAuth → b = a
+  own : OwnKey c ada.progId (marketAt c mkt).oracleAuth a
 
 /-- In any step, the market's price (mark, its slot, and the two indexes that it moves) stays, or the adapter was
 cranked and the new mark is what it decided, at the current slot, from a publication that was looked at in this slot
@@ -63,6 +67,7 @@ def ThePriceIsTheFeeds : Prop := ∀ (ada core : Deployment) (c c' : Chain) (dex
 /-- After any step the market still gets its price from the adapter. -/
 def ItStaysFed : Prop := ∀ (ada core : Deployment) (c c' : Chain) (dex mkt a : Pubkey) (e : TxEntry) runs,
   Fed ada core c dex mkt a → Step ada core c e runs c' → MarketOf c' core.progId dex mkt →
-  (marketAt c' mkt).marketId = (marketAt c mkt).marketId → Fed ada core c' dex mkt a
+  (marketAt c' mkt).marketId = (marketAt c mkt).marketId →
+  OwnKey c' ada.progId (marketAt c mkt).oracleAuth a → Fed ada core c' dex mkt a
 
 end Percolator.Oracles.Audit.PriceFromTheFeed
