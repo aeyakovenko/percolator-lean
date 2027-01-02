@@ -23,7 +23,7 @@ open Percolator.Core.Audit.NoRugText
 theorem owed_covers {c : Chain} {pid dex k : Pubkey} {ps : List Pubkey} (sane : Sane c pid dex)
     (market : MarketOf c pid dex k) (once : ps.Nodup) (are : ∀ p ∈ ps, PortfolioOf c pid dex p) :
     (ps.map (unpaidIn c k)).sum ≤ (marketAt c k).totalPosPnl.toNat :=
-  (sane.1 ps once are k market).2.2.1
+  (sane.1 ps once are k market).2.2.2.2.1
 
 theorem gone_covers (a b : Chain) (k : Pubkey) : ∀ ps : List Pubkey,
     (ps.map (unpaidIn a k)).sum ≤
