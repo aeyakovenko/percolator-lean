@@ -18,7 +18,7 @@ def run(files):
         files = {'scripts/check_docs.py': CHECK.read_text(encoding='utf-8'),
                  'lakefile.toml': f'[[require]]\nname = "lean-svm"\nrev = "{PIN}"\n',
                  'lake-manifest.json': json.dumps({'packages': [{'name': 'lean-svm', 'rev': PIN}]}),
-                 'GOOD.md': GOOD, **files}
+                 'GOOD.md': GOOD, 'Page.lean': 'def Price.new := 0\n', **files}
         for name, text in files.items():
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -36,6 +36,9 @@ CASES = [  # file, its text, the error it must give; None if it is fine
     ('A.md', '[a](GOOD.md#gone)\n', 'missing heading: GOOD.md#gone'),
     ('A.md', '[a](#gone)\n', 'missing heading: #gone'),
     ('docs/a.md', '[a](GOOD.md)\n', 'docs/a.md:1: missing target: GOOD.md'),
+    ('A.md', '[a](scripts/check_docs.py) (`Gone`)\n[b](GOOD.md) (`Gone`)\n', None),
+    ('A.md', '[a](Page.lean) (`Price.new`)\n', None),
+    ('A.md', '[a](Page.lean) (`Gone`)\n', "name 'Gone' is not in Page.lean"),
 ]
 
 

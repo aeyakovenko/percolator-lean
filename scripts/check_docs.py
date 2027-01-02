@@ -28,6 +28,8 @@ QUOTE = re.compile(r'^(?:[ \t]*>)*')
 TABLE_SEP = re.compile(r'^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$')
 HEADING = re.compile(r'^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$')
 ANCHOR = re.compile(r'^(.*?)#L(\d+)(?:-L?(\d+))?$')
+# The name after a link to a Lean file, as in: [words](Page.lean) (`Name`)
+NAMED = re.compile(r"\s*\(`([\w.']+)`\)")
 # 0x-prefixed literals never match: the digits after 'x' are preceded by a word character.
 SHA = re.compile(r'(?<![\w])[0-9a-fA-F]{7,40}(?![\w])')
 IDENTIFIER = re.compile(r"^[A-Za-z_\u0080-\uffff][\w.'\u0080-\uffff]*$")
@@ -343,6 +345,12 @@ def main():
                 usages.append((u.start(), u[1], ref_defs[key]))
         for match in inlines:
             check_link(match.start(), match[1], match[2], True)
+            named, target = NAMED.match(masked, match.end()), doc.parent / unquote(match[2])
+            if named and target.suffix == '.lean' and target.is_file():
+                words = set(re.findall(r"[\w']+", target.read_text(encoding='utf-8')))
+                if not words.issuperset(named[1].split('.')):
+                    counts['identifiers'] += 1
+                    report(match.start(), f'name {named[1]!r} is not in {match[2]}')
         for d in defs:
             check_link(d.start(), d[1], d[2], True, normalize_label(d[1]) not in used)
         for offset, text, url in usages:
