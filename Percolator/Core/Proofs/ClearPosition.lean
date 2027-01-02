@@ -358,7 +358,7 @@ theorem closeOne_ok {s : Seen} {n : Impl.ClearPosition.Closed} (written : Proofs
       · rfl
     case contracts =>
       dsimp only
-      simp only [Empty, held, apply_ite UInt64.toNat, beq_iff_eq, or_zero, and_comm, ← gone_]
+      simp only [Empty, held, apply_ite UInt64.toNat, or_zero, and_comm, ← gone_]
       split
       · rfl
       · first
@@ -366,7 +366,7 @@ theorem closeOne_ok {s : Seen} {n : Impl.ClearPosition.Closed} (written : Proofs
           | omega
     case otherContracts =>
       dsimp only
-      simp only [Empty, apply_ite UInt64.toNat, beq_iff_eq, or_zero, and_comm]
+      simp only [Empty, apply_ite UInt64.toNat, or_zero, and_comm]
       split
       · rfl
       · rfl
