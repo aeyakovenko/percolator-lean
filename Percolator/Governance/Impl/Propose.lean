@@ -1,3 +1,4 @@
+import LeanSVM.Verify.Arguments
 import Percolator.Governance.Impl.Lock
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DslBranch
@@ -35,10 +36,17 @@ structure Opened where
 @[inline] def openWord (actionKind targetKind : UInt8) : UInt64 :=
   GOV_PROP_MAGIC.toUInt64 ||| actionKind.toUInt64 <<< 40 ||| targetKind.toUInt64 <<< 48
 
+/-- The data of op 3, after the op. -/
+arguments ProposeArgs where
+  actionKind : u8
+  targetKind : u8
+  newValue : u64
+  targetKey : pubkey
+  receiptProgram : pubkey
+
 open Propose in
-/-- Op 3. The proposal is an unused account of this program that signs, the mint is the realm's.
-    Data: `[3, actionKind, targetKind, newValue : u64, targetKey : 32, receiptProgram : 32]`. -/
-@[inline] def proposeHandler (_now : UInt64) : Handler 2 (Fin count) 75 Proposed Opened where
+/-- Op 3. The proposal is an unused account of this program that signs, the mint is the realm's. -/
+@[inline] def proposeHandler (_now : UInt64) : Handler 2 (Fin count) ProposeArgs.len Proposed Opened where
   targets := DslBranch.vec2 realm proposal
   specs := [(realm, { realmSpec with writable := true }), (proposal, {
       writable := true
@@ -54,9 +62,10 @@ open Propose in
     Query.check (← Query.same (.field realm GovRealm.mintOff) (.account mint)) GErr.mintMismatch
     let supply ← Query.word mint 36
     Query.check (supply > 0) GErr.badParams
-    let kind ← Query.argByteAt 1
+    let kind ← ProposeArgs.arg.actionKind
     Query.check (kind <= VETO) GErr.badParams
-    return ⟨kind, ← Query.argByteAt 2, ← Query.arg 3, ← argPubkey 11, ← argPubkey 43, ← readKey realm,
+    return ⟨kind, ← ProposeArgs.arg.targetKind, ← ProposeArgs.arg.newValue, ← ProposeArgs.arg.targetKey,
+      ← ProposeArgs.arg.receiptProgram, ← readKey realm,
       ← Query.word realm GovRealm.nextProposalIdOff, ← Query.word realm GovRealm.votingPeriodSlotsOff, supply⟩
   compute := fun v slot => do
     let votingEnd ← Scalar.add slot v.period

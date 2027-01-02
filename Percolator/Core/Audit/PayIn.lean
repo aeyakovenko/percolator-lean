@@ -10,7 +10,7 @@ import Percolator.Core.Program
 
 Somebody pays tokens into the dex: into a portfolio, or into the cross-margin buffer or the bankruptcy buffer of a
 market. Accounts, exactly these: dex, portfolio or market, payer (signs), token account that pays, mint, vault, token
-program. Data: `[op, amount : u64]`. The dex is only read, so it need not be writable.
+program. The dex is only read, so it need not be writable.
 
 Anybody may pay into any portfolio and any market. The program does not check that a portfolio is yours, so check it
 before you sign: what you pay into a portfolio belongs to its owner, and only they can take it out. What you pay into
@@ -69,9 +69,8 @@ def Goal.Got (kind : Goal) (old new : ByteArray) (amount hour : UInt64) : Prop :
   | .bankruptcyBuffer => Rec.Market.readBytes new =
       { Rec.Market.readBytes old with bankruptcyBuffer := (Rec.Market.readBytes old).bankruptcyBuffer + amount }
 
-svm_call Call (kind : Goal) accounts Deposit entry Core.program opcode kind.op records dex : Rec.Dex
-
-def Call.amount {kind : Goal} (d : Call kind) : UInt64 := byteArrayReadU64 d.ix 1
+svm_call Call (kind : Goal) accounts Deposit arguments DepositArgs entry Core.program
+  opcode kind.op records dex : Rec.Dex
 
 /-! ### When it works -/
 
@@ -82,7 +81,7 @@ def Call.BufferFits {kind : Goal} (d : Call kind) : Prop :=
   m.crossMarginBuffer.toNat + m.crossMarginLent.toNat + d.amount.toNat ≤ most
 
 def Call.Allowed {kind : Goal} (d : Call kind) : Prop :=
-  d.metas.length = Deposit.count ∧ d.Distinct ∧ 9 ≤ d.ix.size ∧
+  d.metas.length = Deposit.count ∧ d.Distinct ∧ d.DataComplete ∧
   d.goal.writable ∧ d.source.writable ∧ d.vault.writable ∧
   IsRecord d.dex.old d.pid Rec.Dex.size Rec.Dex.marker ∧ kind.Takes d.goal.old d.pid d.dex.key ∧
   d.payer.signed ∧

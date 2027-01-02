@@ -5,15 +5,14 @@ import Percolator.GovernanceModule
 /-!
 # Op 3: CreateProposal
 
-A proposal says what should change, and until when the coins of the realm can vote on it. Data: the op, the kind of
-action, the kind of target, the new value (8 bytes), the target (32 bytes), the receipt program (32 bytes).
+A proposal says what should change, and until when the coins of the realm can vote on it.
 -/
 set_option autoImplicit false
 
 namespace Percolator.Governance.Audit
 open LeanSVM LeanSVM.Verify Percolator.GovernanceModule
 
-svm_call Propose accounts GovernanceModule.Propose entry dispatch opcode 3
+svm_call Propose accounts GovernanceModule.Propose arguments GovernanceModule.ProposeArgs entry dispatch opcode 3
   records realm : GovRealm, proposal : GovProposal
 
 /-- The four kinds of proposals. -/
@@ -24,7 +23,7 @@ proposal at any time, for the rent of its account. So a list of proposals can be
 any vote or what passes. -/
 structure Propose.Allowed (d : Propose) : Prop where
   accounts : d.metas.length = 3 ∧ d.Distinct
-  data : 75 ≤ d.ix.size ∧ IsKind (byteArrayRead d.ix 1)
+  data : d.DataComplete ∧ IsKind d.actionKind
   realm : d.realm.writable ∧ IsRecord d.realm.old d.pid GovRealm.size GOV_REALM_MAGIC
   /-- An unused account of this program that signs, so nobody can write over the proposal of somebody else. -/
   proposal : d.proposal.signed ∧ d.proposal.writable ∧ IsRecord d.proposal.old d.pid GovProposal.size 0
@@ -44,8 +43,8 @@ particular no other proposal and nothing else in the realm, and no other program
 def Propose.Effect : Prop := ∀ d : Propose, d.ok →
   d.proposal.after =
     { magic := GOV_PROP_MAGIC, passed := 0, realm := d.realm.key, proposalId := d.realm.before.nextProposalId
-      actionKind := byteArrayRead d.ix 1, targetKind := byteArrayRead d.ix 2, newValue := byteArrayReadU64 d.ix 3
-      targetKey := byteArrayReadPubkey d.ix 11, receiptProgram := byteArrayReadPubkey d.ix 43
+      actionKind := d.actionKind, targetKind := d.targetKind, newValue := d.newValue
+      targetKey := d.targetKey, receiptProgram := d.receiptProgram
       votingEndSlot := d.c.slot + d.realm.before.votingPeriodSlots, snapshotSupply := d.mint.old.splSupply
       yesVotes := 0 } ∧
   d.realm.after = { d.realm.before with nextProposalId := d.realm.before.nextProposalId + 1 } ∧

@@ -1,4 +1,5 @@
 import LeanSVM.Svm.AccountsMacro
+import LeanSVM.Verify.Arguments
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.HandlerForm
@@ -42,15 +43,21 @@ open Deposit in
   decimals := Seen.decimals
   programs := .classic
 
+/-- The data of ops 6, 8 and 24, after the op. -/
+arguments DepositArgs where
+  amount : u64
+
 open Deposit in
-/-- Ops 6, 8 and 24. Data: `[op, amount : u64]`. `record` is what the account `goal` must be, `dexOfGoal` and `open_`
+/-- Ops 6, 8 and 24. `record` is what the account `goal` must be, `dexOfGoal` and `open_`
     ask about it and `held` is the sum that grows.
     `set` writes it, from what `more` read, the amount and the new sum. -/
 @[inline] def pay {ε : Type} (op : UInt8) (record : AccountSpec (Fin Deposit.count))
-    (dexOfGoal : Query (Fin Deposit.count) 9 Bool) (open_ : Query (Fin Deposit.count) 9 Unit)
-    (held : Query (Fin Deposit.count) 9 UInt64) (more : Query (Fin Deposit.count) 9 ε)
+    (dexOfGoal : Query (Fin Deposit.count) DepositArgs.len.toNat Bool)
+    (open_ : Query (Fin Deposit.count) DepositArgs.len.toNat Unit)
+    (held : Query (Fin Deposit.count) DepositArgs.len.toNat UInt64)
+    (more : Query (Fin Deposit.count) DepositArgs.len.toNat ε)
     (set : ε → UInt64 → UInt64 → Writes) (_ : UInt64) :
-    Handler 1 (Fin Deposit.count) 9 (Seen ε) UInt64 where
+    Handler 1 (Fin Deposit.count) DepositArgs.len (Seen ε) UInt64 where
   targets  := fun _ => goal
   specs    := [(payer, { signer := true }), (dex, Dex.account {}), (goal, record)]
   errAlias := PErr.aliasedAccounts
@@ -62,7 +69,7 @@ open Deposit in
     -- an account without lamports is gone after the transaction, with its tokens
     requireLamports source
     requireLamports vault
-    let amount ← arg 1
+    let amount ← DepositArgs.arg.amount
     Query.check (amount > 0) PErr.invalidParams
     return ⟨amount, ← held, ← Dex.q.decimals dex, ← more⟩
   compute  := fun v _ => Scalar.add v.held v.amount
@@ -72,12 +79,12 @@ open Deposit in
 
 open Deposit in
 /-- A pot of a market is paid into until the market is resolved. -/
-@[inline] def notResolved : Query (Fin Deposit.count) 9 Unit := do
+@[inline] def notResolved : Query (Fin Deposit.count) DepositArgs.len.toNat Unit := do
   let status ← Market.q.status goal
   Query.check (status == STATUS_ACTIVE || status == STATUS_WINDDOWN) PErr.invalidStatus
 
 open Deposit in
-@[inline] def collateral (now : UInt64) : Handler 1 (Fin Deposit.count) 9 (Seen Unit) UInt64 :=
+@[inline] def collateral (now : UInt64) : Handler 1 (Fin Deposit.count) DepositArgs.len (Seen Unit) UInt64 :=
   pay IxOp.depositCollateral (Portfolio.accountOf Rec.Portfolio.accountSize { writable := true })
     (same (Portfolio.q.dex goal) (.account dex)) (Pure.pure ()) (Portfolio.q.capital goal)
     (Pure.pure ()) (fun _ _ v => Portfolio.Put.writes (.capital v) (.put 0 Rec.Portfolio.cleanWord .nil)) now
@@ -85,16 +92,16 @@ open Deposit in
 open Deposit in
 /-- What a deposit into the cross-margin buffer reads of the new money, and the hour of the clock.
     The buffer and what it has lent stay within one field together, so that the money that counts can be counted. -/
-@[inline] def newMoneyNow (hour : UInt64) : Query (Fin Deposit.count) 9 (NewMoney × UInt64) := do
+@[inline] def newMoneyNow (hour : UInt64) : Query (Fin Deposit.count) DepositArgs.len.toNat (NewMoney × UInt64) := do
   let lent ← Market.q.crossMarginLent goal
   let buffer ← Market.q.crossMarginBuffer goal
-  Query.check ((← arg 1) ≤ Settle.excess (Settle.excess Settle.most lent) buffer) PErr.invalidParams
+  Query.check ((← DepositArgs.arg.amount) ≤ Settle.excess (Settle.excess Settle.most lent) buffer) PErr.invalidParams
   return (⟨← Market.q.newMoney goal, ← Market.q.newNow goal, ← Market.q.newWindow goal⟩, hour)
 
 open Deposit in
 /-- Op 8. What is deposited is new money. -/
 @[inline] def crossMarginBuffer (clock : Handler.ClockNow) :
-    Handler 1 (Fin Deposit.count) 9 (Seen (NewMoney × UInt64)) UInt64 :=
+    Handler 1 (Fin Deposit.count) DepositArgs.len (Seen (NewMoney × UInt64)) UInt64 :=
   pay IxOp.depositCrossMarginBuffer (Market.account { writable := true }) (same (Market.q.dex goal) (.account dex))
     notResolved (Market.q.crossMarginBuffer goal) (newMoneyNow (clock.unixTime / 3600))
     (fun n amount sum =>
@@ -103,7 +110,7 @@ open Deposit in
     clock.slot
 
 open Deposit in
-@[inline] def bankruptcyBuffer (now : UInt64) : Handler 1 (Fin Deposit.count) 9 (Seen Unit) UInt64 :=
+@[inline] def bankruptcyBuffer (now : UInt64) : Handler 1 (Fin Deposit.count) DepositArgs.len (Seen Unit) UInt64 :=
   pay IxOp.depositBankruptcyBuffer (Market.account { writable := true }) (same (Market.q.dex goal) (.account dex))
     notResolved (Market.q.bankruptcyBuffer goal) (Pure.pure ())
     (fun _ _ v => Market.set [.bankruptcyBuffer v]) now
