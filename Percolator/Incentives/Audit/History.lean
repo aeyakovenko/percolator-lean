@@ -88,7 +88,8 @@ def RatesWithinWhole : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey)
   IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
   (configAt c cfg).activeMintBps.toNat ≤ FULL ∧ (configAt c cfg).pendingMintBps.toNat ≤ FULL
 
-/-- A distributor has at most as many targets as it was started for, and never more than 1,024. -/
+/-- A distributor has at most as many targets as it was started for, and never more than 1,024.
+For what the limit counts, see op 0 (`Audit/Init.lean`). -/
 def TargetsWithinMax : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Reached entry dep c →
   IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
   (configAt c cfg).targetCount.toNat ≤ (configAt c cfg).maxTargets.toNat ∧ (configAt c cfg).maxTargets.toNat ≤ 1024

@@ -20,7 +20,10 @@ svm_call Init accounts InitAcc entry entry opcode 0
 
 Data: `[0, initMint, ramp, terminal, epochLen, delay, maxTargets : u64, govProgram, govRealm : 32]`. The client has
 made `cfg` with the System program (owned by this program, of the record's size), and it signs. `Init.Effect` states
-every field, so nothing that was in it stays. -/
+every field, so nothing that was in it stays.
+
+`maxTargets` limits how many targets can ever be added, apart from vetoed ones. A target voted down to 0 keeps its
+place, and a later vote can raise it again. -/
 
 /-- The mint is a classic SPL mint that only the program's address `auth` can mint, and nobody can freeze. -/
 def Init.MintReady (d : Init) : Prop :=
