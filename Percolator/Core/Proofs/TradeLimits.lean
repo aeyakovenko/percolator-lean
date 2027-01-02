@@ -77,7 +77,7 @@ theorem payGains_kept {t : Impl.Settle.Terms} {p : Impl.Settle.Pool} {x : Impl.S
   have back := Proofs.TradeBook.backing_toNat p
   have most : limit.toNat ≤ (p.crossMarginBuffer.toNat + p.lent.toNat) * t.lendBps.toNat / 10000 := by
     rw [share]
-    exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (by omega))
+    exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (by rw [Proofs.Settle.excess_toNat]; omega))
   have covered : paid.toNat ≤ funds.toNat := by
     by_cases can : (t.active && decide (p.owed ≤ funds)) = true
     · have c := can

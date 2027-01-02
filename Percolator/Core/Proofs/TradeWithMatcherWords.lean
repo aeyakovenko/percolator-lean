@@ -24,7 +24,7 @@ def fillIn (s : SvmState) (i : Ptr) : Scalar Filled :=
       s.readU64 (i + 96), s.readU64 (i + 104), s.readU64 (i + 128), s.readU64 (i + 136), s.readU64 (i + 144),
       s.readU64 (i + 320), s.readU64 (i + 328), s.readU64 (i + 336), s.readU64 (i + 344), s.readU64 (i + 352),
       s.readU64 (i + 368), s.readU64 (i + 376), s.readU64 (i + 384), s.readU64 (i + 48), s.readU64 (i + 400),
-      s.readU64 (i + 56), s.readU64 (i + 64)⟩
+      s.readU64 (i + 56), s.readU64 (i + 64), s.readU64 (i + 392)⟩
     (positionOf (s.readU64 (i + 160)) (s.readU64 (i + 168)) (s.readU64 (i + 176)) (s.readU64 (i + 184))
       (s.readU64 (i + 192)) (s.readU64 (i + 200)) (s.readU64 (i + 208)) (s.readU64 (i + 216)))
     (positionOf (s.readU64 (i + 240)) (s.readU64 (i + 248)) (s.readU64 (i + 256)) (s.readU64 (i + 264))
@@ -57,7 +57,7 @@ theorem fillWords_run (i o : Ptr) (s : SvmState) :
 def roomWords (s : SvmState) (run leg ans d rt rm : Ptr) : Contract.Words :=
   copied s d [(304, 0), (320, 8), (336, 16), (312, 24), (328, 32), (344, 40), (360, 80), (368, 88), (376, 96),
     (384, 104), (352, 128), (400, 136), (296, 144), (280, 320), (208, 328), (216, 336), (256, 344), (0, 352),
-    (232, 368), (248, 376), (240, 384), (288, 400), (264, 408), (272, 48), (440, 56), (448, 64)] ++
+    (232, 368), (248, 376), (240, 384), (288, 400), (264, 408), (272, 48), (440, 56), (448, 64), (496, 392)] ++
   copied s run [(264, 72)] ++
   copied s d [(472, 112), (480, 120)] ++
   copied s rt [(0, 160), (48, 168), (96, 176), (56, 184), (64, 192), (72, 200), (80, 208), (88, 216)] ++
@@ -169,7 +169,8 @@ theorem in_marketB (s : SvmState) (buf run leg ans d rt rm : Ptr) (top64 : buf.t
     r.readU64 (buf + 48) = s.readU64 (d + 272) ∧
     r.readU64 (buf + 400) = s.readU64 (d + 288) ∧
     r.readU64 (buf + 56) = s.readU64 (d + 440) ∧
-    r.readU64 (buf + 64) = s.readU64 (d + 448) := by
+    r.readU64 (buf + 64) = s.readU64 (d + 448) ∧
+    r.readU64 (buf + 392) = s.readU64 (d + 496) := by
   intro r
   have look := room_read s buf run leg ans d rt rm top64 inside
   simp only [r]
@@ -185,7 +186,8 @@ theorem in_marketB (s : SvmState) (buf run leg ans d rt rm : Ptr) (top64 : buf.t
     look 48 (s.readU64 (d + 272)) (by decide) (by decide) rfl,
     look 400 (s.readU64 (d + 288)) (by decide) (by decide) rfl,
     look 56 (s.readU64 (d + 440)) (by decide) (by decide) rfl,
-    look 64 (s.readU64 (d + 448)) (by decide) (by decide) rfl⟩
+    look 64 (s.readU64 (d + 448)) (by decide) (by decide) rfl,
+    look 392 (s.readU64 (d + 496)) (by decide) (by decide) rfl⟩
 
 theorem in_market (s : SvmState) (buf run leg ans d rt rm : Ptr) (top64 : buf.toNat + 944 < 2 ^ 64)
     (inside : ∀ f ∈ roomWords s run leg ans d rt rm, f.1.toNat + 8 ≤ 944) :
@@ -196,22 +198,22 @@ theorem in_market (s : SvmState) (buf run leg ans d rt rm : Ptr) (top64 : buf.to
       r.readU64 (buf + 128), r.readU64 (buf + 136), r.readU64 (buf + 144), r.readU64 (buf + 320),
       r.readU64 (buf + 328), r.readU64 (buf + 336), r.readU64 (buf + 344), r.readU64 (buf + 352),
       r.readU64 (buf + 368), r.readU64 (buf + 376), r.readU64 (buf + 384), r.readU64 (buf + 48),
-      r.readU64 (buf + 400), r.readU64 (buf + 56), r.readU64 (buf + 64)⟩ : Market) =
+      r.readU64 (buf + 400), r.readU64 (buf + 56), r.readU64 (buf + 64), r.readU64 (buf + 392)⟩ : Market) =
       (⟨s.readU64 (d + 304), s.readU64 (d + 320), s.readU64 (d + 336), s.readU64 (d + 472),
           s.readU64 (d + 312), s.readU64 (d + 328), s.readU64 (d + 344), s.readU64 (d + 480),
           s.readU64 (d + 360), s.readU64 (d + 368), s.readU64 (d + 376), s.readU64 (d + 384),
           s.readU64 (d + 352), s.readU64 (d + 400), s.readU64 (d + 296), s.readU64 (d + 280),
           s.readU64 (d + 208), s.readU64 (d + 216), s.readU64 (d + 256), s.readU64 (d + 0),
           s.readU64 (d + 232), s.readU64 (d + 248), s.readU64 (d + 240), s.readU64 (d + 272),
-          s.readU64 (d + 288), s.readU64 (d + 440), s.readU64 (d + 448)⟩ : Market) := by
+          s.readU64 (d + 288), s.readU64 (d + 440), s.readU64 (d + 448), s.readU64 (d + 496)⟩ : Market) := by
   intro r
   obtain ⟨h0, h8, h16, h112, h24, h32, h40, h120, h80, h88, h96, h104, h128, h136⟩ := in_marketA s buf run leg
     ans d rt rm top64 inside
-  obtain ⟨h144, h320, h328, h336, h344, h352, h368, h376, h384, h48, h400, h56, h64⟩ := in_marketB s buf run leg
+  obtain ⟨h144, h320, h328, h336, h344, h352, h368, h376, h384, h48, h400, h56, h64, h392⟩ := in_marketB s buf run leg
     ans d rt rm top64 inside
   simp only [r]
   rw [h0, h8, h16, h112, h24, h32, h40, h120, h80, h88, h96, h104, h128, h136, h144, h320, h328, h336, h344,
-    h352, h368, h376, h384, h48, h400, h56, h64]
+    h352, h368, h376, h384, h48, h400, h56, h64, h392]
 
 theorem in_taker (s : SvmState) (buf run leg ans d rt rm : Ptr) (top64 : buf.toNat + 944 < 2 ^ 64)
     (inside : ∀ f ∈ roomWords s run leg ans d rt rm, f.1.toNat + 8 ≤ 944) :
@@ -263,7 +265,7 @@ theorem in_calc (s : SvmState) (buf run leg ans d rt rm : Ptr) (top64 : buf.toNa
           s.readU64 (d + 352), s.readU64 (d + 400), s.readU64 (d + 296), s.readU64 (d + 280),
           s.readU64 (d + 208), s.readU64 (d + 216), s.readU64 (d + 256), s.readU64 (d + 0),
           s.readU64 (d + 232), s.readU64 (d + 248), s.readU64 (d + 240), s.readU64 (d + 272),
-          s.readU64 (d + 288), s.readU64 (d + 440), s.readU64 (d + 448)⟩
+          s.readU64 (d + 288), s.readU64 (d + 440), s.readU64 (d + 448), s.readU64 (d + 496)⟩
         (positionOf (s.readU64 (rt + 0)) (s.readU64 (rt + 48)) (s.readU64 (rt + 96)) (s.readU64 (rt + 56))
           (s.readU64 (rt + 64)) (s.readU64 (rt + 72)) (s.readU64 (rt + 80)) (s.readU64 (rt + 88)))
         (positionOf (s.readU64 (rm + 0)) (s.readU64 (rm + 48)) (s.readU64 (rm + 96)) (s.readU64 (rm + 56))

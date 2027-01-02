@@ -91,7 +91,7 @@ theorem counts_of {c : Chain} {p k : Pubkey} {y : Position} (oneSide : y.long = 
     · rw [ite_eq_left s, count1 _ b]
     · rw [s, ite_eq_right d.2.1, b, count0]
   · rw [one]
-    unfold open1 counted
+    unfold open1 TradeEffects.counted
     have sum : (y.long + y.short).toNat = 0 ↔ y.long = 0 ∧ y.short = 0 := by
       constructor
       · intro h

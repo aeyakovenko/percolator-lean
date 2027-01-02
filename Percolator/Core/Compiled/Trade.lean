@@ -43,7 +43,7 @@ Words of the input of `calcF`: 0.. the market, 20.. the taker's record, 30.. the
 @[inline] def marketAt (i : Ptr) : SolanaM Market := do
   return ⟨← w i 0, ← w i 1, ← w i 2, ← w i 14, ← w i 3, ← w i 4, ← w i 5, ← w i 15, ← w i 10, ← w i 11, ← w i 12, ← w i 13, ← w i 16,
     ← w i 17, ← w i 18, ← w i 40, ← w i 41, ← w i 42, ← w i 43, ← w i 44, ← w i 46, ← w i 47, ← w i 48,
-    ← w i 6, ← w i 50, ← w i 7, ← w i 8, ← w i 14⟩
+    ← w i 6, ← w i 50, ← w i 7, ← w i 8, ← w i 49⟩
 @[inline] def putPosition (o : Ptr) (n : UInt64) (x : Position) : SolanaM Unit := do
   p o n (1 + TradeFill.pick x.long 256 (TradeFill.pick x.short 512 0)); p o (n+1) (x.long + x.short)
   p o (n+2) x.factor; p o (n+3) x.entryK; p o (n+4) x.unpaid; p o (n+5) x.mm; p o (n+6) x.im; p o (n+7) x.lock
@@ -124,7 +124,7 @@ Words of the input of `calcF`: 0.. the market, 20.. the taker's record, 30.. the
   copyWords d room
     [(304, 0), (320, 8), (336, 16), (312, 24), (328, 32), (344, 40), (360, 80), (368, 88), (376, 96), (384, 104),
     (352, 128), (400, 136), (296, 144), (280, 320), (208, 328), (216, 336), (256, 344), (0, 352), (232, 368),
-    (248, 376), (240, 384), (288, 400), (264, 408), (272, 48), (440, 56), (448, 64), (496, 112)]
+    (248, 376), (240, 384), (288, 400), (264, 408), (272, 48), (440, 56), (448, 64), (496, 392)]
   copyWords run room [(264, 72)]
   copyWords d room [(472, 112), (480, 120)]
   copyWords rt room [(0, 160), (48, 168), (96, 176), (56, 184), (64, 192), (72, 200), (80, 208), (88, 216)]
