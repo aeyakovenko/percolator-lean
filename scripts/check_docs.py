@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check root Markdown source anchors, compiler pins, and wording (stdlib only).
+"""Check the links, source anchors, compiler pins and wording of the Markdown files in the root and docs/ (stdlib only).
 
 Run from any directory: python3 /path/to/repo/scripts/check_docs.py
 Lean namespace prefixes in labels are allowed to be implicit in declarations.
@@ -26,6 +26,7 @@ FENCE_CLOSE = re.compile(r'^[ \t]*(?:(?:>|' + MARKER + r'(?=[ \t]))[ \t]*)*(`{3,
 LIST_ITEM = re.compile(r'^(?:[ \t]*>[ \t]*)*[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]|$)')
 QUOTE = re.compile(r'^(?:[ \t]*>)*')
 TABLE_SEP = re.compile(r'^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$')
+HEADING = re.compile(r'^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$')
 ANCHOR = re.compile(r'^(.*?)#L(\d+)(?:-L?(\d+))?$')
 # 0x-prefixed literals never match: the digits after 'x' are preceded by a word character.
 SHA = re.compile(r'(?<![\w])[0-9a-fA-F]{7,40}(?![\w])')
@@ -54,6 +55,20 @@ def pinned_sha():
     if pins != manifest or not re.fullmatch(r'[0-9a-f]{40}', pins[0] or ''):
         raise ValueError(f'Lake lean-svm pin mismatch: {pins} vs {manifest}')
     return pins[0]
+
+
+def headings(source):
+    """The anchors that GitHub gives the `#` headings of a Markdown file."""
+    found, seen = set(), {}
+    for line in mask_fences(source).splitlines():
+        heading = HEADING.match(line)
+        if not heading:
+            continue
+        text = INLINE.sub(lambda m: m[1], heading[1]).strip().lower()
+        slug = re.sub(r'[^\w\- ]', '', text).replace(' ', '-')
+        seen[slug] = seen.get(slug, -1) + 1
+        found.add(f'{slug}-{seen[slug]}' if seen[slug] else slug)
+    return found
 
 
 def normalize_label(label):
@@ -182,20 +197,20 @@ def sha_contexts(masked):
 
 def main():
     errors = []
-    counts = dict(anchors=0, sha=0, oob=0, identifiers=0, drift=0)
+    counts = dict(links=0, anchors=0, sha=0, oob=0, identifiers=0, drift=0)
     try:
         pin = pinned_sha()
     except (OSError, ValueError, KeyError) as exc:
         print(f'ERROR: {exc}')
         return 1
     cache = {}
-    docs = sorted(ROOT.glob('*.md'))
+    docs = sorted([*ROOT.glob('*.md'), *(ROOT / 'docs').rglob('*.md')])
     for doc in docs:
         source = doc.read_text(encoding='utf-8')
 
         def report(offset, message):
             line = source.count('\n', 0, offset) + 1
-            errors.append(f'{doc.name}:{line}: {message}')
+            errors.append(f'{doc.relative_to(ROOT).as_posix()}:{line}: {message}')
 
         forbidden = re.compile(r'\b' + 'r' + r'ug(?:ged|-free)?\b', re.I)
         for match in forbidden.finditer(source):
@@ -232,8 +247,18 @@ def main():
                 return
             anchor = ANCHOR.fullmatch(url)
             if not anchor:
-                if '#L' in url:
+                if re.search(r'#L\d', url):
                     fail(f'malformed line anchor: {url}')
+                    return
+                path, _, heading = url.partition('#')
+                target = doc.parent / unquote(path) if path else doc
+                if primary:
+                    counts['links'] += 1
+                if not target.exists():
+                    fail(f'missing target: {path}')
+                elif heading and target.suffix == '.md' and unquote(heading) not in headings(
+                        target.read_text(encoding='utf-8')):
+                    fail(f'missing heading: {url}')
                 return
             if primary:
                 counts['anchors'] += 1
@@ -326,7 +351,7 @@ def main():
         print('ERROR: ' + error)
     status = 'OK' if not errors else 'FAIL'
     print(f"TOTAL_ANCHORS={counts['anchors']} {status}, SHA={pin} {status} "
-          f"(SHA_REFERENCES={counts['sha']}, MARKDOWN_FILES={len(docs)})")
+          f"(SHA_REFERENCES={counts['sha']}, MARKDOWN_FILES={len(docs)}, LINKS={counts['links']})")
     print(f"ERRORS={len(errors)}, OOB_ANCHORS={counts['oob']}, "
           f"MISMATCHED_IDENTIFIERS={counts['identifiers']}, SHA_DRIFT={counts['drift']}")
     return int(bool(errors))
