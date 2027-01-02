@@ -278,6 +278,54 @@ theorem lockStaysWithSize_holds : LockStaysWithSize := lockStaysWithSize lockOpS
 
 end Percolator.Core.Proofs.Lock
 
+namespace Percolator.Core.Proofs.Lent
+
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core
+open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
+
+/-- A new row of the table makes this fail until it has its own. -/
+theorem heldOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, op ≠ IxOp.updateOracle → HeldOpStep op := by
+  intro op listed other
+  obtain ⟨⟨_, run⟩, member, rfl⟩ := List.mem_map.mp listed
+  simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
+  rcases member with ⟨rfl, -⟩ |
+      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
+    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
+    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+  all_goals first
+    | exact absurd rfl other
+    | exact initDex_heldStep
+    | exact createMarket_heldStep
+    | exact newPfl_heldStep
+    | exact deposit_held .portfolio
+    | exact withdraw_heldStep
+    | exact deposit_held .crossMarginBuffer
+    | exact potPayout_held .crossMarginBuffer
+    | exact refresh_heldStep
+    | exact TradeSignedAttempts.laterRows.held
+    | exact liquidate_heldStep
+    | exact clear_heldStep
+    | exact windDown_heldStep
+    | exact TakeoverAttempts.laterRows.held
+    | exact resolve_heldStep
+    | exact claim_heldStep
+    | exact closePortfolio_heldStep
+    | exact closeEmptied_heldStep
+    | exact potPayout_held .reward
+    | exact matcher_heldStep
+    | exact TradeWithMatcherAttempts.laterRows.held
+    | exact deposit_held .bankruptcyBuffer
+    | exact potPayout_held .bankruptcyBuffer
+    | exact closeMarket_heldStep
+
+/-- **Headline: in a market that never had a bankruptcy, nothing was won.** -/
+theorem nothingWonWithoutABankruptcy : NothingWonWithoutABankruptcy :=
+  nothingWon_of Never.opsStep heldOpSteps
+
+end Percolator.Core.Proofs.Lent
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lent.nothingWonWithoutABankruptcy"
+
 namespace Percolator.Core.Proofs.Lend
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl

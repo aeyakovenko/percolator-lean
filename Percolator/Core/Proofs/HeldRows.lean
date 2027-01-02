@@ -18,9 +18,9 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
 
 /-- A handler keeps it in the whole transaction if it does so before empty accounts are removed. -/
-theorem held_of_listed {op : UInt8} {run : Ptr → SolanaM Unit}
+theorem held_of_committed {op : UInt8} {run : Ptr → SolanaM Unit}
     (routed : Attempt.Routes Percolator.Core.program op run)
-    (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex k, (∀ x, Sane d.c d.pid x) →
+    (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex k, (∀ x, Sane d.c d.pid x) → (∀ x, Sane d.committed d.pid x) →
       Listed d.c d.pid dex k → (MarketOf d.c d.pid dex k → Uncut (marketAt d.c k)) →
       (MarketOf d.after d.pid dex k → Uncut (marketAt d.after k)) → Held d.c d.pid dex k → Held d.after d.pid dex k) :
     HeldOpStep op := by
@@ -40,10 +40,18 @@ theorem held_of_listed {op : UInt8} {run : Ptr → SolanaM Unit}
     refine new ?_
     unfold MarketOf at is ⊢
     rwa [eq, record]
-  have held_ := each d ok dex k (fun x => by rw [pid, same]; exact sane x) (by rw [pid, same]; exact listed)
+  have held_ := each d ok dex k (fun x => by rw [pid, same]; exact sane x) (fun x => by rw [pid]; exact saneAfter x) (by rw [pid, same]; exact listed)
     (by rw [pid, same]; exact old)
   rw [d.after_eq ok, pid, same] at held_
   exact held_committed (saneAfter dex) back (held_ back was)
+
+theorem held_of_listed {op : UInt8} {run : Ptr → SolanaM Unit}
+    (routed : Attempt.Routes Percolator.Core.program op run)
+    (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex k, (∀ x, Sane d.c d.pid x) →
+      Listed d.c d.pid dex k → (MarketOf d.c d.pid dex k → Uncut (marketAt d.c k)) →
+      (MarketOf d.after d.pid dex k → Uncut (marketAt d.after k)) → Held d.c d.pid dex k → Held d.after d.pid dex k) :
+    HeldOpStep op :=
+  held_of_committed routed fun d ok dex k sane _ => each d ok dex k sane
 
 theorem held_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
     (routed : Attempt.Routes Percolator.Core.program op run)

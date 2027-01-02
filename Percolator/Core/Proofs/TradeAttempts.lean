@@ -2,6 +2,9 @@ import Percolator.Core.Proofs.ApartTrade
 import Percolator.Core.Proofs.BankruptcyBufferStep
 import Percolator.Core.Proofs.CoveredTrade
 import Percolator.Core.Proofs.GainsTrade
+import Percolator.Core.Proofs.HeldRows
+import Percolator.Core.Proofs.HeldTakeover
+import Percolator.Core.Proofs.HeldTrade
 import Percolator.Core.Proofs.LentHandler
 import Percolator.Core.Proofs.CrossMarginTotalStep
 import Percolator.Core.Proofs.FinishedStep
@@ -66,6 +69,9 @@ structure Inside (d : Attempt run op 0) (dex : Pubkey) : Prop where
     Audit.NoRugText.backed d.c k ps ≤ Audit.NoRugText.backed d.committed k ps +
       (ps.map fun p => Audit.NoRugText.paid d.c d.committed k p + Audit.NoRugText.lost d.c d.committed k p).sum
   left : ∀ p, PortfolioOf d.c d.pid dex p → Untouch.Stranger op d.c p d.metas d.sg → Untouch.Left d.c d.committed p
+  held : ∀ k, Sane d.committed d.pid dex → (MarketOf d.c d.pid dex k → Audit.Headline.Uncut (marketAt d.c k)) →
+    (MarketOf d.committed d.pid dex k → Audit.Headline.Uncut (marketAt d.committed k)) →
+    Lent.Held d.c d.pid dex k → Lent.Held d.committed d.pid dex k
 
 /-- In every other DEX nothing changes. -/
 private theorem other {d : Attempt run op 0} (ok : d.ok) {home dex : Pubkey} (others : OthersStay d.c d.after d.pid home)
@@ -81,7 +87,7 @@ private theorem other {d : Attempt run op 0} (ok : d.ok) {home dex : Pubkey} (ot
     · rw [h.2.1]
       decide
   refine ⟨fun k _ is => ?_, fun k is => ?_, fun k is falls => ?_, fun p is => ?_, fun p is => ?_, fun p is => ?_,
-    fun k ps market once are => ?_, fun p is _ => ?_⟩
+    fun k ps market once are => ?_, fun p is _ => ?_, fun k saneEnd old new was => ?_⟩
   · exact .data (congrArg (·.data) (same k (.inl is)))
   · exact .data (congrArg (·.data) (same k (.inl is)))
   · have eq := same k (.inl is)
@@ -99,6 +105,35 @@ private theorem other {d : Attempt run op 0} (ok : d.ok) {home dex : Pubkey} (ot
     rw [same k (.inl market)]
     exact Nat.min_le_right _ _
   · exact Untouch.same_data (congrArg (·.data) (same p (.inr is)))
+  · -- what is a record of this DEX at the end is as it was
+    have back : ∀ a, MarketOf d.committed d.pid dex a ∨ PortfolioOf d.committed d.pid dex a →
+        d.committed.acctOrEmpty a = d.c.acctOrEmpty a := fun a is => by
+      have eq : d.committed.acctOrEmpty a = d.after.acctOrEmpty a := by
+        rw [d.after_eq ok]
+        exact Lent.committed_acct (c := d.c) saneEnd (is.imp id .inl)
+      refine eq.trans (others dex a ne (.inr ?_))
+      unfold OtherDexes.RecordOf MarketOf PortfolioOf marketAt portfolioAt at *
+      rw [← eq]
+      exact is.imp id .inl
+    have kept : ∀ a, d.committed.acctOrEmpty a = d.c.acctOrEmpty a → Lent.held d.committed a k = Lent.held d.c a k :=
+      fun a eq => by
+        unfold Lent.held Audit.Headline.sided positions
+        rw [eq]
+    refine Lent.held_keeps was (fun is => ?_) old new (fun a => ⟨fun isP _ => ?_, fun isP _ => ?_⟩)
+    · have view : marketAt d.committed k = marketAt d.c k := by
+        unfold marketAt
+        rw [back k (.inl is)]
+      refine ⟨?_, by rw [view], by rw [view]⟩
+      unfold MarketOf at is ⊢
+      rwa [back k (.inl is), view] at is
+    · have eq := same a (.inr isP)
+      refine ⟨?_, kept a eq⟩
+      unfold PortfolioOf portfolioAt at isP ⊢
+      rwa [eq]
+    · have eq := back a (.inr isP)
+      refine ⟨?_, kept a eq⟩
+      unfold PortfolioOf portfolioAt at isP ⊢
+      rwa [eq] at isP
 
 theorem Trades.inside {d : Attempt run op 0} (shows : Trades d) (ok : d.ok)
     (silent : op ≠ IxOp.tradeWithMatcher → d.calls = []) (dex : Pubkey)
@@ -117,7 +152,8 @@ theorem Trades.inside {d : Attempt run op 0} (shows : Trades d) (ok : d.ok)
   refine ⟨fun k _ is => BankruptcyBuffer.trade done is, fun k is => CrossMarginTotal.trade done sane is,
       fun k is falls => ?_,
     fun p is => OwnerOnly.trade done is, fun p is => ?_, fun p is => NoRug.trade_settles done sane is,
-    fun k ps market once are => NoRug.trade_gains done sane market once are, fun p is stranger => ?_⟩
+    fun k ps market once are => NoRug.trade_gains done sane market once are, fun p is stranger => ?_,
+    fun k _ old new was => Lent.held_traded done sane k old new was⟩
   · obtain ⟨p, one, isP, held⟩ := TradeDone.paysOnlyItsOwn done is falls
     obtain ⟨metas, sg, data, calls, entry, a, b⟩ := signed.named
     cases entry
@@ -153,7 +189,10 @@ theorem Takes.inside {d : Attempt run op 0} (shows : Takes d) (ok : d.ok) (dex :
     lock := lock
     settles := fun p is => NoRug.takeover_settles done sane is
     gains := fun k ps market once are => NoRug.takeover_gains done sane market once are
-    left := fun p is stranger => left p is stranger.1 stranger.2.2 }
+    left := fun p is stranger => left p is stranger.1 stranger.2.2
+    held := fun k saneEnd old new was => by
+      subst same
+      exact Lent.held_taken done sane saneEnd k old new was }
 
 /-! ### Rows that know every DEX to be sane -/
 
@@ -236,6 +275,7 @@ structure LaterRows (run : Ptr → SolanaM Unit) (op : UInt8) : Prop where
   covered : ∀ d : Attempt run op 0, d.ok → Covered.Keeps d
   finished : Finished.FinishedOpStep op
   growth : GrowthOpStep op
+  held : Lent.HeldOpStep op
   crossMarginTotal : CrossMarginTotal.CrossMarginTotalOpStep op
   lend : ∀ d : Attempt run op 0, d.ok → Lend.Keeps d
   lent : Lent.LentOpStep op
@@ -265,6 +305,10 @@ private theorem later (routed : Attempt.Routes Percolator.Core.program op run)
   crossMarginTotal := CrossMarginTotal.of_handler routed fun d ok dex k sane is => (inside d ok dex
       sane).crossMarginTotal k is
   lend := fun d ok sane dex k is => .inl ((whole d ok sane).still ▸ (whole d ok sane).lend dex k is)
+  held := Lent.held_of_committed routed fun d ok dex k sane saneEnd _ old new was => by
+    have still := (whole d ok sane).still
+    rw [still] at new ⊢
+    exact (inside d ok dex (sane dex)).held k (saneEnd dex) old new was
   lent := Lent.of_handler routed fun d ok dex k w sane _ _ fits owes =>
     (whole d ok sane).still ▸ (whole d ok sane).lent dex k w fits owes
   lock := Lock.of_handler routed fun d ok dex p sane is => (inside d ok dex sane).lock p is
