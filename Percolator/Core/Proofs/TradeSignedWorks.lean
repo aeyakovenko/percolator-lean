@@ -4,6 +4,7 @@ import Percolator.Core.Proofs.TradeSigned
 import Percolator.Core.Proofs.TradeRunsOk
 import Percolator.Core.Proofs.TradePage
 import Percolator.Core.Proofs.TradeReduces
+import Percolator.Core.Proofs.TradeWithMatcherAnswers
 import Percolator.Core.Proofs.TradeWithMatcherStep
 import Percolator.Core.Proofs.TradeWithMatcherDone
 import Percolator.Core.Proofs.PortfolioFresh
@@ -138,10 +139,12 @@ theorem good_fill {c : Chain} {pid dex p q k : Pubkey} (sane : Sane c pid dex)
   have onlyB := header.reduces.1
   have onlyS := header.reduces.2
   rw [m] at price status
-  obtain ⟨short, worthShort⟩ := TradeReduces.worth_works (s := (bookOf (marketAt c k)).short)
-    (units := (read c p k).short) (by omega)
-  obtain ⟨long, worthLong⟩ := TradeReduces.worth_works (s := (bookOf (marketAt c k)).long)
-    (units := (read c q k).long) (by omega)
+  have few : (bookOf (marketAt c k)).long.contracts.toNat ≤ 10 ^ 13 ∧
+      (bookOf (marketAt c k)).short.contracts.toNat ≤ 10 ^ 13 := (TradeAccepted.within_of sane isM).oi
+  have inB := sound.within.2.1
+  have inQ := sound.within.2.2.1
+  obtain ⟨short, worthShort⟩ := TradeWithMatcherAnswers.down_works inB few.2
+  obtain ⟨long, worthLong⟩ := TradeWithMatcherAnswers.down_works inQ few.1
   refine ⟨⟨(UInt64.pos_iff_ne_zero.mp price :), ?_⟩, UInt64.le_iff_toNat_le.mpr header.sizes.2,
     ⟨short, book ▸ worthShort, ?_⟩, ⟨long, book ▸ worthLong, ?_⟩, run, creditA, creditB⟩
   · have byte := TradeViews.byte4_of d 0
@@ -150,8 +153,8 @@ theorem good_fill {c : Chain} {pid dex p q k : Pubkey} (sane : Sane c pid dex)
     · exact .inl (TradeWithMatcherDone.wide.mpr only)
     right
     have le : position c p k ≤ -(o.qty.toNat : Int) := onlyB (decide_eq_true only)
-    have is : short.toNat = TradeEffects.heldOf (bookOf (marketAt c k)).short (read c p k).short :=
-      TradeFill.worth_ok worthShort
+    have is : short.toNat = TradeEffects.heldOf (bookOf (marketAt c k)).short (read c p k).short (read c p k).factor :=
+      TradeEffects.heldOf_ok inB.written worthShort
     rw [mineA] at le
     rw [UInt64.le_iff_toNat_le]
     omega
@@ -159,8 +162,8 @@ theorem good_fill {c : Chain} {pid dex p q k : Pubkey} (sane : Sane c pid dex)
     · exact .inl (TradeWithMatcherDone.wide.mpr only)
     right
     have le : (o.qty.toNat : Int) ≤ position c q k := onlyS (decide_eq_true only)
-    have is : long.toNat = TradeEffects.heldOf (bookOf (marketAt c k)).long (read c q k).long :=
-      TradeFill.worth_ok worthLong
+    have is : long.toNat = TradeEffects.heldOf (bookOf (marketAt c k)).long (read c q k).long (read c q k).factor :=
+      TradeEffects.heldOf_ok inQ.written worthLong
     rw [mineB] at le
     rw [UInt64.le_iff_toNat_le]
     omega

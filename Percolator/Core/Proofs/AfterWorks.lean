@@ -245,6 +245,10 @@ theorem after_works (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecor
     have run := ran r hr
     rw [← e, ← hO] at run
     exact (markets _ (member _ (List.fst_mem_of_mem_zipIdx hz))).small _ _ _ run
+  have written : ∀ r ∈ rs, r.1.Written := fun r hr => by
+    obtain ⟨z, hz, e⟩ := from_ r hr
+    rw [← e, ← hO]
+    exact TradeAfter.written_of ((markets _ (member _ (List.fst_mem_of_mem_zipIdx hz))).sound _ _)
   have oldA (f : Position → UInt64) : ((takers rs).map fun w => (f w.old).toNat) =
       ((tradedOf h x).map (idAt ·.1)).map fun id => (f (held T id)).toNat := by
     have := congrArg (List.map fun o : Offer => (f o.x).toNat) names
@@ -263,16 +267,20 @@ theorem after_works (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecor
     refine within_ok purseT goodT ids (by simpa only [takers, List.length_map, long] using few) oldA
       (fun w hw => ?_) fun w hw => ?_
     all_goals obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hw
-    · exact (run_keeps (ran r hr)).1.lock.1
+    · exact (run_keeps (written r hr) (ran r hr)).1.lock.1
     · exact (margins r hr).1
   have inM : Within q (lps rs) := by
     refine within_ok purseM goodM ids (by simpa only [lps, List.length_map, long] using few) oldB
       (fun w hw => ?_) fun w hw => ?_
     all_goals obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hw
-    · exact (run_keeps (ran r hr)).2.1.lock.1
+    · exact (run_keeps (written r hr) (ran r hr)).2.1.lock.1
     · exact (margins r hr).2
   obtain ⟨vs, creditT, creditM, t, u, offers, res, each, sumT, sumM, sideT, sideM⟩ :=
-    whole_works calc_ purseT.start purseM.start inT inM money
+    whole_works calc_ purseT.start purseM.start inT inM (fun f hf => by
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hf
+      rw [← hO]
+      exact TradeAfter.written_of
+        ((markets _ (member _ (List.fst_mem_of_mem_zipIdx hz))).sound _ _)) money
   subst res
   -- the fills of the program
   have same : vs.length = (tradedOf h x).length := by
