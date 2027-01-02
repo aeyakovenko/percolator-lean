@@ -78,7 +78,7 @@ theorem top_works {a : Fin 4} {m : Bool} {d₀ T : ByteArray} (good : TradeRows.
     call.topOne topUp m (holdings a) (OfferCall.put T (136 + j * 104) (positionWords y)) s id key = .ok (F, s) := by
   obtain ⟨-, -, -, each⟩ := TradeRows.Rows.fill (TradeRows.Rows.nil good) good (key := key) (id := id) (by simp) placed_
   obtain ⟨rs, -⟩ := each y
-  obtain ⟨k, lt, factor_, is⟩ := rs.each _ (List.mem_singleton.mpr rfl : (⟨key, id, some y⟩ : TradeRows.Row) ∈ _)
+  obtain ⟨k, lt, is⟩ := rs.each _ (List.mem_singleton.mpr rfl : (⟨key, id, some y⟩ : TradeRows.Row) ∈ _)
   have found : call.find (holdings a) (OfferCall.put T (136 + j * 104) (positionWords y)) id key = .ok (some k) :=
     TradeRows.find_there rs.toGood lt is
   unfold OfferCall.topOne
@@ -285,9 +285,9 @@ theorem after_works (bounds : AgaveTxBounds c ms sg ix) (R : Ready c ms ix pid v
     split at sides
     · exact ⟨.inr sides.2.2.2.1, .inr sides.2.2.2.2.2⟩
     · exact ⟨.inl sides.2.2.2.1, .inl sides.2.2.2.2.2⟩
-  have soundX : Sound x' := sound_of oneSides.1 (hand.placed _ List.mem_cons_self).2 F.loser
+  have soundX : Sound x' := sound_of oneSides.1 (hand.placed _ List.mem_cons_self).2.2.2 F.loser
   have soundY : Sound y' := sound_of oneSides.2
-    (hand.placed _ (List.mem_cons_of_mem _ List.mem_cons_self)).2 F.taker
+    (hand.placed _ (List.mem_cons_of_mem _ List.mem_cons_self)).2.2.2 F.taker
   -- the one step of the second pass
   let v : Stepped := ⟨⟨m', y', x', q'.free, p'.free⟩,
     { b.state with capT := q'.free, capL := p'.free, flags := b.state.flags + 1 }⟩
