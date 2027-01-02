@@ -21,7 +21,7 @@ open Percolator.Core.Proofs.TradeEffects (indexOf fill_money fill_conserves)
 /-- The market owes at least what one of its traders has not been paid. -/
 theorem unpaid_le_owed {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)
     (isM : MarketOf c pid dex k) : (read c p k).unpaid.toNat ≤ (marketAt c k).totalPosPnl.toNat := by
-  have owns := (sane.1 [p] (by simp) (fun q hq => List.mem_singleton.mp hq ▸ is) k isM).2.2.1
+  have owns := (sane.1 [p] (by simp) (fun q hq => List.mem_singleton.mp hq ▸ is) k isM).2.2.2.2.1
   unfold heldIn at owns
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at owns
   change ((legsIn c p k).map (·.posPnl.toNat)).sum ≤ _ at owns
@@ -44,6 +44,8 @@ theorem loss_pool (p q : Impl.Settle.Pool) (k : UInt64) (y : Impl.Settle.Trader)
 /-- What the seller gains and loses in the words of the page is what the calculation books after the buyer. -/
 theorem seller_in_words {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
     {f : Fill} (mem : f ∈ d.fills) {p1 : Impl.Settle.Pool} {x : Impl.Settle.Trader} {debt : UInt64}
+    (written : Proofs.Settle.Written (asTrader (read d.before f.buyer f.market)).qty
+      (asTrader (read d.before f.buyer f.market)).factor)
     (first : (Impl.TradeBook.book (indexOf (bookOf (f.m d.before)) (read d.before f.buyer f.market))
       (bookOf (f.m d.before)).pool (asTrader (read d.before f.buyer f.market))).eval = .ok (p1, x, debt)) :
     f.gain d.before f.seller = gainOf (indexOf (bookOf (f.m d.before)) (read d.before f.seller f.market)) p1
@@ -57,10 +59,10 @@ theorem seller_in_words {d : Deal} {matcher : List Pubkey} (done : Done d matche
     rcases (done.markets f mem).2 with ⟨h, -⟩ | ⟨h, -⟩
     · exact h ▸ done.records.1
     · exact h ▸ done.records.2
-  have owed := Proofs.CreditSafe.book_owed first
+  have owed := Proofs.CreditSafe.book_owed written first
   have own (y : Position) : (asTrader y).unpaid = y.unpaid := rfl
   have before : (bookOf (f.m d.before)).pool.owed = (f.m d.before).totalPosPnl := rfl
-  rw [own, before, (Proofs.TradeCredit.book_trader first).1] at owed
+  rw [own, before, (Proofs.TradeCredit.book_trader written first).1] at owed
   have enough : (read d.before f.buyer f.market).unpaid.toNat ≤ (f.m d.before).totalPosPnl.toNat :=
     unpaid_le_owed sane isB (done.markets f mem).1
   refine ⟨?_, lossS.trans (loss_pool _ _ _ _)⟩
@@ -99,6 +101,7 @@ theorem costs_are_fees (f : Fill) (c : Chain) (two : f.seller ≠ f.buyer) :
   rw [ite_eq_left rfl, ite_eq_right two]
   omega
 
+attribute [local irreducible] marketAt read in
 /-- 9. In each traded market, pool and cross-margin buffer together get the two traders' losses in it and pay the gains
     in it
 that are paid now. -/
@@ -113,8 +116,10 @@ theorem market_money {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
   have words := result_in_words done sane mem
   dsimp only at words
   obtain ⟨⟨gainB, lossB⟩, -⟩ := words
-  obtain ⟨p1, x, debt, first, keptB, keptS⟩ := fill_money fd.run
-  obtain ⟨gainS, lossS⟩ := seller_in_words done sane mem first
+  have so := sound done sane mem
+  obtain ⟨wa, wb⟩ := so.written
+  obtain ⟨p1, x, debt, first, keptB, keptS⟩ := fill_money fd.run so
+  obtain ⟨gainS, lossS⟩ := seller_in_words done sane mem wa first
   obtain ⟨costB, costS, fees, -⟩ := cost_in_words done sane mem fd.run
   have two : f.seller ≠ f.buyer := by
     rcases (done.markets f mem).2 with ⟨h1, h2⟩ | ⟨h1, h2⟩
@@ -126,7 +131,7 @@ theorem market_money {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     unpaid_after (y := { b' with lock := lockS }) fd.seller
   have now : f.m d.after = marketWith (f.m d.before) m' := fd.market
   rw [now, afterB, afterS, gainB, lossB, gainS, lossS]
-  exact left_for_market (fill_conserves fd.run) keptB keptS costB costS fees (costs_are_fees f d.before two)
+  exact left_for_market (fill_conserves fd.run wa wb) keptB keptS costB costS fees (costs_are_fees f d.before two)
 
 /-- 11b. The two portfolios and the traded markets keep their owner, their size and their SOL. -/
 theorem accounts_stay {d : Deal} {matcher : List Pubkey} (done : Done d matcher) :
