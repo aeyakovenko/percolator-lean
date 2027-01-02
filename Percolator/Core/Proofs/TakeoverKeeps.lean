@@ -65,7 +65,7 @@ theorem holds_counted {l : Rec.Leg} (t : Tidy l) :
   have d : SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG ∧ SIDE_LONG ≠ SIDE_SHORT := by
     decide
   have flat : l.side ≠ SIDE_FLAT → l.qty ≠ 0 := fun ne e => ne (t.empty.mpr e)
-  unfold counted positionOf holds
+  unfold TradeEffects.counted positionOf holds
   dsimp only
   rcases t.side with s | s | s
   · simp only [s, d.1, d.2.1, ite_false, ite_true, and_self]
@@ -186,7 +186,7 @@ theorem market_kept {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
   rw [ex] at facts
   rw [ex, ey] at both
   have z : counted 0 = 0 := rfl
-  have le1 (q : UInt64) : counted q ≤ 1 := by unfold counted; split <;> omega
+  have le1 (q : UInt64) : TradeEffects.counted q ≤ 1 := by unfold TradeEffects.counted; split <;> omega
   have c1 (q : UInt64) (ne : q ≠ 0) : counted q = 1 := ite_eq_right ne
   have c2 : counted added = 1 := c1 _ takes
   have money := hand.pool
