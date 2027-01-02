@@ -319,7 +319,7 @@ The price is 100 a contract, the fee rate is 100% so that the share of the lock 
 and 5 contracts are taken. -/
 
 private def exampleTerms : Terms :=
-  ⟨⟨100000000, 1000, 500, 0, 0, true⟩, 0, 0, 0, 0, 0, false⟩
+  ⟨⟨100000000, 1000, 500, 0, 0, 0, true⟩, 0, 0, 0, 0, 0, false⟩
 
 /-- A side that was never cut: the size is whole, 10, rounded down and up alike, and the fee is half the lock. -/
 example : (Impl.Settle.contractsDown FACTOR_ONE 10000000 FACTOR_ONE).eval.toOption = some 10 ∧

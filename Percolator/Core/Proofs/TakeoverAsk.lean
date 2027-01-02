@@ -50,7 +50,7 @@ theorem askCalc_run (i o : Ptr) (s : SvmState) (oFit : o.toNat + 72 < 2 ^ 64) :
 
 def roomW (s : SvmState) (run legPtr data pt pm : Ptr) : Contract.Words :=
   copied s data [(8, 0), (304, 8), (320, 16), (472, 24), (312, 32), (328, 40), (480, 48), (360, 56), (368, 64),
-      (376, 72), (384, 80), (280, 88), (208, 96), (216, 104), (256, 112), (0, 120), (288, 128), (264, 136)] ++
+      (376, 72), (384, 80), (280, 88), (208, 96), (216, 104), (256, 112), (0, 120), (288, 128), (264, 136), (496, 144)] ++
     copied s pt [(0, 160), (48, 168), (96, 176), (56, 184), (64, 192), (72, 200), (80, 208), (88, 216)] ++
     copied s pm [(0, 224), (48, 232), (96, 240), (56, 248), (64, 256), (72, 264), (80, 272), (88, 280)] ++
     copied s run [(96, 288), (128, 296), (272, 312), (256, 320), (264, 328), (280, 336)] ++
@@ -59,7 +59,7 @@ def roomW (s : SvmState) (run legPtr data pt pm : Ptr) : Contract.Words :=
 theorem roomKeys (s : SvmState) (run legPtr data pt pm : Ptr) :
     ∀ f ∈ roomW s run legPtr data pt pm, f.1.toNat + 8 ≤ 368 ∧ f.1.toNat % 8 = 0 := by
   have only : (roomW s run legPtr data pt pm).map Prod.fst = [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104,
-      112, 120, 128, 136, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 264, 272, 280, 288, 296,
+      112, 120, 128, 136, 144, 160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 264, 272, 280, 288, 296,
       312, 320, 328, 336, 304] := rfl
   have all : ((roomW s run legPtr data pt pm).map Prod.fst).all
       (fun k => decide (k.toNat + 8 ≤ 368 ∧ k.toNat % 8 = 0)) = true := by
@@ -85,7 +85,7 @@ theorem marketRead (s : SvmState) (run legPtr data pt pm i : Ptr) (fit : i.toNat
         ⟨s.readU64 (data + 312), s.readU64 (data + 328), s.readU64 (data + 480)⟩, s.readU64 (data + 360),
         s.readU64 (data + 368), s.readU64 (data + 376), s.readU64 (data + 384), s.readU64 (data + 280),
         s.readU64 (data + 208), s.readU64 (data + 216), s.readU64 (data + 256), s.readU64 (data + 0),
-        s.readU64 (data + 288), s.readU64 (data + 264)⟩ := by
+        s.readU64 (data + 288), s.readU64 (data + 264), s.readU64 (data + 496)⟩ := by
   have l := look s run legPtr data pt pm i fit
   unfold marketIn
   rw [l 0 (s.readU64 (data + 8)) (by decide) rfl]
@@ -106,6 +106,7 @@ theorem marketRead (s : SvmState) (run legPtr data pt pm i : Ptr) (fit : i.toNat
   rw [l 15 (s.readU64 (data + 0)) (by decide) rfl]
   rw [l 16 (s.readU64 (data + 288)) (by decide) rfl]
   rw [l 17 (s.readU64 (data + 264)) (by decide) rfl]
+  rw [l 18 (s.readU64 (data + 496)) (by decide) rfl]
 
 theorem takerRead (s : SvmState) (run legPtr data pt pm i : Ptr) (fit : i.toNat + 368 < 2 ^ 64) :
     posIn (Contract.writeWords i s (roomW s run legPtr data pt pm)) i 20 =
@@ -162,7 +163,7 @@ theorem inputsRead (s : SvmState) (run legPtr data pt pm i : Ptr) (fit : i.toNat
       ⟨s.readU64 (data + 312), s.readU64 (data + 328), s.readU64 (data + 480)⟩, s.readU64 (data + 360),
       s.readU64 (data + 368), s.readU64 (data + 376), s.readU64 (data + 384), s.readU64 (data + 280),
       s.readU64 (data + 208), s.readU64 (data + 216), s.readU64 (data + 256), s.readU64 (data + 0),
-      s.readU64 (data + 288), s.readU64 (data + 264)⟩)
+      s.readU64 (data + 288), s.readU64 (data + 264), s.readU64 (data + 496)⟩)
     (pIs : p = positionOf (s.readU64 (pt + 0)) (s.readU64 (pt + 48)) (s.readU64 (pt + 96)) (s.readU64 (pt + 56))
       (s.readU64 (pt + 64))
       (s.readU64 (pt + 72)) (s.readU64 (pt + 80)) (s.readU64 (pt + 88)))
@@ -235,7 +236,7 @@ theorem keeps (run p : Ptr) (l : Nat) (s t : SvmState) (on : run.toNat + 488 + 9
 theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a : Read) (leg : UInt64)
     (row : MarketAsk) (p q : Position) (s : SvmState),
     run.toNat + 488 + 960 ≤ STACK_MEM_HI.toNat → 384 ≤ o → o ≤ 384 →
-    Above legPtr 8 → Above data 488 → Place run pt → Place run pm →
+    Above legPtr 8 → Above data 504 → Place run pt → Place run pm →
     (∀ t, Touch run (fun k => 488 ≤ k ∧ k < 488 + 960) s t →
       call.reads.leg.run legPtr t = .ok leg t ∧ InMemory.read t (run + 96) = a ∧ InMemory.read t (run + 192) = st ∧
         call.reads.row.run data t = .ok row t ∧ call.reads.position.run pt t = .ok p t ∧
@@ -254,13 +255,13 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
       ⟨s.readU64 (data + 312), s.readU64 (data + 328), s.readU64 (data + 480)⟩, s.readU64 (data + 360),
       s.readU64 (data + 368), s.readU64 (data + 376), s.readU64 (data + 384), s.readU64 (data + 280),
       s.readU64 (data + 208), s.readU64 (data + 216), s.readU64 (data + 256), s.readU64 (data + 0),
-      s.readU64 (data + 288), s.readU64 (data + 264)⟩ := by
+      s.readU64 (data + 288), s.readU64 (data + 264), s.readU64 (data + 496)⟩ := by
     have h : marketAsk.run data s = .ok ⟨s.readU64 (data + 8),
         ⟨s.readU64 (data + 304), s.readU64 (data + 320), s.readU64 (data + 472)⟩,
         ⟨s.readU64 (data + 312), s.readU64 (data + 328), s.readU64 (data + 480)⟩, s.readU64 (data + 360),
         s.readU64 (data + 368), s.readU64 (data + 376), s.readU64 (data + 384), s.readU64 (data + 280),
         s.readU64 (data + 208), s.readU64 (data + 216), s.readU64 (data + 256), s.readU64 (data + 0),
-        s.readU64 (data + 288), s.readU64 (data + 264)⟩ s := rfl
+        s.readU64 (data + 288), s.readU64 (data + 264), s.readU64 (data + 496)⟩ s := rfl
     injection rowRun.symm.trans h
   have posRun : ∀ x : Ptr, position.run x s = .ok (positionOf (s.readU64 (x + 0)) (s.readU64 (x + 48))
       (s.readU64 (x + 96)) (s.readU64 (x + 56)) (s.readU64 (x + 64)) (s.readU64 (x + 72)) (s.readU64 (x + 80))
@@ -279,7 +280,7 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
     fun p l place t a x lo hi => keeps run p l s t on place a x lo hi
   have roomAt : (run + UInt64.ofNat 488).toNat = run.toNat + 488 := at_run (by omega)
   have oAt : (run + UInt64.ofNat o).toNat = run.toNat + o := at_run (by omega)
-  have fitOf : ∀ (p : Ptr) (l : Nat), l ≤ 488 → Above p l ∨ (run.toNat ≤ p.toNat ∧ p.toNat + l ≤ run.toNat + 488) →
+  have fitOf : ∀ (p : Ptr) (l : Nat), l ≤ 520 → Above p l ∨ (run.toNat ≤ p.toNat ∧ p.toNat + l ≤ run.toNat + 488) →
       p.toNat + l < 2 ^ 64 ∧
         (p.toNat + l ≤ (run + UInt64.ofNat 488).toNat ∨ (run + UInt64.ofNat 488).toNat + 960 ≤ p.toNat) := by
     intro p l small place
@@ -288,7 +289,7 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
     · exact ⟨fit, .inr (by omega)⟩
     · exact ⟨by omega, .inl (by omega)⟩
   have toRoom : ∀ (p : Ptr) (l : Nat) (place : Above p l ∨ (run.toNat ≤ p.toNat ∧ p.toNat + l ≤ run.toNat + 488))
-      (_ : l ≤ 488) (fs : List (UInt64 × UInt64)) (_ : ∀ w ∈ fs, w.1.toNat + 8 ≤ l ∧ w.2.toNat + 8 ≤ 960)
+      (_ : l ≤ 520) (fs : List (UInt64 × UInt64)) (_ : ∀ w ∈ fs, w.1.toNat + 8 ≤ l ∧ w.2.toNat + 8 ≤ 960)
       (t : SvmState) (_ : Touch run (fun k => 488 ≤ k ∧ k < 488 + 960) s t),
       copyWords p (run + UInt64.ofNat 488) fs t =
           .ok () (Contract.writeWords (run + UInt64.ofNat 488) t (copied s p fs)) ∧
@@ -303,9 +304,9 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
     obtain ⟨w, m', rfl⟩ := List.mem_map.mp m
     exact (inside w m').2
   unfold askWork
-  obtain ⟨c1, t1⟩ := toRoom data 488 (.inl dataAbove) (by omega)
+  obtain ⟨c1, t1⟩ := toRoom data 504 (.inl dataAbove) (by omega)
     [(8, 0), (304, 8), (320, 16), (472, 24), (312, 32), (328, 40), (480, 48), (360, 56), (368, 64), (376, 72),
-     (384, 80), (280, 88), (208, 96), (216, 104), (256, 112), (0, 120), (288, 128), (264, 136)] (by decide) s
+     (384, 80), (280, 88), (208, 96), (216, 104), (256, 112), (0, 120), (288, 128), (264, 136), (496, 144)] (by decide) s
     (Touch.refl s)
   refine Ask.step_ok c1 ?_
   obtain ⟨c2, t2⟩ := toRoom pt 104 ptAt (by omega)
@@ -314,7 +315,7 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
   obtain ⟨c3, t3⟩ := toRoom pm 104 pmAt (by omega)
     [(0, 224), (48, 232), (96, 240), (56, 248), (64, 256), (72, 264), (80, 272), (88, 280)] (by decide) _ t2
   refine Ask.step_ok c3 ?_
-  obtain ⟨c4, t4⟩ := toRoom run 488 (.inr ⟨Nat.le_refl _, Nat.le_refl _⟩) (Nat.le_refl _)
+  obtain ⟨c4, t4⟩ := toRoom run 488 (.inr ⟨Nat.le_refl _, Nat.le_refl _⟩) (by omega)
     [(96, 288), (128, 296), (272, 312), (256, 320), (264, 328), (280, 336)] (by decide) _ t3
   refine Ask.step_ok c4 ?_
   have legMem := keepsT legPtr 8 (.inl legAbove)

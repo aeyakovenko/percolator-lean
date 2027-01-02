@@ -35,7 +35,7 @@ def market (k id oi raw legs cash owed : UInt64) (cfg : UInt64 := 0) : ChainAcct
     u64 1000 ++ u64 500 ++ u64 100 ++ u64 10 ++ u64 75 ++ u64 1000000000000 ++ u64 1 ++ u64 200 ++ u64 cfg ++
     u64 100000000 ++ u64 1 ++ u64 PREM_ZERO ++ u64 K_ZERO ++ u64 K_ZERO ++ u64 oi ++ u64 oi ++ u64 raw ++
     u64 raw ++ u64 legs ++ u64 cash ++ u64 0 ++ u64 owed ++ blank 56 ++ u64 0 ++ u64 PREM_ZERO ++ blank 16 ++
-    u64 one ++ u64 one ++ blank 8⟩⟩, false⟩
+    u64 one ++ u64 one ++ blank 32⟩⟩, false⟩
 
 /-- A record of a position of `size` contracts, written at a factor of one. -/
 def leg (side : UInt8) (id market size gain mm im lock : UInt64) : List UInt8 :=
