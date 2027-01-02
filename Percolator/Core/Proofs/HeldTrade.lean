@@ -24,7 +24,7 @@ private def sizes (c : Chain) (k p : Pubkey) (side : UInt8) : Rat :=
   (((positions c p).filter (·.market = k)).map (exactOn side (marketAt c k))).sum
 
 /-- The positions of `p` in market `k` are in whole contracts at factor one. -/
-private def WholeAt (c : Chain) (p k : Pubkey) : Prop :=
+def WholeAt (c : Chain) (p k : Pubkey) : Prop :=
   ∀ l ∈ sided c p, l.market = k → l.factor.toNat = Audit.FACTOR_ONE ∧ Audit.PARTS ∣ l.qty.toNat
 
 private theorem factor_eq {f : UInt64} (h : f.toNat = Audit.FACTOR_ONE) : f = FACTOR_ONE := UInt64.toNat_inj.mp h
@@ -97,7 +97,7 @@ private theorem read_whole {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid
 attribute [local irreducible] exactOn
 
 /-- What a trader holds after the trade is what the calculation gave, and whole if that is. -/
-private theorem read_stored {c : Chain} {p k : Pubkey} {id : UInt64} {y : Position} (stored : Stored c p k id y)
+theorem read_stored {c : Chain} {p k : Pubkey} {id : UInt64} {y : Position} (stored : Stored c p k id y)
     (oneSide : y.long = 0 ∨ y.short = 0) (whole : Whole y) :
     (TradeDone.read c p k).long = y.long ∧ (TradeDone.read c p k).short = y.short ∧ WholeAt c p k := by
   have legs : legsIn c p k = (positions c p).filter (·.market = k) := rfl
@@ -173,6 +173,128 @@ private theorem sizes_none {c : Chain} {p k : Pubkey} (none : held c p k = []) (
   rw [sum_held c p k side notFlat, none]
   rfl
 
+/-- **Two portfolios change a market's positions and stay in whole contracts.** Nobody else's portfolio changes, and
+the market counts no more than before, less what the two held and plus what they hold now. -/
+theorem held_pair {c c' : Chain} {pid dex k p1 p2 : Pubkey} (sane : Sane c pid dex) (saneAfter : Sane c' pid dex)
+    (two : p1 ≠ p2) (isB : PortfolioOf c pid dex p1 ∧ PortfolioOf c pid dex p2)
+    (kinds : ∀ p, PortfolioOf c' pid dex p ↔ PortfolioOf c pid dex p)
+    (other : ∀ p, PortfolioOf c pid dex p → p ≠ p1 → p ≠ p2 → c'.acctOrEmpty p = c.acctOrEmpty p)
+    (u : Uncut (marketAt c k)) (u' : Uncut (marketAt c' k))
+    (filled : Whole (TradeDone.read c p1 k) → Whole (TradeDone.read c p2 k) → WholeAt c' p1 k ∧ WholeAt c' p2 k ∧
+      (marketAt c' k).oiLong.toNat * Audit.PARTS + (TradeDone.read c p1 k).long.toNat + (TradeDone.read c p2 k).long.toNat ≤
+        (marketAt c k).oiLong.toNat * Audit.PARTS + (TradeDone.read c' p1 k).long.toNat +
+          (TradeDone.read c' p2 k).long.toNat ∧
+      (marketAt c' k).oiShort.toNat * Audit.PARTS + (TradeDone.read c p1 k).short.toNat +
+          (TradeDone.read c p2 k).short.toNat ≤
+        (marketAt c k).oiShort.toNat * Audit.PARTS + (TradeDone.read c' p1 k).short.toNat +
+          (TradeDone.read c' p2 k).short.toNat)
+    (is : MarketOf c' pid dex k) (was : Held c pid dex k) (before : MarketOf c pid dex k) :
+    (∀ p, PortfolioOf c' pid dex p → WholeAt c' p k) ∧
+    ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf c' pid dex p) →
+      (∀ p, PortfolioOf c' pid dex p → held c' p k ≠ [] → p ∈ ps) →
+      withoutHolder c' ps k SIDE_LONG = 0 ∧ withoutHolder c' ps k SIDE_SHORT = 0 := by
+  obtain ⟨one, sums⟩ := was before
+  have wa := read_whole sane isB.1 u (one _ isB.1)
+  have wb := read_whole sane isB.2 u (one _ isB.2)
+  obtain ⟨wa', wb', long, short⟩ := filled wa.1 wb.1
+  have pflB : PortfolioOf c' pid dex p1 := (kinds _).mpr isB.1
+  have pflS : PortfolioOf c' pid dex p2 := (kinds _).mpr isB.2
+  have ra := read_whole saneAfter pflB u' wa'
+  have rb := read_whole saneAfter pflS u' wb'
+  refine ⟨fun p pfl l inside here => ?_, fun ps once all complete => ?_⟩
+  · by_cases hb : p = p1
+    · subst hb
+      exact wa' l inside here
+    by_cases hs : p = p2
+    · subst hs
+      exact wb' l inside here
+    have isP := (kinds p).mp pfl
+    have acct := other p isP hb hs
+    refine one p isP l ?_ here
+    unfold sided positions at inside ⊢
+    rwa [acct] at inside
+  obtain ⟨qs, hqs⟩ : ∃ qs, qs = (ps.filter (· != p1)).filter (· != p2) := ⟨_, rfl⟩
+  have members : ∀ q ∈ qs, q ∈ ps ∧ q ≠ p1 ∧ q ≠ p2 := fun q h => by
+    rw [hqs, List.mem_filter, List.mem_filter] at h
+    exact ⟨h.1.1, bne_iff_ne.mp h.1.2, bne_iff_ne.mp h.2⟩
+  have nodup : qs.Nodup := hqs ▸ (once.filter _).filter _
+  have olds : ∀ q ∈ p1 :: p2 :: qs, PortfolioOf c pid dex q := fun q hq => by
+    rcases List.mem_cons.mp hq with rfl | hq
+    · exact isB.1
+    rcases List.mem_cons.mp hq with rfl | hq
+    · exact isB.2
+    exact (kinds q).mp (all q (members q hq).1)
+  have zero := sums (p1 :: p2 :: qs) (by
+      rw [List.nodup_cons, List.nodup_cons, List.mem_cons]
+      exact ⟨fun h => h.elim two fun h => (members _ h).2.1 rfl, fun h => (members _ h).2.2 rfl, nodup⟩) olds
+    fun p isP full => by
+      by_cases hb : p = p1
+      · exact List.mem_cons.mpr (.inl hb)
+      by_cases hs : p = p2
+      · exact List.mem_cons_of_mem _ (List.mem_cons.mpr (.inl hs))
+      have acct := other p isP hb hs
+      have same : held c' p k = held c p k := by
+        unfold held sided positions
+        rw [acct]
+      have listed : p ∈ ps := complete p ((kinds p).mpr isP) (by rw [same]; exact full)
+      refine List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ?_)
+      rw [hqs, List.mem_filter, List.mem_filter]
+      exact ⟨⟨listed, bne_iff_ne.mpr hb⟩, bne_iff_ne.mpr hs⟩
+  have total (c : Chain) (l : List Pubkey) (side : UInt8) : withoutHolder c l k side =
+      (((if side = SIDE_LONG then (marketAt c k).oiLong else (marketAt c k).oiShort).toNat : Nat) : Rat) -
+        (l.map fun p => sizes c k p side).sum := rfl
+  have bound := (saneAfter.1 ps once all k is).2.2
+  have side (side : UInt8) (notFlat : SIDE_FLAT ≠ side) (oi oi' x y x' y' : Nat)
+      (count : oi' * Audit.PARTS + x + y ≤ oi * Audit.PARTS + x' + y')
+      (isOi : (if side = SIDE_LONG then (marketAt c k).oiLong
+        else (marketAt c k).oiShort).toNat = oi)
+      (isOi' : (if side = SIDE_LONG then (marketAt c' k).oiLong
+        else (marketAt c' k).oiShort).toNat = oi')
+      (bx : sizes c k p1 side = (x : Rat) / (Audit.PARTS : Rat))
+      (sy : sizes c k p2 side = (y : Rat) / (Audit.PARTS : Rat))
+      (bx' : sizes c' k p1 side = (x' : Rat) / (Audit.PARTS : Rat))
+      (sy' : sizes c' k p2 side = (y' : Rat) / (Audit.PARTS : Rat))
+      (was0 : withoutHolder c (p1 :: p2 :: qs) k side = 0)
+      (ge : 0 ≤ withoutHolder c' ps k side) : withoutHolder c' ps k side = 0 := by
+    rw [total, isOi] at was0
+    rw [total, isOi'] at ge ⊢
+    rw [List.map_cons, List.map_cons, List.sum_cons, List.sum_cons, bx, sy] at was0
+    have out (t : Pubkey) (pfl : PortfolioOf c' pid dex t) :
+        t ∈ ps ∨ sizes c' k t side = 0 := by
+      by_cases none : held c' t k = []
+      · exact .inr (sizes_none none side notFlat)
+      · exact .inl (complete t pfl none)
+    have first := sum_out once p1 (fun p => sizes c' k p side) (out _ pflB)
+    have second := sum_out (once.filter (· != p1)) p2 (fun p => sizes c' k p side) (by
+      refine (out _ pflS).imp (fun m => ?_) id
+      exact List.mem_filter.mpr ⟨m, bne_iff_ne.mpr two.symm⟩)
+    rw [← hqs] at second
+    have same : (qs.map fun p => sizes c' k p side) = qs.map fun p => sizes c k p side := by
+      refine List.map_congr_left fun q hq => ?_
+      have isQ := (kinds q).mp (all q (members q hq).1)
+      exact same_sizes (other q isQ (members q hq).2.1 (members q hq).2.2) u u' side
+    rw [bx'] at first
+    rw [same, sy'] at second
+    have cast : ((oi' : Nat) : Rat) + (x : Rat) / (Audit.PARTS : Rat) + (y : Rat) / (Audit.PARTS : Rat) ≤
+        (oi : Rat) + (x' : Rat) / (Audit.PARTS : Rat) + (y' : Rat) / (Audit.PARTS : Rat) := by
+      have c : ((oi' * Audit.PARTS + x + y : Nat) : Rat) ≤ ((oi * Audit.PARTS + x' + y' : Nat) : Rat) :=
+        Rat.natCast_le_natCast.mpr count
+      simp only [Rat.natCast_add, Rat.natCast_mul] at c
+      have million : (0 : Rat) < (Audit.PARTS : Rat) := Rat.natCast_pos.mpr (by decide)
+      have parts : (Audit.PARTS : Rat) = 1000000 := by decide +kernel
+      rw [parts] at c ⊢
+      grind
+    grind
+  have longs := side SIDE_LONG (by decide) (marketAt c k).oiLong.toNat (marketAt c' k).oiLong.toNat
+    (TradeDone.read c p1 k).long.toNat (TradeDone.read c p2 k).long.toNat
+    (TradeDone.read c' p1 k).long.toNat (TradeDone.read c' p2 k).long.toNat long rfl (by rw [ite_eq_left rfl])
+    wa.2.1 wb.2.1 ra.2.1 rb.2.1 zero.1 bound.1
+  have shorts := side SIDE_SHORT (by decide) (marketAt c k).oiShort.toNat (marketAt c' k).oiShort.toNat
+    (TradeDone.read c p1 k).short.toNat (TradeDone.read c p2 k).short.toNat
+    (TradeDone.read c' p1 k).short.toNat (TradeDone.read c' p2 k).short.toNat short (by rw [ite_eq_right (by decide)])
+    (by rw [ite_eq_right (by decide)]) wa.2.2 wb.2.2 ra.2.2 rb.2.2 zero.2 bound.2.1
+  exact ⟨longs, shorts⟩
+
 /-- **A trade keeps every contract with a holder** in a market that stays uncut. -/
 theorem held_traded {d : Deal} {matcher : List Pubkey} (done : TradeDone.Done d matcher)
     (sane : Sane d.before d.pid d.dex) (k : Pubkey)
@@ -220,7 +342,6 @@ theorem held_traded {d : Deal} {matcher : List Pubkey} (done : TradeDone.Done d 
         rw [acct]
     exact ⟨fun isP _ => ⟨pfl.mpr isP, same isP⟩, fun isP _ => ⟨pfl.mp isP, same (pfl.mp isP)⟩⟩
   obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
-  obtain ⟨one, sums⟩ := was before
   obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
   have who := (done.markets f mem).2
   have isB : PortfolioOf d.before d.pid d.dex f.buyer ∧ PortfolioOf d.before d.pid d.dex f.seller := by
@@ -234,120 +355,28 @@ theorem held_traded {d : Deal} {matcher : List Pubkey} (done : TradeDone.Done d 
   have u := old before
   have u' := new is
   have so := sound done sane mem
-  have wa := read_whole sane isB.1 u (one _ isB.1)
-  have wb := read_whole sane isB.2 u (one _ isB.2)
-  have counted := Proofs.TradeEffects.fill_whole fd.run so (factor_eq u.1) (factor_eq u.2) wa.1 wb.1
-  obtain ⟨wa', wb', long, short⟩ := counted
-  have parts_ : Percolator.PARTS.toNat = Audit.PARTS := rfl
-  rw [parts_] at long short
-  have sides := Proofs.TradeEffects.one_side_after fd.run so
-  have afterB := read_stored (y := { a' with lock := lockB }) fd.buyer sides.1 wa'
-  have afterS := read_stored (y := { b' with lock := lockS }) fd.seller sides.2 wb'
-  have pflB : PortfolioOf d.after d.pid d.dex f.buyer := (kinds_after done _).2.1.mpr isB.1
-  have pflS : PortfolioOf d.after d.pid d.dex f.seller := (kinds_after done _).2.1.mpr isB.2
-  have saneAfter := sane_after done sane
-  have ra := read_whole saneAfter pflB u' afterB.2.2
-  have rb := read_whole saneAfter pflS u' afterS.2.2
   have trader (p : Pubkey) (n : p ≠ f.buyer) (m : p ≠ f.seller) : p ≠ d.a ∧ p ≠ d.b := by
     rcases who with ⟨h1, h2⟩ | ⟨h1, h2⟩
     · exact ⟨h1 ▸ n, h2 ▸ m⟩
     · exact ⟨h2 ▸ m, h1 ▸ n⟩
-  refine ⟨fun p pfl l inside here => ?_, fun ps once all complete => ?_⟩
-  · by_cases hb : p = f.buyer
-    · subst hb
-      exact afterB.2.2 l inside here
-    by_cases hs : p = f.seller
-    · subst hs
-      exact afterS.2.2 l inside here
-    have isP := (kinds_after done p).2.1.mp pfl
-    have acct := other p isP (trader p hb hs).1 (trader p hb hs).2
-    refine one p isP l ?_ here
-    unfold sided positions at inside ⊢
-    rwa [acct] at inside
-  obtain ⟨qs, hqs⟩ : ∃ qs, qs = (ps.filter (· != f.buyer)).filter (· != f.seller) := ⟨_, rfl⟩
-  have members : ∀ q ∈ qs, q ∈ ps ∧ q ≠ f.buyer ∧ q ≠ f.seller := fun q h => by
-    rw [hqs, List.mem_filter, List.mem_filter] at h
-    exact ⟨h.1.1, bne_iff_ne.mp h.1.2, bne_iff_ne.mp h.2⟩
-  have nodup : qs.Nodup := hqs ▸ (once.filter _).filter _
-  have olds : ∀ q ∈ f.buyer :: f.seller :: qs, PortfolioOf d.before d.pid d.dex q := fun q hq => by
-    rcases List.mem_cons.mp hq with rfl | hq
-    · exact isB.1
-    rcases List.mem_cons.mp hq with rfl | hq
-    · exact isB.2
-    exact (kinds_after done q).2.1.mp (all q (members q hq).1)
-  have zero := sums (f.buyer :: f.seller :: qs) (by
-      rw [List.nodup_cons, List.nodup_cons, List.mem_cons]
-      exact ⟨fun h => h.elim two fun h => (members _ h).2.1 rfl, fun h => (members _ h).2.2 rfl, nodup⟩) olds
-    fun p isP full => by
-      by_cases hb : p = f.buyer
-      · exact List.mem_cons.mpr (.inl hb)
-      by_cases hs : p = f.seller
-      · exact List.mem_cons_of_mem _ (List.mem_cons.mpr (.inl hs))
-      have acct := other p isP (trader p hb hs).1 (trader p hb hs).2
-      have same : held d.after p f.market = held d.before p f.market := by
-        unfold held sided positions
-        rw [acct]
-      have listed : p ∈ ps := complete p ((kinds_after done p).2.1.mpr isP) (by rw [same]; exact full)
-      refine List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ?_)
-      rw [hqs, List.mem_filter, List.mem_filter]
-      exact ⟨⟨listed, bne_iff_ne.mpr hb⟩, bne_iff_ne.mpr hs⟩
-  have total (c : Chain) (l : List Pubkey) (side : UInt8) : withoutHolder c l f.market side =
-      (((if side = SIDE_LONG then (marketAt c f.market).oiLong else (marketAt c f.market).oiShort).toNat : Nat) : Rat) -
-        (l.map fun p => sizes c f.market p side).sum := rfl
-  have bound := (saneAfter.1 ps once all f.market is).2.2
-  have market : marketAt d.after f.market = marketWith (f.m d.before) m' := fd.market
-  have oiL : (marketAt d.after f.market).oiLong = m'.long.contracts := by rw [market]; rfl
-  have oiS : (marketAt d.after f.market).oiShort = m'.short.contracts := by rw [market]; rfl
-  have side (side : UInt8) (notFlat : SIDE_FLAT ≠ side) (oi oi' x y x' y' : Nat)
-      (count : oi' * Audit.PARTS + x + y ≤ oi * Audit.PARTS + x' + y')
-      (isOi : (if side = SIDE_LONG then (marketAt d.before f.market).oiLong
-        else (marketAt d.before f.market).oiShort).toNat = oi)
-      (isOi' : (if side = SIDE_LONG then (marketAt d.after f.market).oiLong
-        else (marketAt d.after f.market).oiShort).toNat = oi')
-      (bx : sizes d.before f.market f.buyer side = (x : Rat) / (Audit.PARTS : Rat))
-      (sy : sizes d.before f.market f.seller side = (y : Rat) / (Audit.PARTS : Rat))
-      (bx' : sizes d.after f.market f.buyer side = (x' : Rat) / (Audit.PARTS : Rat))
-      (sy' : sizes d.after f.market f.seller side = (y' : Rat) / (Audit.PARTS : Rat))
-      (was0 : withoutHolder d.before (f.buyer :: f.seller :: qs) f.market side = 0)
-      (ge : 0 ≤ withoutHolder d.after ps f.market side) : withoutHolder d.after ps f.market side = 0 := by
-    rw [total, isOi] at was0
-    rw [total, isOi'] at ge ⊢
-    rw [List.map_cons, List.map_cons, List.sum_cons, List.sum_cons, bx, sy] at was0
-    have out (t : Pubkey) (pfl : PortfolioOf d.after d.pid d.dex t) :
-        t ∈ ps ∨ sizes d.after f.market t side = 0 := by
-      by_cases none : held d.after t f.market = []
-      · exact .inr (sizes_none none side notFlat)
-      · exact .inl (complete t pfl none)
-    have first := sum_out once f.buyer (fun p => sizes d.after f.market p side) (out _ pflB)
-    have second := sum_out (once.filter (· != f.buyer)) f.seller (fun p => sizes d.after f.market p side) (by
-      refine (out _ pflS).imp (fun m => ?_) id
-      exact List.mem_filter.mpr ⟨m, bne_iff_ne.mpr two.symm⟩)
-    rw [← hqs] at second
-    have same : (qs.map fun p => sizes d.after f.market p side) = qs.map fun p => sizes d.before f.market p side := by
-      refine List.map_congr_left fun q hq => ?_
-      have isQ := (kinds_after done q).2.1.mp (all q (members q hq).1)
-      have t := trader q (members q hq).2.1 (members q hq).2.2
-      exact same_sizes (other q isQ t.1 t.2) u u' side
-    rw [bx'] at first
-    rw [same, sy'] at second
-    have cast : ((oi' : Nat) : Rat) + (x : Rat) / (Audit.PARTS : Rat) + (y : Rat) / (Audit.PARTS : Rat) ≤
-        (oi : Rat) + (x' : Rat) / (Audit.PARTS : Rat) + (y' : Rat) / (Audit.PARTS : Rat) := by
-      have c : ((oi' * Audit.PARTS + x + y : Nat) : Rat) ≤ ((oi * Audit.PARTS + x' + y' : Nat) : Rat) :=
-        Rat.natCast_le_natCast.mpr count
-      simp only [Rat.natCast_add, Rat.natCast_mul] at c
-      have million : (0 : Rat) < (Audit.PARTS : Rat) := Rat.natCast_pos.mpr (by decide)
-      have parts : (Audit.PARTS : Rat) = 1000000 := by decide +kernel
-      rw [parts] at c ⊢
-      grind
-    grind
-  have longs := side SIDE_LONG (by decide) (bookOf (f.m d.before)).long.contracts.toNat m'.long.contracts.toNat
-    (TradeDone.read d.before f.buyer f.market).long.toNat (TradeDone.read d.before f.seller f.market).long.toNat
-    a'.long.toNat b'.long.toNat long rfl (by rw [ite_eq_left rfl, oiL]) wa.2.1 wb.2.1
-    (by rw [ra.2.1, afterB.1]) (by rw [rb.2.1, afterS.1]) zero.1 bound.1
-  have shorts := side SIDE_SHORT (by decide) (bookOf (f.m d.before)).short.contracts.toNat m'.short.contracts.toNat
-    (TradeDone.read d.before f.buyer f.market).short.toNat (TradeDone.read d.before f.seller f.market).short.toNat
-    a'.short.toNat b'.short.toNat short rfl (by rw [ite_eq_right (by decide), oiS]) wa.2.2 wb.2.2
-    (by rw [ra.2.2, afterB.2.1]) (by rw [rb.2.2, afterS.2.1]) zero.2 bound.2.1
-  exact ⟨longs, shorts⟩
+  have saneAfter := sane_after done sane
+  have result := held_pair sane saneAfter two isB (fun p => (kinds_after done p).2.1)
+    (fun p isP n m => other p isP (trader p n m).1 (trader p n m).2) u u' (fun wa wb => by
+      have counted := Proofs.TradeEffects.fill_whole fd.run so (factor_eq u.1) (factor_eq u.2) wa wb
+      obtain ⟨wa', wb', long, short⟩ := counted
+      have parts_ : Percolator.PARTS.toNat = Audit.PARTS := rfl
+      rw [parts_] at long short
+      have sides := Proofs.TradeEffects.one_side_after fd.run so
+      have afterB := read_stored (y := { a' with lock := lockB }) fd.buyer sides.1 wa'
+      have afterS := read_stored (y := { b' with lock := lockS }) fd.seller sides.2 wb'
+      have market : marketAt d.after f.market = marketWith (f.m d.before) m' := fd.market
+      have oiL : (marketAt d.after f.market).oiLong = m'.long.contracts := by rw [market]; rfl
+      have oiS : (marketAt d.after f.market).oiShort = m'.short.contracts := by rw [market]; rfl
+      refine ⟨afterB.2.2, afterS.2.2, ?_, ?_⟩
+      · rw [oiL, afterB.1, afterS.1]
+        exact long
+      · rw [oiS, afterB.2.1, afterS.2.1]
+        exact short) is was before
+  exact ⟨fun p pfl l inside here => result.1 p pfl l inside here, result.2⟩
 
 end Percolator.Core.Proofs.Lent
