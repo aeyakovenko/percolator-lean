@@ -61,9 +61,11 @@ def OnlyTheOwnerChangesAnEscrow : Prop := ∀ (dep : Deployment) (c c' : Chain) 
   (IsEscrow c' dep.progId k ∧ escrowAt c' k = escrowAt c k) ∨
   ∃ ms signers data calls, entry = .ours ms signers data calls ∧ (escrowAt c k).owner ∈ signers
 
-/-- Only the program signs for the owners of the vaults of all realms on `c` (`OnlyItSigns`). They are addresses that
-are made from the address of the program, and Solana lets no key and no other program sign for those. So nobody can
-make a multisig account of the token program at such an address either. -/
+/-- ASSUMED: nobody but this program signs for the owner of the vault of any realm on `c`, and it is not the
+incinerator's address (`OnlyItSigns`). The program derives that address with SHA-256 from the vault seeds (a tag and the
+realm's address), and Solana keeps it off the curve. So it has no private key, and another program could get the same
+address only through a hash collision. Nor can anybody make a multisig account of the token program at such an address
+(`¬ MultisigShaped`). -/
 def OnlyItSignsForTheVaults (dep : Deployment) (c : Chain) : Prop :=
   ∀ realm k, IsRealm c dep.progId realm → AtCanonical (vaultSeeds realm) dep.progId k →
     OnlyItSigns dep k ∧ ¬ MultisigShaped (c.acctOrEmpty k)

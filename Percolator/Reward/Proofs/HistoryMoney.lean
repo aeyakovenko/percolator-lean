@@ -120,7 +120,7 @@ theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid
   obtain ⟨-, -, -, quoteMint, quoteVault, escrow⟩ := fields
   obtain ⟨pdaBump, targetMint, active, pending⟩ := rest
   have isAuth : IsAuthority d.committed d.pid d.config.key d.authority.key := by
-    unfold IsAuthority
+    unfold IsAuthority authoritySeeds
     rw [pdaBump, LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes_eq_true_iff]
     have found : tryFindPda d.seeds (pubkeyToBytes d.pid) = some (pubkeyToBytes d.authority.key, bump) := canonical
     obtain ⟨-, -, digest, -, offCurve, -⟩ := tryFindPda_some_spec d.seeds (pubkeyToBytes d.pid) found
@@ -370,7 +370,7 @@ theorem start_money (d : Audit.StartEpoch.Call) (ok : d.ok) (start : Before d.pi
   have escrowKept := kept _ _ heldE
   refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun wrapped => ?_,
     fun e isE ofCfg open_ wrapped => ?_⟩
-  · unfold IsAuthority at isAuth ⊢
+  · unfold IsAuthority authoritySeeds at isAuth ⊢
     rw [after, changes.1]
     exact isAuth
   · rw [after, changes.1]

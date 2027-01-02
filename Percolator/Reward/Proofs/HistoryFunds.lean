@@ -151,7 +151,7 @@ theorem Funds.mono (funds : Funds pid cfg m c) (same : rewardAt c' cfg = rewardA
   obtain ⟨newE, moreE, paidE, markE⟩ := escrow _ _ heldE
   refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun sol => ?_,
     fun e isE ofCfg open_ sol => ?_⟩
-  · unfold IsAuthority at is ⊢
+  · unfold IsAuthority authoritySeeds at is ⊢
     rwa [same]
   · rw [same]
     exact newV
@@ -180,12 +180,12 @@ theorem Funds.mono (funds : Funds pid cfg m c) (same : rewardAt c' cfg = rewardA
     exact ⟨Nat.lt_of_lt_of_le old.1 paidE, Nat.le_trans old.2 paidE⟩
 
 /-- Nobody but the program signs for a reward's address. -/
-theorem authority_alone {dep : Deployment} (addresses : ProgramAddresses dep) {auth : Pubkey}
+theorem authority_alone {dep : Deployment} (addresses : AuthorityIsOurs dep cfg) {auth : Pubkey}
     (is : IsAuthority c dep.progId cfg auth) :
     dep.isProgPda auth ∧ dep.isOffCurve auth ∧ ¬ dep.pdaSigns auth :=
   addresses _ _ is
 
-theorem not_signed {dep : Deployment} (addresses : ProgramAddresses dep) {auth : Pubkey} {sg : List Pubkey}
+theorem not_signed {dep : Deployment} (addresses : AuthorityIsOurs dep cfg) {auth : Pubkey} {sg : List Pubkey}
     (is : IsAuthority c dep.progId cfg auth)
     (signed : ExtendedSignerOk dep.isOffCurve dep.userSigns dep.pdaSigns sg) : auth ∉ sg := by
   intro member
@@ -194,7 +194,7 @@ theorem not_signed {dep : Deployment} (addresses : ProgramAddresses dep) {auth :
   · exact h.2 off
   · exact never h.1
 
-theorem not_external {dep : Deployment} (addresses : ProgramAddresses dep) {auth : Pubkey}
+theorem not_external {dep : Deployment} (addresses : AuthorityIsOurs dep cfg) {auth : Pubkey}
     (is : IsAuthority c dep.progId cfg auth) :
     ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns auth :=
   have facts := authority_alone addresses is

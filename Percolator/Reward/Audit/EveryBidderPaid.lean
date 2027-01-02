@@ -12,8 +12,8 @@ it 0 for a small bid, and the dust stays in the vault.
 
 ASSUMED: the chain was made by instructions in which every program that was called obeys the token program's signature
 rule, and of the authority address and the wrapped SOL rent what `History.lean`
-says (`Backed`); nobody outside the program signs for its addresses
-(`ProgramAddresses`); no two rewards have the same authority, and no claim address is it (`OwnAuthority`); the accounts
+says (`Backed`); nobody but the program signs for the
+reward authority (`AuthorityIsOurs`); no two rewards have the same authority, and no claim address is it (`OwnAuthority`); the accounts
 are as on Solana (`QuoteInOrder`, `BidsInOrder`, `InOrder`).
 
 WARNING: if the quote token has a freeze authority, its issuer can freeze the vault, and while it is frozen nobody is
@@ -134,7 +134,7 @@ A share can be 0 (a small bid): then the claim still closes the receipt, and all
 the quote is that it is none of the claim's other eight.
 WARNING: while the quote vault is frozen nobody is paid; the claims stay (`QuoteInOrder.unfrozen`). -/
 def EveryShareIsPaid : Prop := ∀ (dep : Deployment) (c : Chain) (cfg authority : Pubkey) (all : Bidders),
-  Backed dep cfg c → ProgramAddresses dep → IsReward c dep.progId cfg → OwnAuthority c dep.progId cfg →
+  Backed dep cfg c → AuthorityIsOurs dep cfg → IsReward c dep.progId cfg → OwnAuthority c dep.progId cfg →
   IsAuthority c dep.progId cfg authority → QuoteInOrder c cfg → InOrder c cfg authority all →
   (∀ b ∈ all, OpenBid c dep.progId cfg b.1 ∧ (epochAt c (bidAt c b.1).epochAcc).settled = 1) →
   ∃ c', Claims dep.progId cfg c all c' ∧ c'.slot = c.slot ∧ AllPaid c c' cfg all
@@ -145,7 +145,7 @@ receipts of this reward, those of the running epoch and those of earlier ones, c
 same slot. What each is owed is known before the settlement: it does not change a share.
 All premises speak of the chain before the settlement. The warning at `EveryShareIsPaid` holds here too. -/
 def EveryBidderIsPaid : Prop := ∀ (dep : Deployment) (c : Chain) (cfg authority : Pubkey) (all : Bidders),
-  Backed dep cfg c → ProgramAddresses dep → IsReward c dep.progId cfg → OwnAuthority c dep.progId cfg →
+  Backed dep cfg c → AuthorityIsOurs dep cfg → IsReward c dep.progId cfg → OwnAuthority c dep.progId cfg →
   IsAuthority c dep.progId cfg authority → QuoteInOrder c cfg → BidsInOrder c cfg authority →
   InOrder c cfg authority all → (∀ b ∈ all, OpenBid c dep.progId cfg b.1) →
   (rewardAt c cfg).activeQuote ≠ 0 →

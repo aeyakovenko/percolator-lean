@@ -447,7 +447,7 @@ theorem collect_thaw {dep : Deployment} (d : Audit.Collect.Call) (ok : d.ok) (st
 /-! ### Every entry of a history -/
 
 theorem step_thaw {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.Handlers.dispatch)
-    (notSystem : dep.progId ≠ systemProgId) (addresses : ProgramAddresses dep) {e : TxEntry}
+    (notSystem : dep.progId ≠ systemProgId) (addresses : AuthorityIsOurs dep cfg) {e : TxEntry}
     (money : MoneyStep dep cfg m c e c') (inv : Inv dep.progId c) (start : Before dep.progId cfg m c)
     (thaw : Thaw dep.progId cfg c)
     (kept : IsReward c dep.progId cfg → SameReward (rewardAt c cfg) (rewardAt c' cfg)) : Thaw dep.progId cfg c' := by

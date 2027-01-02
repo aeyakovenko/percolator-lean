@@ -126,7 +126,7 @@ theorem bid_money (d : Audit.SubmitBid.Call) (ok : d.ok) (start : Before d.pid c
   have arrived := (escrow.2 target).1
   refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun sol => ?_,
     fun e isE ofCfg open_ sol => ?_⟩
-  · unfold IsAuthority at isAuth ⊢
+  · unfold IsAuthority authoritySeeds at isAuth ⊢
     rwa [same]
   · rw [same]
     exact newV
@@ -377,7 +377,7 @@ theorem settle_money (d : Audit.SettleEpoch.Call) (ok : d.ok) (start : Before d.
       exact recorded.symm.trans wrapped
   refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun sol => ?_,
     fun e isE ofCfg open_ sol => ?_⟩
-  · unfold IsAuthority at isAuth ⊢
+  · unfold IsAuthority authoritySeeds at isAuth ⊢
     rw [after, changes.1]
     exact isAuth
   · rw [after, changes.1]

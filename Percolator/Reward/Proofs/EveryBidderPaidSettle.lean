@@ -175,7 +175,7 @@ theorem flagged_of_backed {dep : Deployment} {c : Chain} {cfg : Pubkey} (backed 
 
 /-- The settlement succeeds, and leaves all that the claims need. -/
 theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : Bidders} (backed : Backed dep cfg c)
-    (addresses : ProgramAddresses dep) (reward : IsReward c dep.progId cfg) (alone : OwnAuthority c dep.progId cfg)
+    (addresses : AuthorityIsOurs dep cfg) (reward : IsReward c dep.progId cfg) (alone : OwnAuthority c dep.progId cfg)
     (signer : IsAuthority c dep.progId cfg authority) (quote : QuoteInOrder c cfg)
     (bids : BidsInOrder c cfg authority) (order : InOrder c cfg authority all)
     (open_ : ∀ b ∈ all, OpenBid c dep.progId cfg b.1) (running : (rewardAt c cfg).activeQuote ≠ 0)

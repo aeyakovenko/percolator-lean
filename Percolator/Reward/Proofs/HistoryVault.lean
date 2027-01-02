@@ -39,7 +39,7 @@ theorem funds_quiet {c c' : Chain} (books : Books pid c)
 
 /-- An instruction of the history treats the money as it should. -/
 theorem step_funds {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.Handlers.dispatch)
-    (notSystem : dep.progId ≠ systemProgId) (addresses : ProgramAddresses dep) {c c' : Chain} {e : TxEntry}
+    (notSystem : dep.progId ≠ systemProgId) (addresses : AuthorityIsOurs dep cfg) {c c' : Chain} {e : TxEntry}
     (money : MoneyStep dep cfg m c e c')
     (inv : Inv dep.progId c) (start : Before dep.progId cfg m c) (reward : IsReward c' dep.progId cfg) :
     Funds dep.progId cfg m c' := by
@@ -168,7 +168,7 @@ theorem alone_before {pid cfg : Pubkey} {c last : Chain} (alone : OwnAuthority l
   have bump : ∀ r, IsReward c pid r → (rewardAt last r).pdaBump = (rewardAt c r).pdaBump := fun r h => by
     rw [(stays r h).2]
   have carried : ∀ r, IsReward c pid r → ∀ k, IsAuthority c pid r k → IsAuthority last pid r k := fun r h k is => by
-    unfold IsAuthority at is ⊢
+    unfold IsAuthority authoritySeeds at is ⊢
     rwa [bump r h]
   exact ⟨fun g k is theirs mine => alone.1 g k (stays g is).1 (carried g is k theirs) (carried cfg reward k mine),
     fun g k is mine => alone.2 g k (stays g is).1 (carried cfg reward k mine)⟩
@@ -183,7 +183,7 @@ theorem path_of_money {dep : Deployment} {a b : Chain} {es : List TxEntry}
 
 theorem way_of_history {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.Handlers.dispatch)
     (notSystem : dep.progId ≠ systemProgId) (program : dep.progId ≠ splTokenProgId)
-    (addresses : ProgramAddresses dep) {b c : Chain} {es : List TxEntry}
+    (addresses : AuthorityIsOurs dep cfg) {b c : Chain} {es : List TxEntry}
     (path : HistoryPath (MoneyStep dep cfg m) b es c) (alone : OwnAuthority c dep.progId cfg)
     (before : Way dep.progId cfg m c b) : Way dep.progId cfg m c c := by
   induction path with
@@ -214,7 +214,7 @@ theorem way_of_history {dep : Deployment} (same : dep.entrypoint = Percolator.Re
       funds_quiet before.books calm before.funds fun _ _ k _ _ _ _ _ => .same (same_accts accts k),
       before.thaw.same (same_accts accts)⟩
 
-theorem funds_of_backed {dep : Deployment} {c : Chain} (backed : Backed dep cfg c) (addresses : ProgramAddresses dep)
+theorem funds_of_backed {dep : Deployment} {c : Chain} (backed : Backed dep cfg c) (addresses : AuthorityIsOurs dep cfg)
     (reward : IsReward c dep.progId cfg) (alone : OwnAuthority c dep.progId cfg) :
     ∃ m, Funds dep.progId cfg m c ∧ Books dep.progId c ∧ Inv dep.progId c ∧ Thaw dep.progId cfg c := by
   obtain ⟨same, notSystem, program, c₀, history, m, new, path⟩ := backed

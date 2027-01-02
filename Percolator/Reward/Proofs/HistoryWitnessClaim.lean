@@ -322,7 +322,7 @@ theorem premisesTogether (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds w
     ∃ (dep : Deployment) (settle : Audit.SettleEpoch.Call) (first second : Audit.ClaimQuote.Call)
       (cfg e : Pubkey),
       dep.entrypoint = Percolator.Reward.Handlers.dispatch ∧ dep.progId ≠ systemProgId ∧ dep.progId ≠ splTokenProgId ∧
-      ProgramAddresses dep ∧
+      AuthorityIsOurs dep cfg ∧
       (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) ∧
       -- the epoch is over and nobody has settled it: `NeverStuck`
       Backed dep cfg settle.c ∧ IsReward settle.c dep.progId cfg ∧ OwnAuthority settle.c dep.progId cfg ∧

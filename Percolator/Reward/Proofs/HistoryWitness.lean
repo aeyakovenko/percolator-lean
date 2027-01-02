@@ -96,8 +96,8 @@ def dep : Deployment :=
     userSigns := fun _ => True, pdaSigns := fun _ => False }
 
 omit K in
-theorem addresses : ProgramAddresses dep := fun seeds _ matched =>
-  ⟨⟨seeds, matched⟩, ((DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp matched).2, fun h => h⟩
+theorem addresses : AuthorityIsOurs dep wConfig := fun _ _ matched =>
+  ⟨⟨_, matched⟩, ((DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp matched).2, fun h => h⟩
 
 /-- The lamports of the reward's escrow, more than the rent minimum of a token account. -/
 def wFloor : Nat := 1000000
@@ -107,11 +107,11 @@ theorem authorityAlone (c : Chain) (bump : (rewardAt c wConfig).pdaBump = 253)
     (same : c.acctOrEmpty wAuthority = c₂.acctOrEmpty wAuthority) : AuthorityAlone c wPid wConfig := by
   intro _ k is
   have mine : IsAuthority c wPid wConfig wAuthority := by
-    unfold IsAuthority
+    unfold IsAuthority authoritySeeds
     rw [bump]
     kinds
   have key : k = wAuthority := by
-    unfold IsAuthority at is mine
+    unfold IsAuthority authoritySeeds at is mine
     exact pubkeyToBytes_injective (((DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp is).1.symm.trans
       ((DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp mine).1)
   subst key

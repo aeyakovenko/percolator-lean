@@ -221,11 +221,11 @@ theorem State.alone {c : Chain} {t : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} {v
     rw [state.config.now]
     exact state.bump
   have mine : IsAuthority c wPid wConfig wAuthority := by
-    unfold IsAuthority
+    unfold IsAuthority authoritySeeds
     rw [bump]
     kinds
   have key : k = wAuthority := by
-    unfold IsAuthority at is mine
+    unfold IsAuthority authoritySeeds at is mine
     exact pubkeyToBytes_injective (((DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp is).1.symm.trans
       ((DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp mine).1)
   subst key

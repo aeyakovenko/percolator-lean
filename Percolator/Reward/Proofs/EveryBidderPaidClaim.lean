@@ -56,7 +56,7 @@ structure Good (pid cfg authority : Pubkey) (m : Nat) (c : Chain) : Prop where
   order : QuoteInOrder c cfg
 
 theorem good {dep : Deployment} {c : Chain} {cfg authority : Pubkey} (backed : Backed dep cfg c)
-    (addresses : ProgramAddresses dep) (reward : IsReward c dep.progId cfg) (alone : OwnAuthority c dep.progId cfg)
+    (addresses : AuthorityIsOurs dep cfg) (reward : IsReward c dep.progId cfg) (alone : OwnAuthority c dep.progId cfg)
     (signer : IsAuthority c dep.progId cfg authority) (order : QuoteInOrder c cfg) :
     ∃ m, Good dep.progId cfg authority m c := by
   obtain ⟨m, funds, books, inv, -⟩ := History.funds_of_backed backed addresses reward alone
@@ -86,11 +86,11 @@ theorem Good.next {pid cfg authority : Pubkey} {floor : Nat} {c m c' : Chain} (r
   have bump : ∀ g, IsReward c' pid g → (rewardAt c' g).pdaBump = (rewardAt c g).pdaBump := fun g is => by
     rw [(records g is).2]
   have signer : IsAuthority c' pid cfg authority := by
-    unfold IsAuthority
+    unfold IsAuthority authoritySeeds
     rw [bump cfg reward]
     exact ready.signer
   have carried : ∀ g, IsReward c' pid g → ∀ k, IsAuthority c' pid g k → IsAuthority c pid g k := fun g is k own => by
-    unfold IsAuthority at own ⊢
+    unfold IsAuthority authoritySeeds at own ⊢
     rwa [bump g is] at own
   have alone : OwnAuthority c' pid cfg :=
     ⟨fun g k is own mine => (ready.before.alone ready.reward).1 g k (records g is).1 (carried g is k own)

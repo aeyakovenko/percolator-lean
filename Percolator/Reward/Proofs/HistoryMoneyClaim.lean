@@ -79,7 +79,7 @@ theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pi
     rcases paid_by d ok some_ with signed | derived
     · exact absurd (key ▸ signed) (quiet auth isAuth)
     refine (start.alone was).1 _ _ allowed.config ?_ isAuth
-    unfold IsAuthority
+    unfold IsAuthority authoritySeeds
     rw [LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes_eq_true_iff]
     have offCurve := ((LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp isAuth).2
     refine ⟨?_, offCurve⟩
@@ -220,7 +220,7 @@ theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pi
     exact ⟨at_.1.mp isE, at_.2 (at_.1.mp isE)⟩
   refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun sol => ?_,
     fun e isE ofCfg open_ sol => ?_⟩
-  · unfold IsAuthority at isAuth ⊢
+  · unfold IsAuthority authoritySeeds at isAuth ⊢
     rw [after, owes.1]
     exact isAuth
   · rw [after, owes.1]

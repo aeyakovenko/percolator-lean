@@ -98,9 +98,13 @@ the reward authority, and for wrapped SOL the rent.
 The token rule lets a freeze authority freeze a token account. A quote mint like USDC has one: a frozen vault cannot
 pay. The sentences below that do not speak of a payment hold for a frozen vault too: freezing takes nothing away. -/
 
-/-- `k` is the reward authority of the reward `g`: the program's address for `["rewm", g]`. -/
-def IsAuthority (c : Chain) (pid g k : Pubkey) : Prop := LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes
-  [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes g⟩⟩, ⟨⟨[(rewardAt c g).pdaBump]⟩⟩] pid k = true
+/-- What the address of the reward authority of the reward at `g` is made of: "rewm", `g` and a bump. -/
+def authoritySeeds (g : Pubkey) (bump : UInt8) : List ByteArray :=
+  [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes g⟩⟩, ⟨⟨[bump]⟩⟩]
+
+/-- `k` is the reward authority of the reward `g`, from the bump that the reward records. -/
+def IsAuthority (c : Chain) (pid g k : Pubkey) : Prop :=
+  LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes (authoritySeeds g (rewardAt c g).pdaBump) pid k = true
 
 /-- ASSUMED: the reward authority is neither the System program nor the incinerator, whose tokens anybody can burn, and
 no multisig stands at its address, whose members could sign for it. Only its own signature
@@ -126,9 +130,12 @@ def Backed (dep : Deployment) (cfg : Pubkey) (c : Chain) : Prop :=
   dep.entrypoint = entry ∧ dep.progId ≠ systemProgId ∧ dep.progId ≠ splTokenProgId ∧
   ∃ c₀ history m, StartsNew dep.progId c₀ ∧ HistoryPath (MoneyStep dep cfg m) c₀ history c
 
-/-- Nobody outside the program signs for one of its addresses. -/
-def ProgramAddresses (dep : Deployment) : Prop := ∀ (seeds : List ByteArray) (k : Pubkey),
-  LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes seeds dep.progId k = true →
+/-- ASSUMED: nobody but this program signs for an address that it derives from the authority seeds of the reward at `cfg`
+(`authoritySeeds`). Solana derives such an address with SHA-256 and keeps it off the curve. So it has no private key,
+and another program could get the same address only through a hash collision. That it is not the incinerator's address
+is in `AuthorityAlone`. -/
+def AuthorityIsOurs (dep : Deployment) (cfg : Pubkey) : Prop := ∀ (bump : UInt8) (k : Pubkey),
+  LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes (authoritySeeds cfg bump) dep.progId k = true →
     dep.isProgPda k ∧ dep.isOffCurve k ∧ ¬ dep.pdaSigns k
 
 /-- ASSUMED: no two rewards on the chain have the same authority address, and the authority address of `cfg` is not the
@@ -143,14 +150,14 @@ def vaultHolds (c : Chain) (cfg : Pubkey) : Nat := (c.acctOrEmpty (rewardAt c cf
 
 /-- 5. The pot that is shown and all that is owed are really in the quote vault. -/
 def VaultCoversDebts : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Backed dep cfg c →
-  ProgramAddresses dep → IsReward c dep.progId cfg → OwnAuthority c dep.progId cfg →
+  AuthorityIsOurs dep cfg → IsReward c dep.progId cfg → OwnAuthority c dep.progId cfg →
   (rewardAt c cfg).pendingClaims.toNat + (rewardAt c cfg).activeQuote.toNat ≤
     vaultHolds c cfg
 
 /-- 6. While an epoch is not settled, the escrow holds all the tokens bid in it. For wrapped SOL the escrow also holds,
     in SOL, more than was bid. And the escrow is an SPL Token account of the target mint. -/
 def EscrowHoldsBids : Prop := ∀ (dep : Deployment) (c : Chain) (cfg e : Pubkey), Backed dep cfg c →
-  ProgramAddresses dep → IsReward c dep.progId cfg → OwnAuthority c dep.progId cfg → IsEpochOf c dep.progId cfg e →
+  AuthorityIsOurs dep cfg → IsReward c dep.progId cfg → OwnAuthority c dep.progId cfg → IsEpochOf c dep.progId cfg e →
   (epochAt c e).settled = 0 → (epochAt c e).totalBids.toNat ≤ escrowHolds c cfg ∧
     ((rewardAt c cfg).targetMint = InitReward.wrappedSol →
       (epochAt c e).totalBids.toNat < (c.acctOrEmpty (rewardAt c cfg).targetEscrow).lamports.toNat) ∧
@@ -162,7 +169,7 @@ def EscrowHoldsBids : Prop := ∀ (dep : Deployment) (c : Chain) (cfg e : Pubkey
     authority, and as burn account `burnAccount`, succeeds, granted what the token program needs. That the escrow is not
     frozen is proved, not assumed: only the rest of `TokensReady` is asked, that the amount fits the balances. -/
 def NeverStuck : Prop := ∀ (dep : Deployment) (d : SettleEpoch.Call), Backed dep d.config.key d.c →
-  ProgramAddresses dep → d.pid = dep.progId → IsReward d.c dep.progId d.config.key →
+  AuthorityIsOurs dep d.config.key → d.pid = dep.progId → IsReward d.c dep.progId d.config.key →
   OwnAuthority d.c dep.progId d.config.key → d.config.before.activeQuote ≠ 0 →
   d.config.before.activeEpochAcc = d.epoch.key → d.epoch.before.endSlot.toNat ≤ d.c.slot.toNat →
   d.metas.length = Settle.count → d.Distinct → d.config.writable ∧ d.epoch.writable ∧ d.escrow.writable →
@@ -176,7 +183,7 @@ def NeverStuck : Prop := ∀ (dep : Deployment) (d : SettleEpoch.Call), Backed d
     reward's quote vault and mint, succeeds. `TokensReady` asks what the token program does of the three accounts.
     That the vault holds the payment is proved, not assumed: only the rest of `TokensReady` is asked, once it does. -/
 def ClaimNeverStuck : Prop := ∀ (dep : Deployment) (d : ClaimQuote.Call), Backed dep d.config.key d.c →
-  ProgramAddresses dep → d.pid = dep.progId → IsReward d.c dep.progId d.config.key →
+  AuthorityIsOurs dep d.config.key → d.pid = dep.progId → IsReward d.c dep.progId d.config.key →
   OwnAuthority d.c dep.progId d.config.key → IsEpochOf d.c dep.progId d.config.key d.epoch.key →
   d.epoch.before.settled = 1 → IsReceiptOf d.c dep.progId d.config.key d.epoch.key d.receipt.key →
   d.receipt.before.bidder = d.bidder.key → d.metas.length = Claim.count → d.Distinct → d.bidder.signed →
@@ -208,7 +215,7 @@ def RateStaysInBounds : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey
     less, and they went by a call to the incinerator. Of the incinerator's own balance nothing is said: the sentence
     stops at the call. -/
 def SolBidsLeave : Prop := ∀ (dep : Deployment) (d : SettleEpoch.Call), Backed dep d.config.key d.c →
-  ProgramAddresses dep → d.pid = dep.progId → IsReward d.c dep.progId d.config.key →
+  AuthorityIsOurs dep d.config.key → d.pid = dep.progId → IsReward d.c dep.progId d.config.key →
   OwnAuthority d.c dep.progId d.config.key → d.ok → d.sol → d.epoch.before.totalBids ≠ 0 →
   (d.after.acctOrEmpty d.escrow.key).lamports ≠ 0 ∧
   (d.after.acctOrEmpty d.escrow.key).lamports.toNat + d.epoch.before.totalBids.toNat =

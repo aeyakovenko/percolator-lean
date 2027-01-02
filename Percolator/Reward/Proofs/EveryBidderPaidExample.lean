@@ -25,7 +25,7 @@ def bidOf (a : UInt64) : Rec.Bid :=
 
 /-- All that `EveryBidderIsPaid` asks. -/
 def AllPremises (c : Chain) : Prop :=
-  Backed dep wConfig c ∧ ProgramAddresses dep ∧ IsReward c dep.progId wConfig ∧ OwnAuthority c dep.progId wConfig ∧
+  Backed dep wConfig c ∧ AuthorityIsOurs dep wConfig ∧ IsReward c dep.progId wConfig ∧ OwnAuthority c dep.progId wConfig ∧
   IsAuthority c dep.progId wConfig wAuthority ∧ QuoteInOrder c wConfig ∧ BidsInOrder c wConfig wAuthority ∧
   InOrder c wConfig wAuthority both ∧ (∀ b ∈ both, OpenBid c dep.progId wConfig b.1) ∧
   (rewardAt c wConfig).activeQuote ≠ 0 ∧
@@ -94,7 +94,7 @@ theorem met {c : Chain} {s : Nat} (state : State c 200 cfg₃ (ep₃ 500000) 500
   refine ⟨⟨state.backed, addresses, state.config.is, state.alone, ?_, ⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩,
     ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩,
     by rw [cfg, fTarget], by rw [ep]; rfl, s₁, s₂⟩
-  · unfold IsAuthority
+  · unfold IsAuthority authoritySeeds
     rw [cfg]
     exact fAuth
   · rw [cfg, fMint, fDec, mintNow]
