@@ -79,34 +79,18 @@ theorem forfeit_le {op : UInt8} {c : Chain} {p : Pubkey} (r : Call op) (atC : r.
   | nil => exact Nat.le_refl _
   | cons l ls ih =>
     have one : r.forfeit l ≤ if (r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l) then
-        l.qty.toNat * (r.m l).markPrice.toNat / POS_SCALE.toNat *
+        contractsUp l (r.m l) * (r.m l).markPrice.toNat / POS_SCALE.toNat *
           min (r.m l).liqFeeBps.toNat (r.m l).maxMoveBps.toNat / BPS_DEN.toNat else 0 := by
       unfold Call.forfeit
       split
       · next spent =>
           obtain ⟨-, ⟨-, -, -, thin, active, young⟩, -⟩ := spent
           rw [ite_eq_left ⟨active, young⟩]
-          have units : contractsUp l (r.m l) ≤ l.qty.toNat := by
-            unfold contractsUp
-            dsimp only
-            split
-            · exact Nat.zero_le _
-            split
-            · exact Nat.le_refl _
-            next none lt =>
-              have le := Nat.mul_le_mul_left l.qty.toNat (Nat.le_of_lt (Nat.lt_of_not_le lt))
-              unfold divUp
-              split
-              · exact Nat.zero_le _
-              next some =>
-                have pos : 0 < (sideUnits l (r.m l)).toNat := by omega
-                refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul pos).mpr ?_)
-                rw [Nat.succ_mul]
-                omega
-          have least : r.least l ≤ l.qty.toNat * (r.m l).markPrice.toNat / POS_SCALE.toNat *
-              min (r.m l).liqFeeBps.toNat (r.m l).maxMoveBps.toNat / BPS_DEN.toNat :=
-            Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.div_le_div_right (Nat.mul_le_mul_right _ units)))
-          omega
+          unfold Call.least leastOf at thin
+          rcases thin with zero | less
+          · rw [zero]
+            exact Nat.zero_le _
+          · exact Nat.le_of_lt less
       · exact Nat.zero_le _
     by_cases here : (r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l)
     · rw [ite_eq_left here] at one
@@ -128,7 +112,8 @@ theorem lockAtRisk_mono {c c' : Chain} {p : Pubkey} (same : positions c' p = pos
         ((marketAt c l.market).status = STATUS_ACTIVE ∧ Young c (marketAt c l.market)) ∧
         (marketAt c' l.market).markPrice = (marketAt c l.market).markPrice ∧
         (marketAt c' l.market).liqFeeBps = (marketAt c l.market).liqFeeBps ∧
-        (marketAt c' l.market).maxMoveBps = (marketAt c l.market).maxMoveBps)) :
+        (marketAt c' l.market).maxMoveBps = (marketAt c l.market).maxMoveBps ∧
+        contractsUp l (marketAt c' l.market) ≤ contractsUp l (marketAt c l.market))) :
     lockAtRisk c' p ≤ lockAtRisk c p := by
   have loss : ((positions c' p).map fun l => (-(Headline.booked c' l)).toNat - l.lockedMm.toNat) =
       (positions c p).map fun l => (-(Headline.booked c l)).toNat - l.lockedMm.toNat := by
@@ -150,12 +135,13 @@ theorem lockAtRisk_mono {c c' : Chain} {p : Pubkey} (same : positions c' p = pos
     have tail := ih fun x m => each x (List.mem_cons_of_mem _ m)
     have old := (each l (List.mem_cons_self ..)).2
     by_cases here : (marketAt c' l.market).status = STATUS_ACTIVE ∧ Young c' (marketAt c' l.market)
-    · obtain ⟨was, price, fee, step⟩ := old here
+    · obtain ⟨was, price, fee, step, size⟩ := old here
       rw [List.filter_cons_of_pos (by exact decide_eq_true here),
         List.filter_cons_of_pos (by exact decide_eq_true was)]
       simp only [List.map_cons, List.sum_cons]
       rw [price, fee, step]
-      exact Nat.add_le_add_left tail _
+      exact Nat.add_le_add
+        (Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.div_le_div_right (Nat.mul_le_mul_right _ size)))) tail
     · rw [List.filter_cons_of_neg (by simpa using here)]
       refine Nat.le_trans tail ?_
       by_cases was : (marketAt c l.market).status = STATUS_ACTIVE ∧ Young c (marketAt c l.market)
@@ -173,7 +159,7 @@ theorem lockAtRisk_le {c c' : Chain} {pid dex vault p q : Pubkey} (h : Holder c 
   have is := (h.leg m).1
   obtain ⟨-, price, time, stale, -, status, index_⟩ := move.market l.market is
   obtain ⟨fee, step⟩ := move.rates l.market is
-  refine ⟨index_ l.side, fun ⟨active, young⟩ => ⟨⟨?_, ?_⟩, price, fee, step⟩⟩
+  refine ⟨index_ l.side, fun ⟨active, young⟩ => ⟨⟨?_, ?_⟩, price, fee, step, move.sizes q ne h.is l m⟩⟩
   · rcases status with kept | down
     · exact kept.symm.trans active
     · exact absurd (down.symm.trans active) (by decide)
@@ -313,6 +299,23 @@ theorem moved_kept {op : UInt8} {c : Chain} {pid dex vault p : Pubkey} (h : Hold
     have is := (h.leg inside).1
     exact .inl ⟨is, (Proofs.PortfolioSane.market_iff which happ _).mpr is⟩
 
+/-- Clearing a position cuts no factor of a side that keeps a holder. -/
+theorem clear_cuts_nothing {r : Audit.ClearPosition.Call} {l : Rec.Leg}
+    (others : Audit.ClearPosition.OthersKeepTheirs r l) (x : UInt8) (two : x = SIDE_LONG ∨ x = SIDE_SHORT)
+    (held : (Proofs.PortfolioSane.holdersOf r.m' x).toNat ≠ 0) :
+    (Proofs.PortfolioSane.factorOf r.m' x).toNat ≤ (Proofs.PortfolioSane.factorOf r.m x).toNat := by
+  obtain ⟨-, -, longs, shorts, long, short, -⟩ := others
+  have no : SIDE_SHORT ≠ SIDE_LONG := by decide
+  rcases two with rfl | rfl
+  · simp only [Proofs.PortfolioSane.holdersOf, Proofs.PortfolioSane.factorOf, ↓reduceIte] at held ⊢
+    rw [longs] at held
+    rw [long, if_neg held]
+    exact Nat.le_refl _
+  · simp only [Proofs.PortfolioSane.holdersOf, Proofs.PortfolioSane.factorOf, if_neg no] at held ⊢
+    rw [shorts] at held
+    rw [short, if_neg held]
+    exact Nat.le_refl _
+
 /-- **A refresh or mode 0 works** for a portfolio whose markets can all be settled, and leaves it up to date. -/
 theorem settle (keeps : KeepsCounts) {c : Chain} {pid dex vault p : Pubkey} (h : Holder c pid dex vault p)
     (can : Settles c p) : ∃ c', (∀ m c'', Unsigned pid c' m c'' → Unsigned pid c (m + 1) c'') ∧
@@ -359,7 +362,7 @@ theorem settle (keeps : KeepsCounts) {c : Chain} {pid dex vault p : Pubkey} (h :
       rcases can l inside with down | resolved | active
       · exact .inl down
       · have open_ : l.side ≠ SIDE_FLAT := fun flat => flat_not_broke r1 flat isBroke
-        exact absurd resolved (((h.ready.sane.2.1 p h.is).2.2.2 l inside).2.2.2.2.2.1 open_)
+        exact absurd resolved (((h.ready.sane.2.1 p h.is).2.2.2 l inside).2.2.2.2.2.2.1 open_)
       · exact .inr active
     obtain ⟨ready, move, rest'⟩ := moved keeps h r1 (.inr rfl) ok rfl rfl rfl rfl
       (writableAll _ _ (by decide) (by decide) (by decide)).2.2 (.inr broke)
@@ -478,9 +481,27 @@ theorem clear {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex v
     · unfold marketAt
       rw [gone k first fun e => absurd (x.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)]
       exact ⟨rfl, rfl⟩
+  have sizes := sizes_of (p := p) h.ready.sane sane
+    (fun q ne x => gone q (fun e => absurd (x.2.1.symm.trans (e ▸ is.2.1)) (by decide)) ne) portfolioIff
+    (fun k x side two held => by
+      by_cases first : k = mkt
+      · have eq : marketAt r.after k = r.m' := by
+          rw [first]
+          rfl
+        have before : r.m = marketAt c k := by
+          rw [first]
+          rfl
+        rw [eq] at held ⊢
+        rw [← before]
+        exact clear_cuts_nothing others side two held
+      · have eq : marketAt r.after k = marketAt c k := by
+          unfold marketAt
+          rw [gone k first fun e => absurd (x.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)]
+        rw [eq]
+        exact Nat.le_refl _)
   have move : Move c r.after pid dex p := by
     refine ⟨slot_after r ok, fun k x => ⟨(marketIff k).mpr x, ?_⟩, fun k => (marketIff k).mp, portfolioIff,
-      fun q ne x => ?_, ?_, fun k x _ => ?_, rates⟩
+      fun q ne x => ?_, ?_, fun k x _ => ?_, rates, sizes⟩
     rotate_left 3
     · by_cases first : k = mkt
       · have eq : marketAt r.after k = r.m' := by
@@ -953,7 +974,7 @@ theorem windsDown {c : Chain} {pid dex vault mkt p : Pubkey} (ready : Ready c pi
       unfold marketAt
       rw [rest _ here]
     rw [marketSame] at on young ⊢
-    refine ⟨⟨on, ?_⟩, rfl, rfl, rfl⟩
+    refine ⟨⟨on, ?_⟩, rfl, rfl, rfl, Nat.le_refl _⟩
     unfold Young at young ⊢
     rwa [slot] at young
   · have step := of_call Percolator.Core.itself d
@@ -1188,7 +1209,7 @@ theorem wayOut (keeps : KeepsCounts) (c : Chain) (pid dex mkt vault : Pubkey) (h
       rw [h, winding1] at on
       exact absurd (show STATUS_WINDDOWN = STATUS_ACTIVE from on) (by decide)
     rw [view, markets1 _ here] at on young ⊢
-    refine ⟨⟨on, ?_⟩, rfl, rfl, rfl⟩
+    refine ⟨⟨on, ?_⟩, rfl, rfl, rfl, Nat.le_refl _⟩
     unfold Young at young ⊢
     refine ⟨young.1, Nat.le_trans ?_ young.2⟩
     rw [shifted]
