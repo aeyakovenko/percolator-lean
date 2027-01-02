@@ -99,9 +99,16 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   SPL Token and the System program.
 * A transaction and its accounts are within Agave's limits. No account is larger than Solana allows. A vault holds fewer
   than 2^64 - 1 tokens. No program here is itself SPL Token or Token-2022, and nobody can upgrade a deployed program.
-* Only the program can sign for an address that it derives: nobody has a private key for it, and no other program
-  passes it on as a signer ([`OnlyItSigns`](Percolator/OnlyItSigns.lean), used by the pages of Core and Governance;
-  the pages of the other programs say what they ask).
+* When a page names an address that a program derived from given seeds, nobody but that program signs for it, and it is
+  not the incinerator's address. Solana derives such an address with SHA-256 and keeps it off the curve. So it has no
+  private key, and another program could get the same address only through a hash collision
+  ([what lean-svm's words for this say](https://github.com/aeyakovenko/lean-svm/blob/main/LeanSVM/Verify/ProgramSigns.lean)).
+  The pages assume it for the vault of a DEX ([`VaultIsOurs`](Percolator/Core/Audit/VaultIsOurs.lean)), a pool
+  ([`PoolIsOurs`](Percolator/BufferPools/Audit/ShareValue.lean)), an oracle adapter
+  ([`AdapterIsOurs`](Percolator/Oracles/Audit/PriceFromTheFeed.lean)), the vaults of Governance's realms
+  ([`OnlyItSignsForTheVaults`](Percolator/Governance/Audit/History.lean)) and a reward authority
+  ([`AuthorityIsOurs`](Percolator/Reward/Audit/History.lean); that it is not the incinerator's is `AuthorityAlone`,
+  below). That a DEX's recorded vault and a recorded pool are at those addresses is proved over every history.
 * No two rewards on the chain have the same authority address, and no reward's authority address is another one's claim
   address (either would be a SHA-256 collision). The promises about the money of one reward
   ([History](Percolator/Reward/Audit/History.lean), `OwnAuthority`) assume it.
