@@ -114,7 +114,7 @@ private theorem time_keeps {m : Rec.Market} (lim : Limits m) (side : UInt8) {slo
     (highest : Nat) : bill m side later highest ≤
       bill m side slot highest + highest * (Funding.top m * (later - slot) : Nat) := by
   have premium : (Funding.premium m).natAbs ≤ Funding.top m := by
-    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, most, -⟩ := lim
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, most, -⟩ := lim
     exact most
   have grown := Nat.le_trans (Proofs.FundingOwedAt.grows m le) (Nat.mul_le_mul_right _ premium)
   have owed : fundingOwedBy m side later ≤ fundingOwedBy m side slot + (Funding.top m * (later - slot) : Nat) := by
