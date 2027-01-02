@@ -212,12 +212,14 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
     (ready : let t := portfolioAt h.before h.taker
       h.y = noPosition ∧ t.totalLockedMm = t.totalMm ∧
         t.totalIm.toNat + h.x.cachedIm.toNat ≤ TakeoverText.cash t)
-    (legs : h.m.activeLegs.toNat < 2 ^ 63) (holdersL : h.m.holdersLong.toNat < 2 ^ 63)
-    (holdersS : h.m.holdersShort.toNat < 2 ^ 63) {gains other : UInt64}
+    (fit : CountsFit h.m) {gains other : UInt64}
     (gainsAre : gains.toNat = min (h.gains h.loser) (2 ^ 64 - 1)) :
     ∃ r, (Impl.Takeover.takeOver (termsOf h.m) h.m.liqFeeBps h.asks gains true other (bookOf h.m)
       (read h.before h.loser h.market) (read h.before h.taker h.market)
       (purseOf h.before h.loser) (purseOf h.before h.taker)).eval = .ok r := by
+  have legs : h.m.activeLegs.toNat < 2 ^ 63 := Nat.lt_trans fit.1 (by decide)
+  have holdersL : h.m.holdersLong.toNat < 2 ^ 63 := Nat.lt_trans fit.2.1 (by decide)
+  have holdersS : h.m.holdersShort.toNat < 2 ^ 63 := Nat.lt_trans fit.2.2 (by decide)
   have tx : Tidy h.x := tidy sane is1 _
   have ex : read h.before h.loser h.market = positionOf h.x := read_is _ _ _
   have ey : read h.before h.taker h.market = ⟨0, 0, 0, 0, 0, 0, 0, 0⟩ :=

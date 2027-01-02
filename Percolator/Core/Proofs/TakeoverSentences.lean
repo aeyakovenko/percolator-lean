@@ -152,6 +152,33 @@ theorem noTinyPieces {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex
   · exact absurd (flat.mpr e) rest
   · exact ⟨a, by omega⟩
 
+/-- Who is taken over has no free money: the lock is short and the portfolio is up to date. -/
+theorem free_none {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {gains other : UInt64}
+    {o : Output} {b : Between} (op : Opened h gains other o b) : (portfolioAt h.before h.loser).capital = 0 := by
+  obtain ⟨-, -, -, s, s', took, added, see, -⟩ := seen done sane op
+  have ex : (inputOf h gains other).x = positionOf h.x := read_is _ _ _
+  have lack := op.steps.allowed
+  simp only [Impl.Takeover.allowed, Query.Scalar.eval_ok_bind, Query.Scalar.eval_ok_pure] at lack
+  obtain ⟨_, -, _, -, _, -, can⟩ := lack
+  rw [Bool.and_eq_true, decide_eq_true_eq, ex] at can
+  refine done.upToDate.1.2.2.resolve_right fun all => ?_
+  have mem : h.x ∈ positions h.before h.loser := by
+    have : h.x = positionAt h.before h.loser h.market := rfl
+    rw [this]
+    unfold positionAt
+    rcases TradeDone.one_record (k := h.market) sane done.records.1 with e | ⟨r, e, mem, -⟩
+    · refine absurd ?_ see.some
+      rw [this]
+      unfold positionAt
+      rw [e]
+      rfl
+    · rw [e]
+      exact mem
+  have full := all _ mem
+  have lt : h.x.lockedMm < h.x.cachedMm := can.1
+  rw [full] at lt
+  exact absurd lt (UInt64.lt_irrefl _)
+
 /-- What the call did to the cash of both, and to the lock of the loser if it is still short. -/
 theorem fee_paid {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
     let fee := min (h.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
@@ -193,28 +220,7 @@ theorem fee_paid {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
     · rw [e, same] at short
       exact absurd short (Nat.lt_irrefl _)
     · exact e
-  have none_ : (portfolioAt h.before h.loser).capital = 0 := by
-    have lack := op.steps.allowed
-    simp only [Impl.Takeover.allowed, Query.Scalar.eval_ok_bind, Query.Scalar.eval_ok_pure] at lack
-    obtain ⟨_, -, _, -, _, -, can⟩ := lack
-    rw [Bool.and_eq_true, decide_eq_true_eq, ex] at can
-    refine done.upToDate.1.2.2.resolve_right fun all => ?_
-    have mem : h.x ∈ positions h.before h.loser := by
-      have : h.x = positionAt h.before h.loser h.market := rfl
-      rw [this]
-      unfold positionAt
-      rcases TradeDone.one_record (k := h.market) sane done.records.1 with e | ⟨r, e, mem, -⟩
-      · refine absurd ?_ see.some
-        rw [this]
-        unfold positionAt
-        rw [e]
-        rfl
-      · rw [e]
-        exact mem
-    have full := all _ mem
-    have lt : h.x.lockedMm < h.x.cachedMm := can.1
-    rw [full] at lt
-    exact absurd lt (UInt64.lt_irrefl _)
+  have none_ := free_none done sane op
   have locked := l.locked
   rw [p2, ex] at locked
   have xl : (positionOf h.x).lock = h.x.lockedMm := rfl

@@ -57,7 +57,7 @@ theorem top_one {maker : Bool} {d₀ d d' : ByteArray} {s s' : Impl.TradeRecords
     let r := Impl.TradeFill.topUp (loose (freeOf maker s)) x
     s' = withFree maker s r.1.free ∧ Rows d₀ d' (A' ++ ⟨key, id, keep r.2⟩ :: B') ∧
       ∀ f g, Reads f g → sumRec f d' + (g x).toNat = sumRec f d + (g r.2).toNat := by
-  obtain ⟨j, lt, factor, is⟩ := rows.each ⟨key, id, some x⟩ (List.mem_append_right _ List.mem_cons_self)
+  obtain ⟨j, lt, is⟩ := rows.each ⟨key, id, some x⟩ (List.mem_append_right _ List.mem_cons_self)
   dsimp only at is
   unfold OfferCall.topOne at run
   rw [find_there rows.toGood lt is] at run
@@ -110,11 +110,11 @@ theorem top_one {maker : Bool} {d₀ d d' : ByteArray} {s s' : Impl.TradeRecords
   dsimp only at eq1 eq2
   refine ⟨by rw [← eq2, t_is], ?_⟩
   have lock_is : t.lock = r.2.lock := by rw [t_is]
-  have record : locked (recordOf key id x factor) t.lock = recordOf key id r.2 factor := by
+  have record : locked (recordOf key id x) t.lock = recordOf key id r.2 := by
     rw [lock_is, shape]
     rfl
   rw [record] at wrote
-  have upd : Upd d d' j (leftOf key id factor (keep r.2)) := by
+  have upd : Upd d d' j (leftOf key id (keep r.2)) := by
     rw [← eq1]
     have longs : r.2.long = x.long ∧ r.2.short = x.short ∧ r.2.unpaid = x.unpaid := by
       rw [shape]

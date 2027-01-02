@@ -435,6 +435,24 @@ theorem sizes_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
     grind
   grind
 
+/-- No takeover moves the factor of a side. -/
+theorem factors_stay {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {k : Pubkey}
+    (isM : MarketOf h.before h.pid h.dex k) (l : Rec.Leg) :
+    sideFactor l (marketAt h.after k) = sideFactor l (marketAt h.before k) := by
+  by_cases traded : k = h.market
+  · subst traded
+    obtain ⟨long, short, legs, now⟩ := market_counts done sane
+    unfold sideFactor
+    rw [now]
+    rfl
+  have two : ¬ (k = h.loser ∨ k = h.taker) := fun e => by
+    obtain ⟨-, -, -, -, -, isP⟩ := party done e
+    have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
+    exact sizes (isP.2.1.symm.trans isM.2.1)
+  have same := stranger done (fun e => two (.inl e)) (fun e => two (.inr e)) traded
+  unfold marketAt
+  rw [same]
+
 /-- The exact sizes on a side, over any portfolios, still fit what the market counts there. -/
 theorem room_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) (ps : List Pubkey) (once : ps.Nodup)
     (all : ∀ p ∈ ps, PortfolioOf h.after h.pid h.dex p) {k : Pubkey} (isM : MarketOf h.before h.pid h.dex k)

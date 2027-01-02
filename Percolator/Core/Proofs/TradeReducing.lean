@@ -15,6 +15,8 @@ open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core.Imp
 open Percolator.Core.Proofs.TradeBatch
 open Percolator.Core.Proofs.TradeReduces (InLimits asTrader fill_reduces)
 open Percolator.Core.Proofs.TradeStep (gap priceDiff)
+open Percolator.Core.Proofs.TradeWorks (Within)
+open Percolator.Core.Proofs.TradeEffects (heldOf heldOf_zero)
 
 /-- One market's fill of such a call: at the mark, and both hold the quantity on the side that they give up. -/
 structure Reducing (f : Offer) : Prop where
@@ -22,13 +24,12 @@ structure Reducing (f : Offer) : Prop where
   some : 0 < f.order.qty
   atMark : f.order.price = 0
   sides : f.buyer.long = 0 ∧ f.seller.short = 0
-  units : f.buyer.short ≤ f.book.short.units ∧ f.seller.long ≤ f.book.long.units
-  holdA : f.order.qty.toNat ≤
-    TradeSides.worth f.book.short.units.toNat f.book.short.contracts.toNat f.buyer.short.toNat
-  holdB : f.order.qty.toNat ≤
-    TradeSides.worth f.book.long.units.toNat f.book.long.contracts.toNat f.seller.long.toNat
+  within : Within f.book.short f.buyer.short f.buyer.factor ∧ Within f.book.long f.seller.long f.seller.factor
+  holdA : f.order.qty.toNat ≤ heldOf f.book.short f.buyer.short f.buyer.factor
+  holdB : f.order.qty.toNat ≤ heldOf f.book.long f.seller.long f.seller.factor
   owed : f.x.unpaid.toNat + f.y.unpaid.toNat ≤ f.book.pool.owed.toNat
   legs : 2 ≤ f.book.openLegs.toNat
+  holders : 1 ≤ f.book.holdersLong.toNat ∧ 1 ≤ f.book.holdersShort.toNat
 
 theorem diff_mark (t : Impl.TradeStep.Terms) (qty : UInt64) : priceDiff t qty t.mark = 0 := by
   unfold priceDiff gap
@@ -44,17 +45,23 @@ theorem deal_works {f : Offer} (r : Reducing f)
       ∀ w ∈ [(d.taker, f.x), (d.lp, f.y)], w.1.old = w.2 ∧ w.1.loss = f.lossOf w.2 ∧
         w.1.needs = false ∧ w.1.cost = 0 ∧ w.1.gets = 0 := by
   obtain ⟨t, o, slot, m, buys, x, y⟩ := f
-  obtain ⟨limits, some, atMark, sides, units, holdA, holdB, owed, legs⟩ := r
-  dsimp only [Offer.buyer, Offer.seller] at limits some atMark sides units holdA holdB owed legs money
+  obtain ⟨limits, some, atMark, sides, within, holdA, holdB, owed, legs, holders⟩ := r
+  dsimp only [Offer.buyer, Offer.seller] at limits some atMark sides within holdA holdB owed legs holders money
   have price : pick o.price o.price t.mark = t.mark := by
     rw [Proofs.TradeFill.pick_eq, ite_eq_left atMark]
   have high : o.price.toNat ≤ 10 ^ 12 := by
     rw [atMark]
     exact Nat.zero_le _
   -- what the fill gives, with the buyer's position first
-  have both (a b : Position) (la : a.long = 0 ∧ b.short = 0) (un : a.short ≤ m.short.units ∧ b.long ≤ m.long.units)
-      (ha : o.qty.toNat ≤ TradeSides.worth m.short.units.toNat m.short.contracts.toNat a.short.toNat)
-      (hb : o.qty.toNat ≤ TradeSides.worth m.long.units.toNat m.long.contracts.toNat b.long.toNat)
+  have written (a b : Position) (la : a.long = 0 ∧ b.short = 0)
+      (wi : Within m.short a.short a.factor ∧ Within m.long b.long b.factor) :
+      Proofs.Settle.Written (a.long + a.short) a.factor ∧ Proofs.Settle.Written (b.long + b.short) b.factor := by
+    rw [la.1, la.2, UInt64.zero_add, UInt64.add_zero]
+    exact ⟨wi.1.written, wi.2.written⟩
+  have both (a b : Position) (la : a.long = 0 ∧ b.short = 0)
+      (wi : Within m.short a.short a.factor ∧ Within m.long b.long b.factor)
+      (ha : o.qty.toNat ≤ heldOf m.short a.short a.factor)
+      (hb : o.qty.toNat ≤ heldOf m.long b.long b.factor)
       (ow : a.unpaid.toNat + b.unpaid.toNat ≤ m.pool.owed.toNat)
       (mo : m.pool.crossMarginBuffer.toNat + m.pool.cash.toNat + a.lock.toNat +
         (TradeWorks.lossOf m.short.k m.pool (asTrader a) - a.lock.toNat) + b.lock.toNat +
@@ -72,21 +79,22 @@ theorem deal_works {f : Offer} (r : Reducing f)
           b.lock.toNat + tb.debt.toNat ≤
             tb.freed.toNat + b'.lock.toNat + TradeWorks.lossOf m.long.k m.pool (asTrader b)) := by
     obtain ⟨m', a', ta, b', tb, whole, redA, redB, room⟩ :=
-      fill_reduces (slot := slot) limits some high la un ha hb ow legs mo
+      fill_reduces (slot := slot) limits some high la wi ha hb ow legs holders mo
+    obtain ⟨wa, wb⟩ := written a b la wi
     rw [price, diff_mark] at redA redB
     rw [Int.neg_zero] at redB
-    obtain ⟨_, _, _, _, _, _, _, _, _, -, -, -, -, -, -, book, -⟩ := (Proofs.TradeFill.fill_ok whole).parts
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, -, -, -, -, book, -⟩ := (Proofs.TradeFill.fill_ok whole).parts
     have dA := redA.debt
     have dB := redB.debt
-    have counted := CreditSafe.credit_after book (by dsimp only; omega)
+    have counted := CreditSafe.credit_after wa wb book (by dsimp only; omega)
     obtain ⟨ca, hca, -⟩ := counted a'.unpaid
     obtain ⟨cb, hcb, -⟩ := counted b'.unpaid
     have zero (v : UInt64) (h : v.toNat = 0) : v = 0 := UInt64.toNat_inj.mp h
     have need (w : Bool) : (w && decide ((0 : Int) < 0)) = false := Bool.and_false _
     have fA := redA.freed
     have fB := redB.freed
-    have lowA := Proofs.TradeCredit.credit_le whole ow (by omega) (.inl rfl) hca
-    have lowB := Proofs.TradeCredit.credit_le whole ow (by omega) (.inr rfl) hcb
+    have lowA := Proofs.TradeCredit.credit_le wa wb whole ow (by omega) (.inl rfl) hca
+    have lowB := Proofs.TradeCredit.credit_le wa wb whole ow (by omega) (.inr rfl) hcb
     exact ⟨m', a', ta, b', tb, ca, cb, whole, hca, hcb, lowA, lowB,
       ⟨redA.mm.2, redA.im.2, zero _ redA.money.1, zero _ redA.money.2, redA.need.trans (need _), by omega⟩,
       ⟨redB.mm.2, redB.im.2, zero _ redB.money.1, zero _ redB.money.2, redB.need.trans (need _), by omega⟩⟩
@@ -101,14 +109,11 @@ theorem deal_works {f : Offer} (r : Reducing f)
     refine ⟨⟨⟨Nat.le_refl _, mm⟩, ⟨Nat.le_refl _, im⟩, by rw [gets]; rfl, by rw [gets, pays]; rfl, needs⟩, fun c => ?_⟩
     change 0 + _ + _ ≤ _ + _ + loss + _
     omega
-  have none (U C : Nat) : TradeSides.worth U C 0 = 0 := by
-    unfold TradeSides.worth
-    split <;> simp
   have q0 : 0 < o.qty.toNat := UInt64.lt_iff_toNat_lt.mp some
   cases buys
-  · simp only [Offer.lossOf, Bool.false_eq_true, ite_false] at sides units holdA holdB money ⊢
+  · simp only [Offer.lossOf, Bool.false_eq_true, ite_false] at sides within holdA holdB money ⊢
     have has : x.long ≠ 0 := fun z => by
-      rw [z, show (0 : UInt64).toNat = 0 from rfl, none] at holdB
+      rw [z, heldOf_zero] at holdB
       omega
     have ky : pick y.long m.long.k m.short.k = m.short.k := by
       rw [Proofs.TradeFill.pick_eq, ite_eq_left sides.1]
@@ -116,11 +121,12 @@ theorem deal_works {f : Offer} (r : Reducing f)
       rw [Proofs.TradeFill.pick_eq, ite_eq_right has]
     rw [ky, kx] at money
     obtain ⟨m', a', ta, b', tb, ca, cb, whole, hca, hcb, lowA, lowB, redA, redB⟩ :=
-      both y x sides units holdA holdB (by omega) (by omega)
+      both y x sides within holdA holdB (by omega) (by omega)
     obtain ⟨kA, cA⟩ := known y a' _ ta redA
     obtain ⟨kB, cB⟩ := known x b' _ tb redB
+    have wr := written y x sides within
     refine ⟨⟨⟨t, o, slot, m, false, x, y⟩, share x (TradeWorks.lossOf m.long.k m.pool (asTrader x)) b',
-      share y (TradeWorks.lossOf m.short.k m.pool (asTrader y)) a'⟩, rfl, ⟨⟨rfl, ?_⟩, ⟨rfl, ?_⟩,
+      share y (TradeWorks.lossOf m.short.k m.pool (asTrader y)) a'⟩, rfl, ⟨⟨wr.2, wr.1⟩, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩,
       ⟨m', b', a', tb, ta⟩, cb, ca, ?_, kB, kA, ⟨hcb, cB cb⟩, ⟨hca, cA ca⟩,
         lowB, lowA⟩, ?_⟩
     · change _ = TradeWorks.lossOf (pick x.long m.long.k m.short.k) m.pool (asTrader x)
@@ -136,9 +142,9 @@ theorem deal_works {f : Offer} (r : Reducing f)
       rcases List.mem_cons.mp hw with rfl | hw
       · exact ⟨rfl, (congrArg (fun k => TradeWorks.lossOf k m.pool (asTrader y)) ky).symm, rfl, rfl, rfl⟩
       cases hw
-  · simp only [Offer.lossOf, ite_true] at sides units holdA holdB money ⊢
+  · simp only [Offer.lossOf, ite_true] at sides within holdA holdB money ⊢
     have has : y.long ≠ 0 := fun z => by
-      rw [z, show (0 : UInt64).toNat = 0 from rfl, none] at holdB
+      rw [z, heldOf_zero] at holdB
       omega
     have kx : pick x.long m.long.k m.short.k = m.short.k := by
       rw [Proofs.TradeFill.pick_eq, ite_eq_left sides.1]
@@ -146,11 +152,12 @@ theorem deal_works {f : Offer} (r : Reducing f)
       rw [Proofs.TradeFill.pick_eq, ite_eq_right has]
     rw [kx, ky] at money
     obtain ⟨m', a', ta, b', tb, ca, cb, whole, hca, hcb, lowA, lowB, redA, redB⟩ :=
-      both x y sides units holdA holdB owed (by omega)
+      both x y sides within holdA holdB owed (by omega)
     obtain ⟨kA, cA⟩ := known x a' _ ta redA
     obtain ⟨kB, cB⟩ := known y b' _ tb redB
+    have wr := written x y sides within
     refine ⟨⟨⟨t, o, slot, m, true, x, y⟩, share x (TradeWorks.lossOf m.short.k m.pool (asTrader x)) a',
-      share y (TradeWorks.lossOf m.long.k m.pool (asTrader y)) b'⟩, rfl, ⟨⟨rfl, ?_⟩, ⟨rfl, ?_⟩,
+      share y (TradeWorks.lossOf m.long.k m.pool (asTrader y)) b'⟩, rfl, ⟨wr, ⟨rfl, ?_⟩, ⟨rfl, ?_⟩,
       ⟨m', a', b', ta, tb⟩, ca, cb, ?_, kA, kB, ⟨hca, cA ca⟩, ⟨hcb, cB cb⟩,
         lowA, lowB⟩, ?_⟩
     · change _ = TradeWorks.lossOf (pick x.long m.long.k m.short.k) m.pool (asTrader x)

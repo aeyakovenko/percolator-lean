@@ -49,7 +49,7 @@ theorem half (o : Nat) (h : ∀ x ∈ offs, o + 4 ≤ x ∨ x + 8 ≤ o) :
 end Other
 
 theorem bookOffs (b : Impl.TradeFill.Book) : (bookWords b).words.map (fun w => w.1.toNat) =
-    [320, 336, 328, 344, 360, 368, 376, 384, 352, 400, 296, 440, 448] := rfl
+    [320, 336, 328, 344, 472, 480, 360, 368, 376, 384, 352, 400, 296, 440, 448] := rfl
 
 theorem headOffs (p : Purse) : (headWords p).words.map (fun w => w.1.toNat) = [104, 112, 120, 128] := rfl
 

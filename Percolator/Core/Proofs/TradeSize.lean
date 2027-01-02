@@ -130,23 +130,23 @@ theorem parts_up (s : Side) {q f : UInt64} (written : Written q f) :
 
 /-- The contracts that a trader holds after a fill, on either side: `q` on the side that the trade adds to (`own`), `r`
     on the other one, both written at the factor `f`. -/
-def sizeOf (qty : Nat) (own other : Side) (q r f : UInt64) : Nat :=
+def newSize (qty : Nat) (own other : Side) (q r f : UInt64) : Nat :=
   if q ≠ 0 then contractsNat own q f + qty else
   if qty < heldOf other r f then contractsNat other r f - qty else qty - heldOf other r f
 
-def sizeA (o : Order) (m : Book) (a : Position) : Nat := sizeOf o.qty.toNat m.long m.short a.long a.short a.factor
-def sizeB (o : Order) (m : Book) (b : Position) : Nat := sizeOf o.qty.toNat m.short m.long b.short b.long b.factor
+def sizeA (o : Order) (m : Book) (a : Position) : Nat := newSize o.qty.toNat m.long m.short a.long a.short a.factor
+def sizeB (o : Order) (m : Book) (b : Position) : Nat := newSize o.qty.toNat m.short m.long b.short b.long b.factor
 
 /-- What a trader has after the fill, on the side that the trade adds to (`y`) and on the other one (`x`), is at most
-    `sizeOf`. -/
+    `newSize`. -/
 theorem sized {own own' other other' : Side} {qty charged takenOff held q r f x y u uf hu removes v vf adds x' y' : UInt64}
     (grows : Moved own own' u uf hu removes q f charged x' y)
     (takes : Moved other other' r f held takenOff v vf adds x y')
     (hq : Written q f) (hr : Written r f) (isHeld : held.toNat = heldOf other r f)
     (sum : charged.toNat + takenOff.toNat = qty.toNat) (le : takenOff.toNat ≤ held.toNat)
     (all : 0 < charged.toNat → takenOff.toNat = held.toNat) (one : q = 0 ∨ r = 0) :
-    (y ≠ 0 → ceilDiv y.toNat 1000000 ≤ sizeOf qty.toNat own other q r f) ∧
-    (x ≠ 0 → ceilDiv x.toNat 1000000 ≤ sizeOf qty.toNat own other q r f) := by
+    (y ≠ 0 → ceilDiv y.toNat 1000000 ≤ newSize qty.toNat own other q r f) ∧
+    (x ≠ 0 → ceilDiv x.toNat 1000000 ≤ newSize qty.toNat own other q r f) := by
   have eP : PARTS.toNat = 1000000 := rfl
   have zero : (0 : UInt64).toNat = 0 := rfl
   have none (s : Side) : heldOf s 0 f = 0 := Proofs.TradeEffects.heldOf_zero s f
@@ -154,7 +154,7 @@ theorem sized {own own' other other' : Side} {qty charged takenOff held q r f x 
   · intro some
     rw [grows.added, eP, ceil_whole]
     have up := parts_up own hq
-    unfold sizeOf
+    unfold newSize
     by_cases z : q = 0
     · rw [ite_eq_right (fun n => n z)]
       have p : partsNat own.factor q f = 0 := by
@@ -180,7 +180,7 @@ theorem sized {own own' other other' : Side} {qty charged takenOff held q r f x 
     rw [eP] at rest
     have up := parts_up other hr
     rw [← rest, ceil_whole] at up
-    unfold sizeOf
+    unfold newSize
     rw [ite_eq_right (fun n => n qz), ite_eq_left (show qty.toNat < heldOf other r f by omega)]
     omega
 

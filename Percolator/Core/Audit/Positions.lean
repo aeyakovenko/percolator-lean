@@ -119,6 +119,10 @@ def Young (c : Chain) (m : Rec.Market) : Prop :=
 def Priced (c : Chain) (p : Pubkey) : Prop := ∀ l ∈ positions c p, l.side ≠ SIDE_FLAT →
   let m := marketAt c l.market
   m.status = STATUS_ACTIVE → Young c m
+/-- The market counts fewer than 2^62 positions, in all and on each side. Each one needs an account that somebody pays
+    for, so this always holds in practice. That the counts are exact is sentence 9 of `Never`. -/
+def CountsFit (m : Rec.Market) : Prop :=
+  m.activeLegs.toNat < 2 ^ 62 ∧ m.holdersLong.toNat < 2 ^ 62 ∧ m.holdersShort.toNat < 2 ^ 62
 
 /-! ### What is always true in a DEX -/
 
