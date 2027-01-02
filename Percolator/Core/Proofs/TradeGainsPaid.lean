@@ -39,12 +39,12 @@ theorem fill_paid {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' :
     {ta tb : Tally}
     (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) (can : Portfolio.CanPay t.toTerms m'.pool) :
     a'.unpaid = 0 ∧ b'.unpaid = 0 := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, both, -, -, -, -, -, -,
+  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, _, _, -, -, -, -, -, -, both, -, -, -, -, -, -,
     pa, pb, -⟩ := (Proofs.TradeFill.fill_ok h).parts
   obtain ⟨p1, p2, p3, a1, b1, -, -, first, second⟩ := Proofs.TradeBook.bookBoth_ok both
   rw [pa.unpaid, pb.unpaid]
-  rcases (Portfolio.payGains_all first).2.2.2.2 with paid | ⟨rfl, cannot⟩
-  · rcases (Portfolio.payGains_all second).2.2.2.2 with paid' | ⟨rfl, cannot⟩
+  rcases (Portfolio.payGains_all first).2.2.2.2.2 with paid | ⟨rfl, cannot⟩
+  · rcases (Portfolio.payGains_all second).2.2.2.2.2 with paid' | ⟨rfl, cannot⟩
     · exact ⟨paid, paid'⟩
     · exact absurd can cannot
   · exact absurd can (still_cannot second cannot)
