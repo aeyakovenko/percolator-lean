@@ -99,10 +99,9 @@ end Call
 def OnlyIf : Prop := ∀ r : Call, r.Happened → r.Allowed
 
 /-- 2. **Nobody is blocked.** A position that can be taken over is taken over by anybody who has the money, whatever its
-    size and whatever its owner does. The number of positions in the market has 64 bits: it never gets near 2^63,
-    because each one needs an account that somebody pays for. -/
+    size and whatever its owner does. The market's counts of positions have to fit (`CountsFit`). -/
 def Works : Prop := ∀ (r : Call) (vault : Pubkey), Sane r.c r.pid r.dex.key → VaultCovers r.c r.pid r.dex.key vault →
-  r.Distinct → r.Allowed → r.TakerIsReady → r.hit.m.activeLegs.toNat < 2 ^ 63 → r.ok
+  r.Distinct → r.Allowed → r.TakerIsReady → CountsFit r.hit.m → r.ok
 
 /-! ## What it does to the one who is taken over -/
 

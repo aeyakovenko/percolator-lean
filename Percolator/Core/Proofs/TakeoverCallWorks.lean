@@ -77,7 +77,7 @@ theorem named (r : Call) (a : r.TheseAccounts) (one : r.asked.length = 1) :
 /-- In a call as sentence 2 describes it, the calculation accepts. -/
 theorem accepts (r : Call) (vault : Pubkey) (sane : Sane r.c r.pid r.dex.key)
     (covers : VaultCovers r.c r.pid r.dex.key vault) (a : r.Allowed) (t : r.TakerIsReady)
-    (legs : r.hit.m.activeLegs.toNat < 2 ^ 63) {gains other : UInt64}
+    (fit : CountsFit r.hit.m) {gains other : UInt64}
     (gainsAre : gains.toNat = min (r.hit.gains r.hit.loser) (2 ^ 64 - 1)) :
     ∃ x, (Impl.Takeover.takeOver (TradeDone.termsOf r.hit.m) r.hit.m.liqFeeBps r.hit.asks gains true other
       (TradeDone.bookOf r.hit.m) (TradeDone.read r.c r.hit.loser r.hit.market)
@@ -86,7 +86,7 @@ theorem accepts (r : Call) (vault : Pubkey) (sane : Sane r.c r.pid r.dex.key)
   obtain ⟨isM, two⟩ := named r a.1 a.2.2.1
   obtain ⟨⟨-, -, -, -, -, -, -, is1, is2, -⟩, -, -, -, -, up1, up2, -, young, -, can, contract, -, rule⟩ := a
   exact TakeoverDone.neverRefused (h := r.hit) sane covers two is1 is2 isM up1 young.1 up2 can.1 can.2.1 can.2.2
-    contract rule ⟨t.1, t.2.2.1, t.2.2.2⟩ legs gainsAre
+    contract rule ⟨t.1, t.2.2.1, t.2.2.2⟩ fit gainsAre
 
 attribute [local irreducible] portfolioAt marketAt TakeoverText.positionAt TradeDone.read TradeDone.purseOf
 
@@ -106,8 +106,8 @@ theorem holds_one {c : Chain} {p k : Pubkey} (some : (TakeoverText.positionAt c 
 
 /-- **2. Nobody is blocked.** -/
 theorem works : Works := by
-  intro r vault sane covers distinct allowed ready legs
-  have runs := @accepts r vault sane covers allowed ready legs
+  intro r vault sane covers distinct allowed ready fit
+  have runs := @accepts r vault sane covers allowed ready fit
   have asked := asked_is r allowed.2.1
   have keys := passed_keys r
   obtain ⟨⟨-, few, two, wl, wt, wm, dex, loser, taker, markets, rising, passed⟩, size, one, signed, owner, up1, up2,
