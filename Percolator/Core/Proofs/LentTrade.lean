@@ -25,55 +25,20 @@ open Percolator.Core.Proofs.TradeCredit (gainOf book_trader)
 open Percolator.Core.Proofs.TradeWorks (lossOf)
 open Percolator.Core.Proofs.TradeEffects (Conserved indexOf)
 
-private theorem book_pots {k : UInt64} {p p' : Pool} {x x' : Impl.Settle.Trader} {debt : UInt64}
-    (h : (Impl.TradeBook.book k p x).eval = .ok (p', x', debt)) :
-    p'.crossMarginBuffer.toNat + p'.lent.toNat = p.crossMarginBuffer.toNat + p.lent.toNat := by
-  simp only [Impl.TradeBook.book, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
-  obtain ⟨⟨p1, x1, d⟩, h1, p2, h2, rfl, rfl, rfl⟩ := h
-  obtain ⟨got, lost, owed, -, -, -, -, -, h4, rfl, rfl⟩ := Proofs.Settle.settle_split h1
-  obtain ⟨c1, -⟩ := Proofs.Portfolio.collect_flows h4
-  obtain ⟨c2, -⟩ := Proofs.Portfolio.collect_flows h2
-  have q1 := c1.crossMarginBuffer
-  have q2 := c1.lent
-  have q3 := c2.crossMarginBuffer
-  have q4 := c2.lent
-  dsimp only at q1 q2 q3 q4 ⊢
-  omega
-
-private theorem pay_pots {inPart : Bool} {t : Impl.Settle.Terms} {p p' : Pool} {x x' : Impl.Settle.Trader}
-    (h : (payGains inPart t p x).eval = .ok (p', x')) :
-    p'.crossMarginBuffer.toNat + p'.lent.toNat = p.crossMarginBuffer.toNat + p.lent.toNat := by
-  have e := Proofs.Portfolio.payGains_exact h
-  dsimp only at e
-  obtain ⟨-, -, -, flows, -⟩ := e
-  have ins := flows.crossMarginBuffer
-  have front := flows.lent
-  omega
-
-/-- Lent cross-margin buffer only moves between the two pots that it names. -/
-private theorem pots_kept {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
-    {ta tb : Tally} (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) :
-    m'.pool.crossMarginBuffer.toNat + m'.pool.lent.toNat = m.pool.crossMarginBuffer.toNat + m.pool.lent.toNat := by
-  obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, h10, -⟩ :=
-    (Proofs.TradeFill.fill_ok h).parts
-  change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
-    .ok (m'.pool, x, y, ta.debt, tb.debt) at h10
-  obtain ⟨p1, p2, p3, a1, b1, h1, h2, h3, h4⟩ := Proofs.TradeBook.bookBoth_ok h10
-  rw [pay_pots h4, pay_pots h3, book_pots h2, book_pots h1]
-
 /-- What a fill's two bookings book is at most what had accrued, and the market's room changes by exactly that. -/
 theorem fill_room {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
-    {ta tb : Tally} (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) :
+    {ta tb : Tally} (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb)))
+    (sound : Proofs.TradeEffects.Sound m a b) :
     ∃ p1 : Pool,
       ((m'.pool.cash.toNat : Int) - m'.pool.lent.toNat - m'.pool.owed.toNat) =
         (m.pool.cash.toNat : Int) - m.pool.lent.toNat - m.pool.owed.toNat -
           Proofs.Settle.booked (indexOf m a) m.pool (asTrader a) -
           Proofs.Settle.booked (indexOf m b) p1 (asTrader b) := by
-  obtain ⟨p1, x, debt, -, ka, kb⟩ := Proofs.TradeEffects.fill_money h
-  obtain ⟨p1', x', debt', h1, -, gains⟩ := Proofs.TradeEffects.fill_gains h
-  obtain ⟨s, -, costA, costB, fees⟩ := Proofs.TradeEffects.fill_cost h
-  have money := Proofs.TradeEffects.fill_conserves h
-  have pots := pots_kept h
+  obtain ⟨p1, x, debt, -, ka, kb⟩ := Proofs.TradeEffects.fill_money h sound
+  obtain ⟨p1', x', debt', h1, -, gains⟩ := Proofs.TradeEffects.fill_gains h sound
+  obtain ⟨s, -, costA, costB, fees⟩ := Proofs.TradeEffects.fill_cost h sound
+  have money := Proofs.TradeEffects.fill_conserves h sound.written.1 sound.written.2
+  have pots := (Proofs.TradeEffects.fill_lent h sound).total
   refine ⟨p1, ?_⟩
   unfold Conserved at money
   unfold Proofs.TradeEffects.Kept at ka kb
@@ -85,18 +50,8 @@ theorem fill_room {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' :
   have owed := gains
   omega
 
-/-- A booking of a loss that fits takes at most what had accrued. -/
-private theorem booked_accrued {k : UInt64} {pool : Pool} {x : Impl.Settle.Trader} {d : Int}
-    (accrued : Proofs.Settle.accrued k x * ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) ≤ d)
-    (fits : -(2 ^ 64 - 1 : Int) ≤ Proofs.Settle.accrued k x) :
-    ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) * Proofs.Settle.booked k pool x ≤ d := by
-  have le : Proofs.Settle.booked k pool x ≤ Proofs.Settle.accrued k x :=
-    Int.max_le.mpr ⟨fits, Int.min_le_left _ _⟩
-  rw [Int.mul_comm]
-  exact Int.le_trans (Int.mul_le_mul_of_nonneg_right le (Int.natCast_nonneg _)) accrued
-
-/-- A trader with no units has nothing to book. -/
-private theorem booked_nothing (k : UInt64) (pool : Pool) (x : Impl.Settle.Trader) (none : x.units = 0) :
+/-- A trader with no size has nothing to book. -/
+private theorem booked_nothing (k : UInt64) (pool : Pool) (x : Impl.Settle.Trader) (none : x.qty = 0) :
     Proofs.Settle.booked k pool x = 0 := by
   have zero : Proofs.Settle.accrued k x = 0 := by
     unfold Proofs.Settle.accrued
@@ -112,18 +67,18 @@ private theorem booked_nothing (k : UInt64) (pool : Pool) (x : Impl.Settle.Trade
 theorem read_due {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)
     (fits : LossesFit c pid dex k) (m : Book) (kl : m.long.k = (marketAt c k).kLong)
     (ks : m.short.k = (marketAt c k).kShort) (pool : Pool) :
-    ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) *
-      Proofs.Settle.booked (indexOf m (read c p k)) pool (asTrader (read c p k)) ≤ due c p k := by
+    (Proofs.Settle.booked (indexOf m (read c p k)) pool (asTrader (read c p k)) : Rat) ≤ due c p k := by
   unfold read
   split
   rotate_left
   · rename_i empty
-    rw [booked_nothing _ _ _ (by rfl), Int.mul_zero]
+    rw [booked_nothing _ _ _ (by rfl)]
     have nothing : due c p k = 0 := due_none fun l inside at_ => by
       have there : l ∈ legsIn c p k := List.mem_filter.mpr ⟨inside, decide_eq_true at_⟩
       rw [empty] at there
       exact List.not_mem_nil there
-    omega
+    rw [nothing]
+    exact Rat.le_refl
   rename_i l _ legs
   have there : l ∈ legsIn c p k := legs ▸ List.mem_cons_self
   obtain ⟨inside, at_⟩ := List.mem_filter.mp there
@@ -137,40 +92,38 @@ theorem read_due {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is 
   rw [due_one sane is inside at_]
   by_cases isFlat : l.side = SIDE_FLAT
   · rw [ite_eq_left isFlat, booked_nothing]
-    · omega
+    · exact Rat.le_refl
     unfold asTrader positionOf
     dsimp only
     rw [isFlat, ite_eq_right long_, ite_eq_right short_]
     rfl
   rw [ite_eq_right isFlat]
-  have raw : l.qty ≠ 0 := fun none => isFlat (flat.mpr none)
   have fit := fits p is l (List.mem_filter.mpr ⟨inside, decide_eq_true isFlat⟩) at_
-  have scale : ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) = (POS_SCALE.toNat : Int) * K_SCALE.toNat :=
-    Int.natCast_mul _ _
-  have positive : (0 : Int) < (POS_SCALE.toNat : Int) * K_SCALE.toNat := by decide
-  have shape : (asTrader (positionOf l)).units = l.qty ∧ (asTrader (positionOf l)).entryK = l.entryK ∧
-      indexOf m (positionOf l) = index (marketAt c k) l.side := by
-    unfold asTrader positionOf indexOf index pick
+  have shape : (asTrader (positionOf l)).qty = l.qty ∧ (asTrader (positionOf l)).entryK = l.entryK ∧
+      (asTrader (positionOf l)).factor = l.factor ∧ indexOf m (positionOf l) = index (marketAt c k) l.side := by
+    have raw : l.qty ≠ 0 := fun none => isFlat (flat.mpr none)
+    unfold asTrader positionOf indexOf index
     dsimp only
     rcases sides with h | h | h
     · exact absurd h isFlat
     · have other : SIDE_LONG ≠ SIDE_SHORT := two.symm
-      simp [h, other, raw, kl]
-    · simp [h, two, ks]
+      simp [h, other, raw, kl, pick]
+    · simp [h, two, ks, pick]
   have value : Proofs.Settle.accrued (indexOf m (positionOf l)) (asTrader (positionOf l)) =
-      open_ (marketAt c k) l / ((POS_SCALE.toNat : Int) * K_SCALE.toNat) := by
-    unfold Proofs.Settle.accrued open_
-    rw [shape.1, shape.2.1, shape.2.2]
-  refine booked_accrued ?_ ?_
-  · rw [value, scale]
-    exact booking_rounds _ _ positive
-  · rw [value]
-    exact fit
+      (l.qty.toNat : Int) * moved l (index (marketAt c k) l.side) /
+        (POS_SCALE.toNat * K_SCALE.toNat * Audit.PARTS) := by
+    unfold Proofs.Settle.accrued
+    rw [shape.1, shape.2.1, shape.2.2.1, shape.2.2.2]
+    rfl
+  refine Rat.le_trans (Rat.intCast_le_intCast.mpr ?_) (booked_due _ l)
+  unfold Proofs.Settle.booked
+  rw [value]
+  exact Int.max_le.mpr ⟨fit, Int.min_le_left _ _⟩
 
 /-- **4b for a trade.** -/
 theorem lentCrossMarginBufferComesBack {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
-    (sane : Sane d.before d.pid d.dex) {dex k : Pubkey} (fits : LossesFit d.before d.pid dex k)
-    (owes : Owes d.before d.pid dex k) : Owes d.after d.pid dex k := by
+    (sane : Sane d.before d.pid d.dex) {dex k : Pubkey} {w : Rat} (fits : LossesFit d.before d.pid dex k)
+    (owes : Owes d.before d.pid dex k w) : Owes d.after d.pid dex k w := by
   intro is active
   have was := was_market done is
   have apart : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
@@ -229,7 +182,8 @@ theorem lentCrossMarginBufferComesBack {d : Deal} {matcher : List Pubkey} (done 
       (fun _ m => absurd m List.not_mem_nil) (fun _ m => absurd m List.not_mem_nil) ?_
       fun q _ => others (fun s => by rw [market]) q (.inl here)
     rw [market]
-    exact Int.le_of_eq (Int.sub_zero _)
+    rw [show dues d.before [] k = 0 from rfl]
+    grind
   subst here
   have traders : ∀ p ∈ [d.a, d.b], PortfolioOf d.before d.pid d.dex p ∧ PortfolioOf d.after d.pid d.dex p ∧
       due d.after p k = 0 := by
@@ -245,13 +199,13 @@ theorem lentCrossMarginBufferComesBack {d : Deal} {matcher : List Pubkey} (done 
     have now := (settled l three.1 (of_decide_eq_true three.2)).1
     rw [of_decide_eq_true two.2] at now
     unfold open_
-    rw [now, Int.sub_self, Int.mul_zero]
+    rw [now, Int.sub_self, Rat.intCast_zero, Rat.mul_zero, Rat.div_def, Rat.zero_mul]
   have pair : [d.a, d.b].Nodup := by simp [done.two]
-  have both : dues d.before [d.a, d.b] k = due d.before d.a k + due d.before d.b k := by simp [dues]
+  have both : dues d.before [d.a, d.b] k = due d.before d.a k + due d.before d.b k := by simp [dues, Rat.add_zero]
   have outside : ∀ q, q ∉ [d.a, d.b] → q ≠ d.a ∧ q ≠ d.b := fun q out => by simpa using out
   suffices index_ : (∀ s, index (marketAt d.after k) s = index (marketAt d.before k) s) ∧
       (marketAt d.before k).status = STATUS_ACTIVE ∧
-      room (marketAt d.before k) - dues d.before [d.a, d.b] k ≤ room (marketAt d.after k) by
+      Lent.room (marketAt d.before k) - dues d.before [d.a, d.b] k ≤ Lent.room (marketAt d.after k) by
     exact (owes was index_.2.1).booked [d.a, d.b] pair (fun p m => (traders p m).1) (fun p m => (traders p m).2.1)
       (fun p m => (traders p m).2.2) index_.2.2 fun q out => others index_.1 q (.inr (outside q out))
   by_cases traded : k ∈ d.fills.map (·.market)
@@ -274,7 +228,7 @@ theorem lentCrossMarginBufferComesBack {d : Deal} {matcher : List Pubkey} (done 
       exact (traders p member).2.2
     refine ⟨fun s => by rw [market], market ▸ active, ?_⟩
     rw [both, nothing _ List.mem_cons_self, nothing _ (List.mem_cons_of_mem _ List.mem_cons_self), market]
-    omega
+    grind
   obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
   obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
   have market : marketAt d.after f.market = marketWith (marketAt d.before f.market) m' := fd.market
@@ -287,8 +241,8 @@ theorem lentCrossMarginBufferComesBack {d : Deal} {matcher : List Pubkey} (done 
     · rw [h1, h2]
       exact ⟨done.records.1, done.records.2, both⟩
     · rw [h1, h2]
-      exact ⟨done.records.2, done.records.1, by rw [both, Int.add_comm]⟩
-  obtain ⟨p1, change⟩ := fill_room fd.run
+      exact ⟨done.records.2, done.records.1, by rw [both, Rat.add_comm]⟩
+  obtain ⟨p1, change⟩ := fill_room fd.run (sound done sane mem)
   change ((m'.pool.cash.toNat : Int) - m'.pool.lent.toNat - m'.pool.owed.toNat) =
     ((bookOf (marketAt d.before f.market)).pool.cash.toNat : Int) -
       (bookOf (marketAt d.before f.market)).pool.lent.toNat -
@@ -300,19 +254,15 @@ theorem lentCrossMarginBufferComesBack {d : Deal} {matcher : List Pubkey} (done 
   have first := read_due sane buyer.1 fits (bookOf (marketAt d.before f.market)) rfl rfl
     (bookOf (marketAt d.before f.market)).pool
   have second := read_due sane buyer.2.1 fits (bookOf (marketAt d.before f.market)) rfl rfl p1
-  have after : room (marketAt d.after f.market) = ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) *
-      ((m'.pool.cash.toNat : Int) - m'.pool.lent.toNat - m'.pool.owed.toNat) -
-      (((marketAt d.before f.market).remLong.toNat : Int) + (marketAt d.before f.market).remShort.toNat) := by
+  have after : Lent.room (marketAt d.after f.market) =
+      (((m'.pool.cash.toNat : Int) - m'.pool.lent.toNat - m'.pool.owed.toNat : Int) : Rat) := by
     rw [market]
     rfl
-  have before : room (marketAt d.before f.market) = ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) *
-      (((bookOf (marketAt d.before f.market)).pool.cash.toNat : Int) -
+  have before : Lent.room (marketAt d.before f.market) =
+      ((((bookOf (marketAt d.before f.market)).pool.cash.toNat : Int) -
         (bookOf (marketAt d.before f.market)).pool.lent.toNat -
-        (bookOf (marketAt d.before f.market)).pool.owed.toNat) -
-      (((marketAt d.before f.market).remLong.toNat : Int) + (marketAt d.before f.market).remShort.toNat) := rfl
-  have spread : ∀ S x y z : Int, S * (x - y - z) = S * x - S * y - S * z := fun S x y z => by
-    rw [Int.mul_sub, Int.mul_sub]
-  rw [after, before, buyer.2.2, change, spread _ _ (Proofs.Settle.booked _ _ _)]
-  omega
+        (bookOf (marketAt d.before f.market)).pool.owed.toNat : Int) : Rat) := rfl
+  rw [after, before, buyer.2.2, change, Rat.intCast_sub, Rat.intCast_sub (_ - _)]
+  grind
 
 end Percolator.Core.Proofs.TradeDone
