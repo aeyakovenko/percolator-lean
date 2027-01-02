@@ -139,7 +139,7 @@ theorem price_owes (d : Price) (ok : d.ok) (dex k : Pubkey) {w : Rat} (sane : Sa
   have now := (price_effect d lim ok).1
   have money : room (marketAt d.after d.mkt.key) = room (marketAt d.c d.mkt.key) := by
     unfold room
-    rw [show marketAt d.after d.mkt.key = d.mkt.after from rfl, now]
+    rw [show marketAt d.after d.mkt.key = d.mkt.after from rfl, now, Proofs.NewMoney.rolled_eq]
     rfl
   have theirs : ∀ p ∈ ps.filter (PortfolioOf d.c d.pid dex ·), PortfolioOf d.c d.pid dex p :=
     fun p m => of_decide_eq_true (List.mem_filter.mp m).2

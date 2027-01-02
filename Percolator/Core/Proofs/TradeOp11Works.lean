@@ -18,7 +18,7 @@ open Percolator.Core.Proofs.KernelRecords
 
 /-- A fact about the example, computed. All words of the page are unfolded down to the records, which the kernel then
 reads quickly. -/
-macro "trade_facts" : tactic => `(tactic| kernel_facts [Affords, NeedsInitial, Ready, Fresh, Priced, Young, EightPlaces,
+macro "trade_facts" : tactic => `(tactic| kernel_facts [Affords, NeedsInitial, Ready, Fresh, Priced, Young, EightPlaces, CountsFit,
   Fill.Fits, Fill.Outside, Fill.debt, Fill.loss, Fill.gain, Fill.result, Fill.cost, Fill.fee, Fill.priceDiff, Fill.adds,
   Fill.sizeAfter, Fill.bothOpen, Fill.handedOver, Fill.bothClose, Fill.far, Fill.mark, Fill.m, position, unpaid, legsIn,
   cash])
