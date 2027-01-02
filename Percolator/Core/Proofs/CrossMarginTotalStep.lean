@@ -2,6 +2,7 @@ import Percolator.Core.Proofs.PaysRows
 import Percolator.Core.Proofs.TradeCounts
 import Percolator.Core.Proofs.TakeoverDone
 import Percolator.Core.Proofs.TakeoverSteps
+import Percolator.Core.Proofs.TakeoverTaker
 
 /-!
 # 4e of the headline page: a market's cross-margin buffer falls only by its key
@@ -89,14 +90,16 @@ theorem crossMarginBufferFallsOnlyByItsKey (each : ∀ op ∈ Percolator.Core.ro
 
 open Percolator.Core.Proofs.TradeDone in
 /-- **Ops 11 and 23.** -/
-theorem trade {d : TradeText.Deal} {matcher : List Pubkey} (done : Done d matcher) {sg : List Pubkey} {dex k : Pubkey}
+theorem trade {d : TradeText.Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
+    {sg : List Pubkey} {dex k : Pubkey}
     (is : MarketOf d.before d.pid dex k) : Stays sg d.before d.after k := by
   by_cases traded : k ∈ d.fills.map (·.market)
   · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
     obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
     unfold Stays
     rw [fd.market]
-    refine crossMarginBuffer_open (Nat.le_of_eq (Proofs.TradeEffects.fill_lent fd.run).total.symm) fun resolved => ?_
+    refine crossMarginBuffer_open
+      (Nat.le_of_eq (Proofs.TradeEffects.fill_lent fd.run (sound done sane mem)).total.symm) fun resolved => ?_
     have resolved : (f.m d.before).status = STATUS_RESOLVED := resolved
     rcases (done.header f mem).market.2 with active | winding
     · exact absurd (active.symm.trans resolved) (by decide)
@@ -105,44 +108,46 @@ theorem trade {d : TradeText.Deal} {matcher : List Pubkey} (done : Done d matche
       absurd (was.2.1.symm.trans (e ▸ is.2.1)) (by decide)
     exact .data (by rw [kept done (.inl is.1) (notOne _ done.records.1) (notOne _ done.records.2) traded])
 
-open Percolator.Core.Impl.TradeFill in
+open Percolator.Core.Proofs.TakeoverDone Percolator.Core.Proofs.TradeDone in
+-- Otherwise Lean compares two records by reading their bytes.
+attribute [local irreducible] Percolator.Core.Audit.marketAt Proofs.TradeDone.bookOf Proofs.TradeDone.termsOf in
 /-- A takeover only lends cross-margin buffer, within the market's limit. -/
-theorem takeover_lent {t : Impl.TradeStep.Terms} {feeBps asks gains other : UInt64} {young : Bool}
-    {m m' : Book} {x y x' y' : Position} {p q p' q' : Purse}
-    (run : (Impl.Takeover.takeOver t feeBps asks gains young other m x y p q).eval = .ok (m', (x', p'), (y', q'))) :
-    Proofs.TradeEffects.Lent t.lendBps.toNat m.pool m'.pool := by
-  obtain ⟨b, s⟩ := (Proofs.TakeoverSteps.steps_iff (i := ⟨t, feeBps, asks, gains, young, other, m, x, y, p, q⟩)
-    (o := ⟨m', x', p', y', q'⟩)).mp run
-  have fill := s.fill
-  simp only [Proofs.TradeFill.fillTaker_eq, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at fill
-  obtain ⟨⟨_, ⟨_, _⟩, _, _⟩, ran, same, -⟩ := fill
-  rw [← same]
-  have lent := Proofs.TradeEffects.fill_lent ran
-  exact lent
+theorem takeover_lent {h : TakeoverText.Hit} {gains other : UInt64} {o : Proofs.TakeoverSteps.Output}
+    {b : Proofs.TakeoverSteps.Between} (done : TakeoverDone.Done h) (sane : Sane h.before h.pid h.dex)
+    (op : Opened h gains other o b) :
+    Proofs.TradeEffects.Lent (termsOf h.m).lendBps.toNat (bookOf h.m).pool o.m.pool := by
+  obtain ⟨_, _, _, _, _, _, ran, so, -⟩ := as_fill done sane op
+  have lends := Proofs.TradeEffects.fill_lent ran so
+  -- said for any terms, so that Lean does not compare the two records
+  have same : ∀ t : Impl.TradeStep.Terms, ({ t with feeBps := 0 } : Impl.TradeStep.Terms).lendBps = t.lendBps :=
+    fun _ => rfl
+  rw [same] at lends
+  exact lends
 
-open Percolator.Core.Impl.TradeFill in
+open Percolator.Core.Proofs.TakeoverDone Percolator.Core.Proofs.TradeDone in
+-- Otherwise Lean compares two records by reading their bytes.
+attribute [local irreducible] Percolator.Core.Audit.marketAt Proofs.TradeDone.bookOf Proofs.TradeDone.termsOf in
 /-- A takeover is handed over without a fee, so it leaves the premium. -/
-theorem takeover_premium {t : Impl.TradeStep.Terms} {feeBps asks gains other : UInt64} {young : Bool}
-    {m m' : Book} {x y x' y' : Position} {p q p' q' : Purse}
-    (run : (Impl.Takeover.takeOver t feeBps asks gains young other m x y p q).eval = .ok (m', (x', p'), (y', q'))) :
-    m'.premium = m.premium ∧ m'.premiumSlot = m.premiumSlot ∧ m'.fundingOwed = m.fundingOwed := by
-  obtain ⟨b, s⟩ := (Proofs.TakeoverSteps.steps_iff (i := ⟨t, feeBps, asks, gains, young, other, m, x, y, p, q⟩)
-    (o := ⟨m', x', p', y', q'⟩)).mp run
-  have fill := s.fill
-  simp only [Proofs.TradeFill.fillTaker_eq, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at fill
-  obtain ⟨⟨_, ⟨_, _⟩, _, _⟩, ran, same, -⟩ := fill
-  rw [← same]
-  obtain ⟨_, -, still, -⟩ := Proofs.TradeEffects.fill_premium ran
+theorem takeover_premium {h : TakeoverText.Hit} {gains other : UInt64} {o : Proofs.TakeoverSteps.Output}
+    {b : Proofs.TakeoverSteps.Between} (done : TakeoverDone.Done h) (sane : Sane h.before h.pid h.dex)
+    (op : Opened h gains other o b) :
+    o.m.premium = (bookOf h.m).premium ∧ o.m.premiumSlot = (bookOf h.m).premiumSlot ∧
+      o.m.fundingOwed = (bookOf h.m).fundingOwed := by
+  obtain ⟨_, _, _, _, _, _, ran, so, -⟩ := as_fill done sane op
+  obtain ⟨_, -, still, -⟩ := Proofs.TradeEffects.fill_premium ran so
   exact still fun moves => moves.2 rfl
 
 open Percolator.Core.Proofs.TakeoverDone Percolator.Core.Proofs.TradeDone in
 /-- **Op 15.** -/
-theorem takeover {h : TakeoverText.Hit} (done : TakeoverDone.Done h) {sg : List Pubkey} {dex k : Pubkey}
+theorem takeover {h : TakeoverText.Hit} (done : TakeoverDone.Done h) (sane : Sane h.before h.pid h.dex)
+    {sg : List Pubkey} {dex k : Pubkey}
     (is : MarketOf h.before h.pid dex k) : Stays sg h.before h.after k := by
-  obtain ⟨gains, other, m', x', y', p', q', -, -, run, -, market, -, -, rest⟩ := done.calculation
+  obtain ⟨gains, other, o, b, op⟩ := Proofs.TakeoverDone.opened done sane
+  have market := op.market.2
+  have rest := op.only
   by_cases here : k = h.market
   · subst here
-    have total := (takeover_lent run).total
+    have total := (takeover_lent done sane op).total
     unfold Stays
     rw [market]
     refine crossMarginBuffer_open (Nat.le_of_eq total.symm) fun resolved => ?_

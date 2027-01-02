@@ -44,7 +44,7 @@ theorem trade {d : TradeText.Deal} {matcher : List Pubkey} (done : Done d matche
   by_cases traded : k ∈ d.fills.map (·.market)
   · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
     obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
-    have lends := Proofs.TradeEffects.fill_lent fd.run
+    have lends := Proofs.TradeEffects.fill_lent fd.run (TradeDone.sound done sane mem)
     refine of_fill lends fd.market ?_
     have moved := TradeDone.premiumMoves done sane f mem
     dsimp only at moved
@@ -60,14 +60,17 @@ theorem trade {d : TradeText.Deal} {matcher : List Pubkey} (done : Done d matche
     exact .account (kept done (.inl is.1) (notOne _ done.records.1) (notOne _ done.records.2) traded)
 
 /-- **Op 15.** -/
-theorem takeover {h : TakeoverText.Hit} (done : TakeoverDone.Done h) {dex k : Pubkey}
+theorem takeover {h : TakeoverText.Hit} (done : TakeoverDone.Done h) (sane : Sane h.before h.pid h.dex)
+    {dex k : Pubkey}
     (is : MarketOf h.before h.pid dex k) : Within h.before h.after k := by
-  obtain ⟨gains, other, m', x', y', p', q', -, -, run, -, market, -, -, rest⟩ := done.calculation
+  obtain ⟨gains, other, o, b, op⟩ := TakeoverDone.opened done sane
+  have market := op.market.2
+  have rest := op.only
   by_cases here : k = h.market
   · subst here
-    refine of_fill (CrossMarginTotal.takeover_lent run) market (.inl ?_)
-    have same := CrossMarginTotal.takeover_premium run
-    have view : marketAt h.after h.market = marketWith (marketAt h.before h.market) m' := market
+    refine of_fill (CrossMarginTotal.takeover_lent done sane op) market (.inl ?_)
+    have same := CrossMarginTotal.takeover_premium done sane op
+    have view : marketAt h.after h.market = marketWith (marketAt h.before h.market) o.m := market
     rw [view]
     exact same
   · have notOne : ∀ p, PortfolioOf h.before h.pid h.dex p → k ≠ p := fun p was e =>

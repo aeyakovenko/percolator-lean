@@ -112,7 +112,7 @@ theorem Trades.inside {d : Attempt run op 0} (shows : Trades d) (ok : d.ok)
   have strange : ∀ p, Untouch.Stranger op d.c p d.metas d.sg → p ≠ t.a ∧ p ≠ t.b := fun p stranger =>
     ⟨not_trader stranger.1 stranger.2.1 silent signed.consent.1,
       not_trader stranger.1 stranger.2.1 silent signed.consent.2⟩
-  refine ⟨fun k _ is => BankruptcyBuffer.trade done is, fun k is => CrossMarginTotal.trade done is,
+  refine ⟨fun k _ is => BankruptcyBuffer.trade done is, fun k is => CrossMarginTotal.trade done sane is,
       fun k is falls => ?_,
     fun p is => OwnerOnly.trade done is, fun p is => ?_, fun p is => NoRug.trade_settles done sane is,
     fun k ps market once are => NoRug.trade_gains done sane market once are, fun p is stranger => ?_⟩
@@ -145,7 +145,7 @@ theorem Takes.inside {d : Attempt run op 0} (shows : Takes d) (ok : d.ok) (dex :
   have left := fun p => TakeoverDone.untouched_signed (dex := dex) (p := p) done signed sane
   exact {
     bankruptcyBuffer := fun k _ is => BankruptcyBuffer.takeover done is
-    crossMarginTotal := fun k is => CrossMarginTotal.takeover done is
+    crossMarginTotal := fun k is => CrossMarginTotal.takeover done sane is
     pays := fun k is falls => (pays k is falls).elim
     mine := fun p is => OwnerOnly.takeover done is
     lock := lock
@@ -178,7 +178,7 @@ theorem Takes.whole {d : Attempt run op 0} (shows : Takes d) (ok : d.ok) (sane :
   obtain ⟨dex, -, there⟩ := shows
   obtain ⟨h, -, is⟩ := there (sane dex)
   obtain ⟨still, done, signed⟩ := is.over ok
-  exact ⟨still.1, fun x k is => Lend.takeover done is, fun statuses k => MarketEach.takeover done statuses k,
+  exact ⟨still.1, fun x k is => Lend.takeover done (sane _) is, fun statuses k => MarketEach.takeover done statuses k,
     Apart.takeover done, fun x k fits owes => TakeoverDone.lentCrossMarginBufferComesBack done (sane _) fits owes,
     TakeoverDone.growth done (sane _) (TakeoverDone.consented signed)⟩
 

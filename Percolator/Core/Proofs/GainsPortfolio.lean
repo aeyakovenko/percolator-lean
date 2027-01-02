@@ -271,7 +271,11 @@ theorem portfolio_gains {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
             have index_ : l'.entryK = index (r.m l₀) l₀.side := by
               rw [n.index]
               simp only [Proofs.PortfolioMoney.at_, Proofs.PortfolioLegs.positionOf, ite_eq_right open_]
-            rw [← index_, entry, Int.sub_self, Int.mul_zero, Int.zero_ediv]
+            have zero : Audit.moved l₀ l₀.entryK = 0 := by
+              unfold Audit.moved
+              rw [Int.sub_self, Int.zero_mul, Int.zero_ediv]
+              rfl
+            rw [← index_, entry, zero, Int.mul_zero, Int.zero_ediv]
             dsimp only
             omega
         rw [gainIs, nothing]
